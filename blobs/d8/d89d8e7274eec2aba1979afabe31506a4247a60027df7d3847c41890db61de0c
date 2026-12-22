@@ -1,0 +1,107 @@
+/*
+ * CreativeDrop — bridge to Premiere (CSInterface) and to the computer (Node, CEP mixed context).
+ * A browser preview can install its own window.CDP.bridge before this file runs.
+ */
+(function (root) {
+  'use strict';
+  root.CDP = root.CDP || {};
+  if (root.CDP.bridge) return;
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var node = null;
+  try {
+    if (req) {
+      var proc = root.process || req('process');
+      node = { fs: req('fs'), path: req('path'), os: req('os'), http: req('http'), https: req('https'), cp: req('child_process'), Buffer: req('buffer').Buffer, platform: proc.platform };
+      node.home = node.os.homedir();
+    }
+  } catch (e) { node = null; }
+
+  var log = [];
+  function note(line) { log.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (log.length > 400) log.shift(); }
+
+  function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+  function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var t0 = Date.now();
+    return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/drop/
+  function extDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/drop' : '.'; }
+
+  /** Loads host.jsx if Premiere has not (an update may have added this tool after Premiere started). */
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof cdp_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extDir() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof cdp_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  var eng = null;
+  /** The download engine, made once per page with this computer's Node. */
+  function engine() {
+    if (eng) return eng;
+    if (!node || !root.CDP_ENGINE) return null;
+    eng = root.CDP_ENGINE.create({ http: node.http, https: node.https, fs: node.fs, path: node.path, Buffer: node.Buffer, log: note });
+    return eng;
+  }
+
+  /** Where downloads go when the project is not saved yet: Documents/CreativeDrop. */
+  function fallbackDir() {
+    if (!node) return '';
+    var docs = node.path.join(node.home, 'Documents');
+    try { if (!node.fs.statSync(docs).isDirectory()) docs = node.home; } catch (e) { docs = node.home; }
+    return node.path.join(docs, 'CreativeDrop');
+  }
+  function exists(p) { try { return !!p && node.fs.statSync(p).isDirectory(); } catch (e) { return false; } }
+
+  /** A folder picker; resolves with the folder or null. */
+  function pickFolder(title, start) {
+    try {
+      var api = root.cep && root.cep.fs;
+      if (!api) return null;
+      var r = api.showOpenDialogEx ? api.showOpenDialogEx(false, true, title, start || '') : api.showOpenDialog(false, true, title, start || '');
+      if (!r || r.err) return null;
+      return Array.isArray(r.data) ? (r.data.length ? r.data[0] : null) : (r.data || null);
+    } catch (e) { note('pickFolder: ' + e.message); return null; }
+  }
+  /** Opens a folder (or shows a file in its folder) in Explorer / Finder. */
+  function reveal(p) {
+    if (!node || !p) return;
+    try {
+      var isDir = exists(p);
+      if (node.platform === 'win32') node.cp.spawn('explorer.exe', isDir ? [p] : ['/select,' + p], { detached: true });
+      else node.cp.spawn('open', isDir ? [p] : ['-R', p], { detached: true });
+    } catch (e) { note('reveal: ' + e.message); }
+  }
+  /** Free space on the disk that holds `p`, in bytes, or -1 when this Node cannot tell. */
+  function freeSpace(p) {
+    try {
+      if (!node.fs.statfsSync) return -1;
+      var d = p; while (d && !exists(d)) { var up = node.path.dirname(d); if (up === d) break; d = up; }
+      var s = node.fs.statfsSync(d);
+      return s.bavail * s.bsize;
+    } catch (e) { return -1; }
+  }
+
+  root.CDP.bridge = {
+    inCEP: inCEP, hasNode: !!node, call: call, ensureHost: ensureHost, engine: engine, fallbackDir: fallbackDir,
+    exists: function (p) { return !!node && exists(p); }, pickFolder: pickFolder, reveal: reveal, freeSpace: freeSpace,
+    join: function () { return node ? node.path.join.apply(node.path, arguments) : Array.prototype.join.call(arguments, '/'); },
+    log: log, note: note
+  };
+})(window);

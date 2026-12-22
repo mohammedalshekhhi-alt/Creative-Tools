@@ -1,15 +1,15 @@
 {
- "version": "1.4.0",
+ "version": "1.5.0",
  "date": "2026-12-22",
  "notes": {
-  "ar": "جديد: مناطق الأمان — من أيقونة الجوال جنب الأعلام تشوف وش تغطي واجهة ريلز وتيك توك وشورتس وسناب من فيديوك، وتحط الدليل على السيكونس بمسار لحاله. الكود يشتغل على أي جهاز. وتصحيحات في نصوص CreativeCut وCreativeSubs وCreativeLook.",
-  "en": "New: Safe zones — from the phone icon beside the flags, see what Reels, TikTok, Shorts and Snapchat cover on your video and put the guide on its own track in the sequence. Codes work on any computer. Text fixes in CreativeCut, CreativeSubs and CreativeLook."
+  "ar": "جديد: CreativeDrop — تلصق رابط فولدر الدرايف، ينزّل الملفات جنب مشروعك بنفس الفولدرات ويدخلها بريمير في bins بنفس الأسماء. نفس الرابط مرة ثانية يجيب الجديد بس. ما يحتاج حساب قوقل.",
+  "en": "New: CreativeDrop — paste a Drive folder link; it downloads the files next to your project in the same folders and imports them into Premiere in bins with the same names. The same link again fetches only what is new. No Google account needed."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "646912fbd61d7b80ad1704d932380875bf5a491054354a8b7a9223c1e6236a95",
+   "h": "cd8b2247f71c1aef32325b4d1aa5c3921666a0adc33f0359321e447eee574ca7",
    "s": 2348
   },
   {
@@ -44,8 +44,8 @@
   },
   {
    "p": "js/glyphs.js",
-   "h": "b4b1a64a5d8e593b9ca772a39ef82ce2701fe6e03c8d7f04968cbe1f1c3230c5",
-   "s": 3002
+   "h": "b43006fb15e9498428c1eed89bb04146d6e7bf84d38b680b092988dcde989774",
+   "s": 3778
   },
   {
    "p": "js/home.js",
@@ -59,8 +59,8 @@
   },
   {
    "p": "jsx/main.jsx",
-   "h": "0b26e7500591b083a4138ac5da63f1025e9471388ca304d8e3263d690941d6a7",
-   "s": 567
+   "h": "54c85e076e7330c76ccec667e3ec6181d6c9c3cac0b1aef9dcba2dba15ff5ff7",
+   "s": 575
   },
   {
    "p": "licenses/flag-icons-LICENSE.txt",
@@ -109,8 +109,8 @@
   },
   {
    "p": "shared/tools.js",
-   "h": "fe3b146ccd9e2af35ccbfcfdadae7477155c3f3471d781117c68a0823ef5200e",
-   "s": 1308
+   "h": "6c829223eda1a6cae3235c765fd288a6e528e2931cc0c4b25b52e6cb67c70f79",
+   "s": 1581
   },
   {
    "p": "shared/update.json",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "dd973e15cde15696279ac83450b1d824115f5582f9cf29a3a21dec72406d57fc",
+   "h": "994cbf745eab229d71fd6a8e8321331424aec9290009b7cd0fd8bf1c6108135f",
    "s": 44
   },
   {
@@ -261,6 +261,36 @@
    "p": "tools/cut/presets/cc_wav_mono_16k.epr",
    "h": "79362410444098bcec52660331ff496c9c9e02d7db661af8132959726ea58c02",
    "s": 27274
+  },
+  {
+   "p": "tools/drop/index.html",
+   "h": "da3d6043ce9ed412cdf69c2369f3fff34586c6b61d0c167ddb2238ca91530922",
+   "s": 5079
+  },
+  {
+   "p": "tools/drop/css/app.css",
+   "h": "153c1a462c37e1dcad323cf804d29f9ded214c2b5b22211e332ff8446b41ef27",
+   "s": 10209
+  },
+  {
+   "p": "tools/drop/js/app.js",
+   "h": "5403573d0be3e40d135abab8dbb7eb791561584d56f7b282e2bc19d66e059f23",
+   "s": 32107
+  },
+  {
+   "p": "tools/drop/js/bridge.js",
+   "h": "d89d8e7274eec2aba1979afabe31506a4247a60027df7d3847c41890db61de0c",
+   "s": 5048
+  },
+  {
+   "p": "tools/drop/js/engine.js",
+   "h": "74995ccf62563161af86c4503755d7c7ec7f8af5f0062325f6a464d1bbc52190",
+   "s": 35307
+  },
+  {
+   "p": "tools/drop/jsx/host.jsx",
+   "h": "4c3752c31b9e4c979d23448123d54aacbf73c39b60b66ad8263e1680ae722911",
+   "s": 7109
   },
   {
    "p": "tools/guides/index.html",

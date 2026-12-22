@@ -1,0 +1,489 @@
+/* CreativeDrop — the panel: paste a public Drive link, see its folders, download them next to the project, import them
+   into bins with the same names. The same link again fetches only what is new. */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, B = root.CDP.bridge, E = root.CDP_ENGINE;
+  var LRI = '\u2066', PDI = '\u2069';
+
+  var S = {
+    ar: { dir: 'rtl',
+      link: 'الصق رابط فولدر الدرايف', read: 'اقرأ', drop: 'افلت الرابط هنا',
+      hint: 'أو اسحبه هنا. لازم يكون الفولدر مفتوح لـ «أي شخص لديه الرابط».',
+      reading: 'يقرأ الفولدرات من الدرايف…', readingN: '{f} فولدر و{n} ملف لين الحين',
+      notLink: 'هذا مو رابط درايف. انسخ رابط الفولدر من زر «مشاركة» في الدرايف.',
+      eNOT_PUBLIC: 'الفولدر مو مفتوح لأي أحد عنده الرابط. اطلب من العميل يخلي المشاركة «أي شخص لديه الرابط».',
+      eNOT_FOUND: 'ما فيه فولدر على هالرابط. تأكد إنه منسوخ كامل.',
+      eBAD_PAGE: 'ما قدرنا نقرأ صفحة الفولدر من قوقل. جرّب بعد شوي.',
+      eNET: 'ما وصلنا لقوقل. تأكد من النت وجرّب مرة ثانية.',
+      eNO_NODE: 'افتح Creative Tools داخل بريمير.',
+      emptyFolder: 'الفولدر فاضي.',
+      sum: '{n} ملف في {f} فولدر', sumOne: '{n} ملف',
+      kinds: { video: '{n} فيديو', audio: '{n} صوت', image: '{n} صور', other: '{n} ملف ثاني' },
+      haveN: '{n} نازل من قبل', files: 'ملفات بدون فولدر', another: 'رابط ثاني',
+      hDest: 'وين تنزل', nextToProject: 'جنب ملف المشروع، داخل فولدر باسم فولدر الدرايف',
+      chosen: 'فولدر اخترته', noProject: 'المشروع مو محفوظ، فتنزل في Documents', change: 'غيّر', backToProject: 'رجّعها جنب المشروع',
+      pickTitle: 'وين تنزل ملفات الدرايف؟',
+      toPremiere: 'ادخلها بريمير', toPremiereSub: 'في bins بنفس أسماء الفولدرات',
+      recent: 'روابط سابقة', recentMeta: '{n} ملف · {when}', fetchNew: 'جيب الجديد',
+      today: 'اليوم', yesterday: 'أمس', daysAgo: 'قبل {n} أيام',
+      go: 'حمّل {n} ملف', goImport: 'ادخلها بريمير', nothingNew: 'كله نازل من قبل', pickSome: 'اختر فولدر واحد على الأقل',
+      stop: 'وقّف', stopping: 'يوقف…', retry: 'جرّب اللي ما نزل', open: 'افتح الفولدر', newLink: 'رابط جديد',
+      prog: '{d} من {n} ملف', progBytes: '{d} من {n} ملف · {b}', importing: 'يدخلها بريمير…', waiting: 'انقطع، يرجع يحاول…',
+      hResult: 'اللي صار',
+      done: 'نزل {n} ملف', doneNone: 'ما نزل شي جديد', skippedN: '{n} كانت نازلة من قبل وما انعادت',
+      imported: 'دخل بريمير {n} ملف في الـ bin اللي اسمه «{b}»', importedTop: 'دخل بريمير {n} ملف', importedAlready: 'كلها كانت في بريمير من قبل',
+      notMedia: '{n} ملف مو فيديو ولا صوت ولا صور: نزلت في الفولدر بس', premRefused: 'بريمير ما قبل {n} ملف: {names}',
+      premFail: 'ما قدرنا ندخلها بريمير: {m}. الملفات نازلة في الفولدر.', noPremiere: 'افتح بريمير عشان ندخلها فيه. الملفات نازلة في الفولدر.',
+      failedN: '{n} ملف ما نزل',
+      stopped: 'وقف. اللي نزل محفوظ، وإذا ضغطت «حمّل» يكمل من مكانه.',
+      fDISK_FULL: 'الهارد امتلأ. فضّ مكان واضغط «حمّل»، ويكمل من مكانه.',
+      fNO_WRITE: 'ما نقدر نكتب في هالفولدر. اختر فولدر ثاني من «غيّر».',
+      jQUOTA: 'قوقل موقفة تحميله الحين لأن ناس كثير حمّلوه. جرّبه بعد ساعات.',
+      jNOT_PUBLIC: 'هالملف مو مفتوح للكل. اطلب من العميل يفتحه.',
+      jNOT_FOUND: 'انحذف من الدرايف.', jNET: 'انقطع النت أكثر من مرة. اضغط «جرّب اللي ما نزل» ويكمل من مكانه.',
+      jGOT_PAGE: 'قوقل أرسلت صفحة بدل الملف. جرّبه بعد شوي.', jGOOGLE: 'قوقل رفضت: {m}',
+      jPATH: 'المسار طويل زيادة على الجهاز. اختر فولدر أقصر من «غيّر».',
+      langSwitch: 'غيّر اللغة للإنجليزي', noProj: 'ما فيه مشروع مفتوح', clear: 'رابط ثاني' },
+    en: { dir: 'ltr',
+      link: 'Paste a Drive folder link', read: 'Read', drop: 'Drop the link here',
+      hint: 'Or drag it here. The folder has to be shared with “anyone with the link”.',
+      reading: 'Reading the folders on Drive…', readingN: '{f} folders and {n} files so far',
+      notLink: 'That is not a Drive link. Copy the folder’s link from Share in Drive.',
+      eNOT_PUBLIC: 'This folder is not open to anyone with the link. Ask the client to share it as “Anyone with the link”.',
+      eNOT_FOUND: 'There is no folder at this link. Check that it was copied whole.',
+      eBAD_PAGE: 'Google’s folder page could not be read. Try again in a moment.',
+      eNET: 'Google could not be reached. Check the internet and try again.',
+      eNO_NODE: 'Open Creative Tools inside Premiere Pro.',
+      emptyFolder: 'The folder is empty.',
+      sum: '{n} files in {f} folders', sumOne: '{n} files',
+      kinds: { video: '{n} video', audio: '{n} audio', image: '{n} images', other: '{n} other' },
+      haveN: '{n} already here', files: 'Loose files', another: 'Another link',
+      hDest: 'Where they go', nextToProject: 'Next to the project file, in a folder named like the Drive folder',
+      chosen: 'A folder you chose', noProject: 'The project is not saved, so they go to Documents', change: 'Change', backToProject: 'Put them next to the project',
+      pickTitle: 'Where should the Drive files go?',
+      toPremiere: 'Import into Premiere', toPremiereSub: 'In bins named like the folders',
+      recent: 'Links read before', recentMeta: '{n} files · {when}', fetchNew: 'Get new files',
+      today: 'today', yesterday: 'yesterday', daysAgo: '{n} days ago',
+      go: 'Download {n} files', goImport: 'Import into Premiere', nothingNew: 'Everything is here already', pickSome: 'Pick at least one folder',
+      stop: 'Stop', stopping: 'Stopping…', retry: 'Try the missing ones', open: 'Open the folder', newLink: 'New link',
+      prog: '{d} of {n} files', progBytes: '{d} of {n} files · {b}', importing: 'Importing into Premiere…', waiting: 'Cut off, trying again…',
+      hResult: 'What happened',
+      done: 'Downloaded {n} files', doneNone: 'Nothing new to download', skippedN: '{n} were here already and were not downloaded again',
+      imported: 'Imported {n} files into the “{b}” bin', importedTop: 'Imported {n} files', importedAlready: 'They were all in Premiere already',
+      notMedia: '{n} files are not video, audio or images: they are in the folder only', premRefused: 'Premiere did not take {n} files: {names}',
+      premFail: 'Could not import into Premiere: {m}. The files are in the folder.', noPremiere: 'Open Premiere Pro to import them. The files are in the folder.',
+      failedN: '{n} files did not download',
+      stopped: 'Stopped. What arrived is kept, and Download continues from there.',
+      fDISK_FULL: 'The disk is full. Make room and press Download; it continues from where it stopped.',
+      fNO_WRITE: 'This folder cannot be written to. Pick another one with Change.',
+      jQUOTA: 'Google has paused downloads of this file because many people downloaded it. Try again in a few hours.',
+      jNOT_PUBLIC: 'This file is not shared with everyone. Ask the client to open it.',
+      jNOT_FOUND: 'It was deleted from Drive.', jNET: 'The connection dropped several times. Press “Try the missing ones” to continue.',
+      jGOT_PAGE: 'Google sent a page instead of the file. Try again in a moment.', jGOOGLE: 'Google refused: {m}',
+      jPATH: 'The path is too long for this computer. Pick a shorter folder with Change.',
+      langSwitch: 'Switch the language to Arabic', noProj: 'No project open', clear: 'Another link' }
+  };
+
+  var lang = CT.lang() || 'ar';
+  function t(k, v) {
+    var s = S[lang][k]; if (s == null) s = S.en[k]; if (s == null) return k;
+    return String(s).replace(/\{(\w+)\}/g, function (m, n) { return v && v[n] != null ? v[n] : m; });
+  }
+  function $(id) { return doc.getElementById(id); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function iso(s) { return lang === 'ar' ? LRI + s + PDI : s; }
+  function bytes(n) {
+    if (!(n > 0)) return iso('0 MB');
+    var u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return iso((i >= 2 ? n.toFixed(n < 10 ? 2 : 1) : Math.round(n)) + ' ' + u[i]);
+  }
+
+  var cfg = (function () { var s = CT.settings(); s.drop = s.drop || {}; var d = s.drop; if (d.import !== false) d.import = true; d.recent = d.recent || []; return d; })();
+  function save() { CT.save(); }
+
+  var eng = B.engine ? B.engine() : null;
+  var st = { phase: 'empty', text: '', links: [], roots: null, plan: null, off: {}, result: null, imp: null, fatal: null, readErr: '' };
+  var prog = null, busy = false, proj = null, stopAsked = false;
+  CT.busy = function () { return busy; };
+
+  // ------------------------------------------------------------------ where the files go
+  function destInfo() {
+    if (cfg.mode === 'custom' && cfg.custom) return { dir: cfg.custom, kind: 'custom' };
+    if (proj && proj.dir) return { dir: proj.dir, kind: 'project' };
+    return { dir: B.fallbackDir ? B.fallbackDir() : '', kind: 'fallback' };
+  }
+  /** Where each file goes, read again (the folder or what is already there may have changed). */
+  function replan() {
+    if (!st.roots || !eng) return Promise.resolve();
+    var roots = st.roots;
+    return Promise.resolve(eng.plan(roots, destInfo().dir)).then(function (p) { if (st.roots === roots) st.plan = p; });
+  }
+
+  // ------------------------------------------------------------------ selection
+  function folderKey(f) { return f.base + '|' + f.rel.join('/'); }
+  // a folder row switches its whole sub-tree; the "files" row switches only the files lying directly in the top folder
+  function jobOff(j) {
+    for (var i = 0; i <= j.rel.length; i++) if (st.off[j.base + '|' + j.rel.slice(0, i).join('/')]) return true;
+    return !j.rel.length && !!st.off[j.base + '|#here'];
+  }
+  function rowOff(key, base, rel) {
+    for (var i = 0; i < rel.length; i++) if (st.off[base + '|' + rel.slice(0, i).join('/')]) return 'parent';
+    if (key.slice(-6) === '|#here' && st.off[base + '|']) return 'parent';
+    return st.off[key] ? 'self' : '';
+  }
+  function chosen() { return st.plan ? st.plan.jobs.filter(function (j) { return !jobOff(j); }) : []; }
+  function media(j) { return j.kindOf === 'video' || j.kindOf === 'audio' || j.kindOf === 'image'; }
+
+  // ------------------------------------------------------------------ reading a link
+  function read(text) {
+    if (busy) return;
+    text = text != null ? text : $('link').value;
+    if (!eng) { CT.note(t('eNO_NODE')); return; }
+    var p = E.parse(text);
+    if (!p.links.length) { CT.note(t('notLink')); $('link').focus(); return; }
+    st.text = text.trim(); st.links = p.links; st.off = {}; st.result = null; st.imp = null; st.fatal = null;
+    st.phase = 'reading'; busy = true; $('readingCount').textContent = '';
+    render();
+    refreshProject().then(function () {
+      return eng.read(p.links, function (c) { $('readingCount').textContent = t('readingN', { f: c.folders, n: c.files }); });
+    }).then(function (roots) {
+      st.roots = roots;
+      return replan().then(function () {
+        st.phase = 'ready';
+        if (!st.plan.jobs.length) CT.note(t('emptyFolder'));
+        remember();
+      });
+    }).catch(function (e) {
+      st.phase = 'empty';
+      var c = e && e.code;
+      CT.note(c === 'NOT_PUBLIC' || c === 'NOT_FOUND' || c === 'BAD_PAGE' ? t('e' + c) : c === 'STOPPED' ? '' : t('eNET'));
+    }).then(function () { busy = false; render(); });
+  }
+  function rootName() {
+    if (!st.roots) return '';
+    var f = st.roots.filter(function (r) { return r.kind === 'folder'; });
+    return f.length ? f[0].name : (st.plan && st.plan.jobs[0] ? st.plan.jobs[0].name : '');
+  }
+  function remember() {
+    var name = rootName() || st.links[0].id;
+    var r = cfg.recent.filter(function (x) { return x.url !== st.text; });
+    r.unshift({ url: st.text, name: name, n: st.plan ? st.plan.jobs.length : 0, at: Date.now() });
+    cfg.recent = r.slice(0, 8); save();
+  }
+  function clearLink() {
+    if (busy) return;
+    st = { phase: 'empty', text: '', links: [], roots: null, plan: null, off: {}, result: null, imp: null, fatal: null };
+    prog = null; $('link').value = ''; render(); $('link').focus();
+  }
+
+  // ------------------------------------------------------------------ downloading
+  function start(only) {
+    if (busy || !st.plan) return;
+    var jobs = only || chosen();
+    if (!jobs.length) { CT.note(t('pickSome')); return; }
+    var dest = destInfo().dir;
+    if (!dest) { CT.note(t('eNO_NODE')); return; }
+    st.phase = 'running'; st.result = null; st.imp = null; st.fatal = null; busy = true; stopAsked = false;
+    prog = { n: jobs.length, d: 0, got: 0, prev: {}, now: {}, samples: [], waiting: 0 };
+    render();
+    eng.run(jobs, { concurrency: 3, onEvent: onEvent }).then(function (out) {
+      st.result = out; st.fatal = out.fatal || null;
+      if (out.fatal || !cfg.import) return null;
+      // in Drive's order, not the order the downloads happened to finish in
+      var got = {}; out.done.concat(out.skipped).forEach(function (j) { got[j.base + '|' + j.id] = j; });
+      var items = jobs.map(function (j) { return got[j.base + '|' + j.id]; }).filter(function (j) { return j && j.path && media(j); });
+      if (!items.length) return null;
+      if (!B.inCEP) { st.imp = { ok: false, code: 'NO_HOST' }; return null; }
+      st.phase = 'importing'; render();
+      return B.ensureHost().then(function () {
+        return B.call('cdp_import', { items: items.map(function (j) { return { path: j.path, bins: j.bins }; }) });
+      }).then(function (r) { st.imp = r; });
+    }).catch(function (e) {
+      st.result = st.result || { done: [], skipped: [], failed: [], stopped: false };
+      st.fatal = st.fatal || { code: 'NO_WRITE', message: e && e.message };
+    }).then(function () {
+      busy = false; st.phase = 'done';
+      return replan();
+    }).then(function () {
+      render();
+      if (st.fatal) CT.note(st.fatal.code === 'DISK_FULL' ? t('fDISK_FULL') : t('fNO_WRITE'));
+    });
+  }
+  function onEvent(e) {
+    var j = e.job, p = prog;
+    if (!p) return;
+    if (e.type === 'start') { p.now[j.id] = j; p.prev[j.id] = 0; }
+    else if (e.type === 'bytes') {
+      var before = p.prev[j.id] || 0, delta = j.got >= before ? j.got - before : j.got;
+      p.got += delta; p.prev[j.id] = j.got; p.now[j.id] = j; p.waiting = 0;
+      var now = Date.now(); p.samples.push([now, p.got]);
+      while (p.samples.length > 2 && now - p.samples[0][0] > 4000) p.samples.shift();
+    } else if (e.type === 'retry') { p.waiting = Date.now(); }
+    else if (e.type === 'done' || e.type === 'skip' || e.type === 'fail') { p.d++; delete p.now[j.id]; }
+    schedule();
+  }
+  var raf = 0;
+  function schedule() { if (!raf) raf = root.requestAnimationFrame(function () { raf = 0; renderProgress(); }); }
+  function stop() { if (st.phase !== 'running' || !eng) return; stopAsked = true; eng.stop(); render(); }
+
+  // ------------------------------------------------------------------ project
+  function refreshProject() {
+    if (!B.inCEP) { proj = null; renderContext(); return Promise.resolve(); }
+    return B.ensureHost().then(function () { return B.call('cdp_project'); }).then(function (r) {
+      var before = proj ? proj.name + '|' + proj.dir : '';
+      proj = r.ok ? r : null;
+      renderContext();
+      if ((proj ? proj.name + '|' + proj.dir : '') === before || busy) return;
+      if (st.roots) return replan().then(render);
+      render();
+    });
+  }
+
+  // ------------------------------------------------------------------ drawing
+  function renderTexts() {
+    var h = doc.documentElement; h.lang = lang; h.dir = t('dir');
+    $('mark').setAttribute('aria-label', 'CreativeDrop');
+    $('lLink').textContent = t('link'); $('readBtn').textContent = t('read'); $('lHint').textContent = t('hint');
+    $('readingText').textContent = t('reading'); $('lDrop').textContent = t('drop');
+    $('hDest').textContent = t('hDest'); $('destBtn').textContent = t('change'); $('backBtn').textContent = t('backToProject');
+    $('lImport').textContent = t('toPremiere'); $('lImportSub').textContent = t('toPremiereSub'); $('sImport').setAttribute('aria-label', t('toPremiere'));
+    $('hRecent').textContent = t('recent'); $('hResult').textContent = t('hResult');
+    $('stopBtn').textContent = t('stop'); $('retryBtn').textContent = t('retry'); $('openBtn').textContent = t('open');
+    $('clearBtn').title = t('clear'); $('clearBtn').setAttribute('aria-label', t('clear'));
+    var sw = $('langSwitch'); sw.setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false'); sw.setAttribute('aria-label', t('langSwitch'));
+    CT.wire();
+  }
+  function renderContext() {
+    $('dot').classList.toggle('off', !proj);
+    $('projName').textContent = proj ? (proj.name || '').replace(/\.prproj$/i, '') : (B.inCEP ? t('noProj') : t('eNO_NODE'));
+    $('projMeta').textContent = '';
+  }
+  var FOLDER_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5v10a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-7l-2-2.5h-4a2 2 0 0 0-2 2z"/></svg>';
+  var CHECK_SVG = '<svg viewBox="0 0 12 12" fill="none" stroke="var(--ct-on-gold)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6.2l2.3 2.3 4.7-5"/></svg>';
+  function kindLine(jobs) {
+    var c = { video: 0, audio: 0, image: 0, other: 0 };
+    jobs.forEach(function (j) { c[j.kindOf || 'other']++; });
+    return ['video', 'audio', 'image', 'other'].filter(function (k) { return c[k]; }).map(function (k) { return S[lang].kinds[k].replace('{n}', c[k]); }).join(' · ');
+  }
+  function renderTree() {
+    var p = st.plan, ul = $('tree');
+    if (!p) { ul.innerHTML = ''; return; }
+    var multi = st.roots.length > 1, rows = [];
+    function count(list) {
+      var have = list.filter(function (j) { return j.have; }).length;
+      if (have && have === list.length) return '<span class="ct"><span class="have">' + esc(t('haveN', { n: have })) + '</span></span>';
+      return '<span class="ct">' + esc(String(list.length)) + (have ? ' · <span class="have">' + esc(t('haveN', { n: have })) + '</span>' : '') + '</span>';
+    }
+    function row(key, base, rel, label, depth, list) {
+      var off = rowOff(key, base, rel);
+      rows.push('<li data-k="' + esc(key) + '" style="--d:' + Math.max(0, depth) + '" class="' + (off ? 'off' : '') + '">' +
+        '<button class="ck" type="button" role="checkbox" aria-checked="' + (off ? 'false' : 'true') + '"' + (off === 'parent' ? ' disabled' : '') + ' aria-label="' + esc(label) + '">' + CHECK_SVG + '</button>' +
+        '<span class="fn">' + FOLDER_SVG + '<bdi>' + esc(label) + '</bdi></span>' + count(list) + '</li>');
+    }
+    p.folders.filter(function (f) { return f.root; }).forEach(function (r) {
+      var inRoot = p.jobs.filter(function (j) { return j.base === r.base; });
+      if (multi) row(r.base + '|', r.base, [], r.bins[0], 0, inRoot);
+      var here = inRoot.filter(function (j) { return !j.rel.length; });
+      if (here.length) row(r.base + '|#here', r.base, [], t('files'), multi ? 1 : 0, here);
+      p.folders.filter(function (f) { return f.base === r.base && f.rel.length; }).forEach(function (f) {
+        var under = inRoot.filter(function (j) { return j.rel.slice(0, f.rel.length).join('/') === f.rel.join('/'); });
+        row(folderKey(f), f.base, f.rel, f.bins[f.bins.length - 1], f.rel.length - 1 + (multi ? 1 : 0), under);
+      });
+    });
+    var loose = p.jobs.filter(function (j) { return j.base === p.dest && !j.rel.length; });
+    if (loose.length) {
+      rows.push('<li style="--d:0"><span class="fn">' + loose.map(function (j) { return '<bdi>' + esc(j.name || j.id) + '</bdi>'; }).join(lang === 'ar' ? '، ' : ', ') + '</span>' + count(loose) + '</li>');
+    }
+    ul.innerHTML = rows.join('');
+  }
+  function renderWell() {
+    var ph = st.phase;
+    $('pasteView').hidden = ph !== 'empty';
+    $('readingView').hidden = ph !== 'reading';
+    $('readyView').hidden = !(ph === 'ready' || ph === 'running' || ph === 'importing' || ph === 'done');
+    if (!$('readyView').hidden && st.plan) {
+      var jobs = st.plan.jobs, nf = st.plan.folders.length;
+      $('fName').textContent = rootName() || '—';
+      var sum = nf > 1 ? t('sum', { n: jobs.length, f: nf }) : t('sumOne', { n: jobs.length });
+      var kl = kindLine(jobs);
+      $('fSum').textContent = sum + (kl ? ' — ' + kl : '');
+      renderTree();
+      var lock = busy;
+      Array.prototype.forEach.call($('tree').querySelectorAll('.ck'), function (b) { if (lock) b.disabled = true; });
+      $('clearBtn').disabled = busy;
+    }
+  }
+  function renderDest() {
+    var d = destInfo();
+    $('destPath').textContent = d.dir || '—';
+    $('destPath').title = d.dir || '';
+    $('destSub').textContent = d.kind === 'project' ? t('nextToProject') : d.kind === 'custom' ? t('chosen') : t('noProject');
+    $('backRow').hidden = !(d.kind === 'custom' && proj && proj.dir);
+    $('destBtn').disabled = busy; $('backBtn').disabled = busy;
+    $('sImport').setAttribute('aria-checked', cfg.import ? 'true' : 'false'); $('sImport').disabled = busy;
+  }
+  function renderRecent() {
+    var show = st.phase === 'empty' && cfg.recent.length;
+    $('recentGrp').hidden = !show;
+    if (!show) return;
+    $('recent').innerHTML = cfg.recent.map(function (r, i) {
+      return '<li><button type="button" data-i="' + i + '"><span class="two"><b><bdi>' + esc(r.name) + '</bdi></b><small>' +
+        esc(t('recentMeta', { n: r.n, when: when(r.at) })) + '</small></span><span class="go2">' + esc(t('fetchNew')) + '</span></button></li>';
+    }).join('');
+  }
+  function when(ms) {
+    var d0 = new Date(); d0.setHours(0, 0, 0, 0);
+    var days = Math.floor((d0.getTime() - ms) / 86400000) + 1;
+    if (ms >= d0.getTime()) return t('today');
+    if (days <= 1) return t('yesterday');
+    if (days < 8) return t('daysAgo', { n: days });
+    return new Date(ms).toLocaleDateString(lang === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'short' });
+  }
+  function failText(j) {
+    var c = j.code;
+    if (c === 'QUOTA' || c === 'NOT_PUBLIC' || c === 'NOT_FOUND' || c === 'GOT_PAGE' || c === 'PATH') return t('j' + c);
+    if (c === 'GOOGLE') return t('jGOOGLE', { m: j.msg || '' });
+    return t('jNET');
+  }
+  function renderResult() {
+    var show = st.phase === 'done' && st.result;
+    $('resultGrp').hidden = !show;
+    if (!show) return;
+    var r = st.result, lines = [];
+    function line(cls, txt) { lines.push('<li class="' + cls + '">' + esc(txt) + '</li>'); }
+    if (st.fatal) lines.push('<li class="bad">' + esc(st.fatal.code === 'DISK_FULL' ? t('fDISK_FULL') : t('fNO_WRITE')) + '</li>');
+    else if (r.stopped) line('warn', t('stopped'));
+    line(r.done.length ? '' : 'warn', r.done.length ? t('done', { n: r.done.length }) : t('doneNone'));
+    if (r.skipped.length) line('', t('skippedN', { n: r.skipped.length }));
+    var other = r.done.concat(r.skipped).filter(function (j) { return !media(j); }).length;
+    if (other) line('warn', t('notMedia', { n: other }));
+    var imp = st.imp;
+    if (cfg.import && imp) {
+      if (imp.ok) {
+        var bin = rootName();
+        if (imp.imported) line('', bin && st.roots.some(function (x) { return x.kind === 'folder'; }) ? t('imported', { n: imp.imported, b: '\u2068' + bin + '\u2069' }) : t('importedTop', { n: imp.imported }));
+        else if (imp.already) line('', t('importedAlready'));
+        if (imp.failed && imp.failed.length) line('warn', t('premRefused', { n: imp.failed.length, names: imp.failed.slice(0, 3).map(function (p) { return p.split(/[\\\/]/).pop(); }).join('، ') }));
+      } else line('warn', imp.code === 'NO_HOST' ? t('noPremiere') : t('premFail', { m: imp.msg || imp.code }));
+    }
+    if (r.failed.length) line('bad', t('failedN', { n: r.failed.length }));
+    $('resultLines').innerHTML = lines.join('');
+    $('fails').innerHTML = r.failed.slice(0, 60).map(function (j) {
+      return '<li><b><bdi>' + esc(j.rel.concat([j.name || j.id]).join(' / ')) + '</bdi></b><span>' + esc(failText(j)) + '</span></li>';
+    }).join('');
+  }
+  function renderProgress() {
+    var running = st.phase === 'running' || st.phase === 'importing';
+    $('prog').hidden = !running;
+    if (!running || !prog) return;
+    var p = prog, part = 0;
+    Object.keys(p.now).forEach(function (id) { var j = p.now[id]; if (j.total > 0) part += Math.min(1, j.got / j.total); });
+    var frac = st.phase === 'importing' ? 1 : Math.min(1, (p.d + part) / Math.max(1, p.n));
+    $('bar').style.width = (frac * 100).toFixed(1) + '%';
+    $('progText').textContent = st.phase === 'importing' ? t('importing') : (p.got > 0 ? t('progBytes', { d: p.d, n: p.n, b: bytes(p.got) }) : t('prog', { d: p.d, n: p.n }));
+    var spd = '';
+    if (p.samples.length > 1 && st.phase === 'running') {
+      var a = p.samples[0], b = p.samples[p.samples.length - 1], dt = (b[0] - a[0]) / 1000;
+      if (dt > 0.5) spd = bytes((b[1] - a[1]) / dt).replace(PDI, '') + (lang === 'ar' ? '/ث' + PDI : '/s');
+    }
+    if (p.waiting && Date.now() - p.waiting < 20000) spd = t('waiting');
+    $('speed').textContent = stopAsked ? t('stopping') : spd;
+    var now = Object.keys(p.now).map(function (id) { return p.now[id]; }).slice(0, 3);
+    $('nowList').innerHTML = st.phase === 'importing' ? '' : now.map(function (j) {
+      var pc = j.total > 0 ? Math.min(100, Math.floor(j.got / j.total * 100)) : 0;
+      return '<li><span class="nn">' + esc(j.name || j.realName || j.id) + '</span><span class="mini"><i style="width:' + pc + '%"></i></span><span class="pc">' + pc + '%</span></li>';
+    }).join('');
+  }
+  function renderDock() {
+    var ph = st.phase, go = $('goBtn');
+    var jobs = chosen(), todo = jobs.filter(function (j) { return !j.have; }).length;
+    var running = ph === 'running' || ph === 'importing';
+    $('stopBtn').hidden = ph !== 'running'; $('stopBtn').disabled = stopAsked;
+    $('retryBtn').hidden = true;                                           // the main button already counts what is missing
+    $('dock').hidden = ph === 'empty' || ph === 'reading';
+    $('openBtn').hidden = !(ph === 'done' && st.result && (st.result.done.length || st.result.skipped.length));
+    go.hidden = running;
+    $('state').textContent = '';
+    if (ph === 'ready' || ph === 'done') {
+      go.hidden = false;
+      if (!jobs.length) { go.textContent = t('pickSome'); go.disabled = true; }
+      else if (todo) { go.textContent = t('go', { n: todo }); go.disabled = false; }
+      else if (cfg.import && B.inCEP) { go.textContent = t('goImport'); go.disabled = false; }
+      else { go.textContent = t('nothingNew'); go.disabled = true; }
+    }
+    renderProgress();
+  }
+  function render() {
+    renderWell(); renderDest(); renderRecent(); renderResult(); renderDock();
+    $('readBtn').disabled = busy;
+    $('link').disabled = busy;
+  }
+
+  // ------------------------------------------------------------------ wiring
+  $('readBtn').addEventListener('click', function () { read(); });
+  $('link').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); read(); } });
+  $('link').addEventListener('paste', function () {
+    setTimeout(function () { var v = $('link').value; if (E.parse(v).links.length) read(v); }, 0);
+  });
+  $('link').addEventListener('input', renderDock);
+  $('clearBtn').addEventListener('click', clearLink);
+  $('goBtn').addEventListener('click', function () { if (st.phase === 'ready' || st.phase === 'done') start(); });
+  $('stopBtn').addEventListener('click', stop);
+  $('retryBtn').addEventListener('click', function () {
+    if (!st.result) return;
+    var ids = {}; st.result.failed.forEach(function (j) { ids[j.id] = 1; });
+    start(st.plan.jobs.filter(function (j) { return ids[j.id]; }));
+  });
+  $('openBtn').addEventListener('click', function () {
+    var r = st.result, j = r && (r.done[0] || r.skipped[0]);
+    if (!j) return;
+    B.reveal(st.roots.some(function (x) { return x.kind === 'folder'; }) ? j.base : j.path);
+  });
+  $('tree').addEventListener('click', function (e) {
+    var b = e.target.closest('.ck'); if (!b || b.disabled || busy) return;
+    var k = b.closest('li').getAttribute('data-k');
+    if (st.off[k]) delete st.off[k]; else st.off[k] = true;
+    renderWell(); renderDock();
+  });
+  $('destBtn').addEventListener('click', function () {
+    if (busy) return;
+    var p = B.pickFolder(t('pickTitle'), destInfo().dir);
+    if (!p) return;
+    cfg.mode = 'custom'; cfg.custom = p; save(); replan().then(render);
+  });
+  $('backBtn').addEventListener('click', function () { if (busy) return; cfg.mode = 'project'; save(); replan().then(render); });
+  $('sImport').addEventListener('click', function () { if (busy) return; cfg.import = !cfg.import; save(); render(); });
+  $('recent').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-i]'); if (!b) return;
+    var r = cfg.recent[+b.getAttribute('data-i')]; if (!r) return;
+    $('link').value = r.url; read(r.url);
+  });
+  $('langSwitch').addEventListener('click', function () {
+    lang = lang === 'ar' ? 'en' : 'ar'; CT.setLang(lang); renderTexts(); renderContext(); render();
+  });
+
+  // a link dragged in from the browser or a chat lands anywhere on the panel
+  var dragDepth = 0;
+  function hasText(e) { var ty = e.dataTransfer && e.dataTransfer.types; return ty && Array.prototype.some.call(ty, function (x) { return x === 'text/uri-list' || x === 'text/plain'; }); }
+  doc.addEventListener('dragenter', function (e) { if (!hasText(e) || busy) return; e.preventDefault(); dragDepth++; $('dragCover').hidden = false; });
+  doc.addEventListener('dragover', function (e) { if (!hasText(e) || busy) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  doc.addEventListener('dragleave', function () { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dragCover').hidden = true; });
+  doc.addEventListener('drop', function (e) {
+    dragDepth = 0; $('dragCover').hidden = true;
+    if (!e.dataTransfer || busy) return;
+    var txt = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (!txt) return;
+    e.preventDefault();
+    if (st.phase !== 'empty') clearLink();
+    $('link').value = txt.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== '#'; }).join(' ');
+    read($('link').value);
+  });
+  root.addEventListener('focus', function () { if (!busy) refreshProject(); });
+  setInterval(function () { if (!busy && doc.visibilityState !== 'hidden') refreshProject(); }, 5000);
+
+  if (!CT.lang()) CT.setLang(lang);
+  renderTexts(); renderContext(); render();
+  refreshProject();
+  root.CDP.app = { read: read, start: start, stop: stop, state: function () { return st; }, prog: function () { return prog; } };
+})(window);

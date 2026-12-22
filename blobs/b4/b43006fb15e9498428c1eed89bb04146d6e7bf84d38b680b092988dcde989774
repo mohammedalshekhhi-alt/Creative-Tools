@@ -1,0 +1,42 @@
+/* Creative Tools — the small drawing on each tool's card: what the tool does, at a glance. */
+(function (root) {
+  'use strict';
+  var S = '<svg viewBox="0 0 56 56" aria-hidden="true">';
+  root.CT_GLYPHS = {
+    // a shared folder, its files coming down into the project
+    drop: S +
+      '<path d="M12 20v-7a2.5 2.5 0 0 1 2.5-2.5h7l3 3h12a2.5 2.5 0 0 1 2.5 2.5v4" fill="none" stroke="var(--g-dim)" stroke-width="1.5" stroke-linejoin="round"/>' +
+      '<rect x="17" y="16" width="7" height="5" rx="1.2" fill="var(--g-faint)"/><rect x="32" y="16" width="7" height="5" rx="1.2" fill="var(--g-faint)"/>' +
+      '<path d="M28 17v19" stroke="var(--g-acc)" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<path d="M22 30l6 6 6-6" fill="none" stroke="var(--g-acc)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>' +
+      '<path d="M9 35v6a3 3 0 0 0 3 3h32a3 3 0 0 0 3-3v-6" fill="none" stroke="var(--g-ink)" stroke-width="1.5" stroke-linecap="round"/></svg>',
+    // three recordings that started at different times, lined up on the same sound
+    sync: S +
+      '<rect x="5" y="11" width="30" height="8" rx="2" fill="none" stroke="var(--g-ink)" stroke-width="1.5"/>' +
+      '<rect x="17" y="24" width="33" height="8" rx="2" fill="none" stroke="var(--g-ink)" stroke-width="1.5"/>' +
+      '<rect x="10" y="37" width="30" height="8" rx="2" fill="var(--g-faint)"/>' +
+      '<path d="M26 13.5v3M28 12.5v5M30 14v2M26 26.5v3M28 25.5v5M30 27v2M26 39.5v3M28 38.5v5M30 40v2" stroke="var(--g-ink)" stroke-width="1.3" stroke-linecap="round"/>' +
+      '<path d="M28 6v44" stroke="var(--g-acc)" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    // a waveform with the silence cut out between two marks
+    cut: S +
+      '<g fill="var(--g-ink)">' +
+      '<rect x="6.5" y="22" width="3" height="12" rx="1.5"/><rect x="11.5" y="15" width="3" height="26" rx="1.5"/><rect x="16.5" y="19" width="3" height="18" rx="1.5"/>' +
+      '<rect x="37.5" y="17" width="3" height="22" rx="1.5"/><rect x="42.5" y="13" width="3" height="30" rx="1.5"/><rect x="47.5" y="22" width="3" height="12" rx="1.5"/></g>' +
+      '<path d="M25 28h6" stroke="var(--g-dim)" stroke-width="1.5" stroke-linecap="round" stroke-dasharray="1 2.6"/>' +
+      '<path d="M22.5 11v34M33.5 11v34" stroke="var(--g-acc)" stroke-width="1.6" stroke-linecap="round"/>' +
+      '<path d="M20.5 11h4M31.5 11h4M20.5 45h4M31.5 45h4" stroke="var(--g-acc)" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    // two lines of captions, the word being spoken lit
+    subs: S +
+      '<rect x="6" y="17" width="12" height="10" rx="3" fill="none" stroke="var(--g-ink)" stroke-width="1.5"/>' +
+      '<rect x="21" y="17" width="16" height="10" rx="3" fill="var(--g-acc)"/>' +
+      '<rect x="40" y="17" width="10" height="10" rx="3" fill="none" stroke="var(--g-ink)" stroke-width="1.5"/>' +
+      '<rect x="12" y="32" width="17" height="8" rx="2.6" fill="var(--g-faint)"/><rect x="32" y="32" width="12" height="8" rx="2.6" fill="var(--g-faint)"/></svg>',
+    // flat LOG on one side, the graded look on the other
+    look: S +
+      '<defs><linearGradient id="ctLookG" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#2c4564"/><stop offset=".55" stop-color="#7c8a8f"/><stop offset="1" stop-color="var(--g-acc)"/></linearGradient>' +
+      '<clipPath id="ctLookC"><circle cx="28" cy="28" r="17"/></clipPath></defs>' +
+      '<g clip-path="url(#ctLookC)"><rect x="8" y="8" width="40" height="40" fill="url(#ctLookG)"/><path d="M8 8h40L8 48z" fill="#59606a"/></g>' +
+      '<circle cx="28" cy="28" r="17" fill="none" stroke="var(--g-ink)" stroke-width="1.5"/>' +
+      '<path d="M16 40L40 16" stroke="var(--g-bg)" stroke-width="1.5"/></svg>'
+  };
+})(typeof window !== 'undefined' ? window : this);

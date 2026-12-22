@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="drop">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>CreativeDrop</title>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" id="mark" dir="ltr"><span class="a">Creative</span><span class="b">Drop</span></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <span class="dot off" id="dot"></span><span class="nm" id="projName" dir="auto"></span><span class="meta" id="projMeta"></span>
+    </div>
+
+    <main class="scroll" id="scroll">
+      <section class="well ct-vf" id="well">
+        <div class="view" id="pasteView">
+          <svg class="mark" viewBox="0 0 56 56" aria-hidden="true">
+            <path d="M14 22v-7a3 3 0 0 1 3-3h7l3 3h12a3 3 0 0 1 3 3v4" fill="none" stroke="var(--ct-dim)" stroke-width="1.5" stroke-linejoin="round"/>
+            <path d="M28 18v19" stroke="var(--ct-gold)" stroke-width="1.8" stroke-linecap="round"/>
+            <path d="M21.5 30.5L28 37l6.5-6.5" fill="none" stroke="var(--ct-gold)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M10 36v6a3 3 0 0 0 3 3h30a3 3 0 0 0 3-3v-6" fill="none" stroke="var(--ct-text-2)" stroke-width="1.5" stroke-linecap="round"/>
+          </svg>
+          <label class="lead" id="lLink" for="link"></label>
+          <div class="field">
+            <input id="link" type="text" dir="ltr" spellcheck="false" autocomplete="off" placeholder="https://drive.google.com/drive/folders/…">
+            <button class="btn" id="readBtn" type="button"></button>
+          </div>
+          <p class="hint" id="lHint"></p>
+        </div>
+        <div class="view" id="readingView" hidden>
+          <span class="spin" aria-hidden="true"></span>
+          <p class="lead" id="readingText"></p>
+          <p class="hint" id="readingCount"></p>
+        </div>
+        <div class="view ready" id="readyView" hidden>
+          <div class="head">
+            <div class="two"><b id="fName" dir="auto"></b><span id="fSum"></span></div>
+            <button class="ct-ibtn sm" id="clearBtn" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </div>
+          <ul class="tree" id="tree"></ul>
+        </div>
+        <div class="drag-cover" id="dragCover" hidden><span id="lDrop"></span></div>
+      </section>
+
+      <section class="grp" id="destGrp">
+        <h2 class="ct-gh" id="hDest"></h2>
+        <div class="row dest">
+          <span class="two"><span class="path" id="destPath" dir="ltr"></span><span class="sub" id="destSub"></span></span>
+          <button class="lnk" id="destBtn" type="button"></button>
+        </div>
+        <div class="row" id="backRow" hidden><button class="lnk" id="backBtn" type="button"></button></div>
+        <div class="row"><span class="two"><span id="lImport"></span><span class="sub" id="lImportSub"></span></span><button class="sw" id="sImport" type="button" role="switch"></button></div>
+      </section>
+
+      <section class="grp" id="resultGrp" hidden>
+        <h2 class="ct-gh" id="hResult"></h2>
+        <ul class="lines" id="resultLines"></ul>
+        <ul class="fails" id="fails"></ul>
+      </section>
+
+      <section class="grp" id="recentGrp" hidden>
+        <h2 class="ct-gh" id="hRecent"></h2>
+        <ul class="recent" id="recent"></ul>
+      </section>
+    </main>
+
+    <footer class="dock" id="dock">
+      <div class="prog" id="prog" hidden>
+        <div class="bar"><i id="bar"></i></div>
+        <div class="pl"><span id="progText"></span><span class="spd" id="speed" dir="ltr"></span></div>
+        <ul class="now" id="nowList"></ul>
+      </div>
+      <p class="state" id="state"></p>
+      <div class="acts">
+        <button class="go" id="goBtn" type="button"></button>
+        <button class="act" id="stopBtn" type="button" hidden></button>
+        <button class="act" id="retryBtn" type="button" hidden></button>
+        <button class="act" id="openBtn" type="button" hidden></button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="js/engine.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

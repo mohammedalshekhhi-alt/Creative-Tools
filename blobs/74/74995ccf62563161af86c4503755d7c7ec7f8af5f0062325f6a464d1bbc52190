@@ -1,0 +1,620 @@
+/*
+ * CreativeDrop — the engine: reads a public Google Drive link and downloads it onto this computer, folder by folder.
+ *
+ * Only Google's public pages are used, the same ones a browser opens for "anyone with the link":
+ *   drive.google.com/embeddedfolderview?id=…   the folder's list of files and folders (no 50-file limit)
+ *   drive.google.com/uc?id=…&export=download    a file; large files answer with a "can't scan for viruses" page whose
+ *                                               form leads to drive.usercontent.google.com/download
+ *   docs.google.com/<kind>/d/…/export           Google Docs, Sheets and Slides, saved as Word, Excel and PowerPoint
+ * No key, no sign-in, and nothing goes through any other server.
+ *
+ * Every file downloads into "<name>.cdrop-<id>.part" next to where it goes, resumes from there after a cut,
+ * and becomes the real file only when every byte Google announced has arrived. A page sent instead of the file is
+ * never saved as the file. "<folder>/.creativedrop.json" remembers which Drive file became which file here, so the
+ * same link a second time downloads only what is new.
+ *
+ * Used in the panel (CEP, Node mixed context) and by the tests in Node: everything from Node is passed in.
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) root.CDP_ENGINE = api;
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : (typeof globalThis !== 'undefined' ? globalThis : this), function () {
+  'use strict';
+
+  var UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+  var MANIFEST = '.creativedrop.json';
+  var ID = '[-\\w]{20,}';
+  var DOC_EXPORT = { document: 'docx', spreadsheets: 'xlsx', presentation: 'pptx' };
+  var DOC_KIND = { document: 'document', spreadsheet: 'spreadsheets', spreadsheets: 'spreadsheets', presentation: 'presentation', drawings: 'drawings', forms: 'forms' };
+  var JUNK = /^(desktop\.ini|thumbs\.db|\.ds_store|icon\r?)$/i;
+  var MEDIA = {
+    video: /\.(mp4|mov|m4v|mxf|avi|mts|m2ts|mpg|mpeg|mkv|webm|wmv|3gp|r3d|braw|crm|hevc|h264|dv|vob|flv|mod|tod|ts)$/i,
+    audio: /\.(wav|mp3|m4a|aac|aif|aiff|wma|bwf|ac3|mpa)$/i,
+    image: /\.(jpe?g|png|tiff?|psd|ai|eps|gif|bmp|heic|heif|webp|dng|exr|tga|svg)$/i
+  };
+
+  function err(code, msg, extra) { var e = new Error(msg || code); e.code = code; if (extra) for (var k in extra) e[k] = extra[k]; return e; }
+
+  function decodeEntities(s) {
+    return String(s).replace(/&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp|#39);/gi, function (m, e) {
+      var l = e.toLowerCase();
+      if (l === 'amp') return '&'; if (l === 'lt') return '<'; if (l === 'gt') return '>'; if (l === 'quot') return '"';
+      if (l === 'apos' || l === '#39') return "'"; if (l === 'nbsp') return ' ';
+      var n = l.charAt(1) === 'x' ? parseInt(l.slice(2), 16) : parseInt(l.slice(1), 10);
+      try { return String.fromCodePoint(n); } catch (x) { return m; }
+    });
+  }
+  var BUF = typeof Buffer !== 'undefined' ? Buffer : null;
+  function textOf(html) { return decodeEntities(String(html).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim(); }
+
+  /* ------------------------------------------------------------------ links */
+
+  /** Every Drive link in a piece of text: [{ kind: 'folder' | 'file' | 'doc' | 'open', id, rk, docKind }]. */
+  function parse(text) {
+    var out = [], bad = [], seen = {};
+    var urls = String(text || '').match(/https?:\/\/[^\s<>"'()\[\]{}]+/gi) || [];
+    urls.forEach(function (raw) {
+      var u = raw.replace(/[.,;:!?،]+$/, ''), m, host, p, q = {};
+      m = /^https?:\/\/([^\/?#]+)([^?#]*)(\?[^#]*)?/i.exec(u);
+      if (!m) { bad.push(raw); return; }
+      host = m[1].toLowerCase(); p = m[2] || '/';
+      (m[3] || '').slice(1).split('&').forEach(function (kv) {
+        if (!kv) return; var i = kv.indexOf('='), k = i < 0 ? kv : kv.slice(0, i), v = i < 0 ? '' : kv.slice(i + 1);
+        try { q[decodeURIComponent(k)] = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) { q[k] = v; }
+      });
+      var link = null, idRe = new RegExp('^' + ID + '$');
+      if (host === 'drive.google.com' || host === 'drive.usercontent.google.com') {
+        if ((m = new RegExp('^/drive/(?:u/\\d+/|mobile/)?folders/(' + ID + ')').exec(p))) link = { kind: 'folder', id: m[1] };
+        else if ((m = new RegExp('^/file/(?:u/\\d+/)?d/(' + ID + ')').exec(p))) link = { kind: 'file', id: m[1] };
+        else if (/^\/(embedded)?folderview$/.test(p) && idRe.test(q.id || '')) link = { kind: 'folder', id: q.id };
+        else if (/^\/(uc|download)$/.test(p) && idRe.test(q.id || '')) link = { kind: 'file', id: q.id };
+        else if (/^\/open$/.test(p) && idRe.test(q.id || '')) link = { kind: 'open', id: q.id };
+      } else if (host === 'docs.google.com') {
+        if ((m = new RegExp('^/(document|spreadsheets|presentation|drawings|forms)/(?:u/\\d+/)?d/(' + ID + ')').exec(p))) link = { kind: 'doc', id: m[2], docKind: m[1] };
+        else if ((m = new RegExp('^/file/(?:u/\\d+/)?d/(' + ID + ')').exec(p))) link = { kind: 'file', id: m[1] };
+      }
+      if (!link) { if (/google\.com$/.test(host)) bad.push(raw); return; }
+      if (q.resourcekey) link.rk = q.resourcekey;
+      if (seen[link.id]) return;
+      seen[link.id] = 1; out.push(link);
+    });
+    return { links: out, bad: bad };
+  }
+
+  /* ---------------------------------------------------------- file names */
+
+  /** A name that works on Windows and Mac: no \ / : * ? " < > |, no control characters, no trailing dot or space, not a
+   *  reserved device name, not longer than 180 characters (Premiere and Windows still need room for the folder). */
+  function safeName(name, fallback) {
+    var s = String(name == null ? '' : name).replace(/[\x00-\x1f\x7f]/g, '').replace(/[\\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim();
+    s = s.replace(/[. ]+$/, '');
+    if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(s)) s = '_' + s;
+    if (s.length > 180) {
+      var dot = s.lastIndexOf('.'), ext = dot > 0 && s.length - dot <= 12 ? s.slice(dot) : '';
+      s = s.slice(0, 180 - ext.length).replace(/[. ]+$/, '') + ext;
+    }
+    if (!s || s === '.' || s === '..') s = fallback || '_';
+    return s;
+  }
+  function splitExt(n) { var d = n.lastIndexOf('.'); return d > 0 ? [n.slice(0, d), n.slice(d)] : [n, '']; }
+  /** name, name (2), name (3)… — the first not in `taken` (lower case keys, as Windows and Mac compare them). */
+  function unique(name, taken) {
+    var p = splitExt(name), n = name, i = 2;
+    while (taken[n.toLowerCase()]) n = p[0] + ' (' + (i++) + ')' + p[1];
+    taken[n.toLowerCase()] = 1;
+    return n;
+  }
+  function kindOf(name) {
+    if (MEDIA.video.test(name)) return 'video';
+    if (MEDIA.audio.test(name)) return 'audio';
+    if (MEDIA.image.test(name)) return 'image';
+    return 'other';
+  }
+
+  /** The file name Google sends with a download (Node hands header bytes over as Latin-1). */
+  function dispositionName(h) {
+    if (!h) return null;
+    var m = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(h);
+    if (m) { try { return decodeURIComponent(m[1].trim().replace(/^"|"$/g, '')); } catch (e) { /* fall through */ } }
+    m = /filename\s*=\s*"((?:[^"\\]|\\.)*)"/.exec(h) || /filename\s*=\s*([^;]+)/.exec(h);
+    if (!m) return null;
+    var s = m[1].trim().replace(/\\(.)/g, '$1');
+    if (/[\u0080-\u00ff]/.test(s) && BUF) {
+      var u = BUF.from(s, 'latin1').toString('utf8');
+      if (u.indexOf('\ufffd') < 0) s = u;
+    }
+    return s;
+  }
+
+  /* -------------------------------------------------------------- engine */
+
+  function create(o) {
+    var http = o.http, https = o.https, fs = o.fs, path = o.path;
+    if (o.Buffer) BUF = o.Buffer;
+    var hosts = o.hosts || null;                       // tests: { 'drive.google.com': 'http://127.0.0.1:9/drive.google.com', … }
+    var log = o.log || function () {};
+    var delays = o.retryDelays || [1500, 4000, 9000, 16000];
+    var idleMs = o.idleMs || 45000;
+    var jar = {};                                      // domain → { name: value }
+    var agents = { http: http && new http.Agent({ keepAlive: true, maxSockets: 8 }), https: https && new https.Agent({ keepAlive: true, maxSockets: 8 }) };
+    var active = [];                                   // requests in flight, so stop() can end them
+    var stopped = false;
+
+    function route(u) {
+      if (!hosts) return u;
+      var m = /^https?:\/\/([^\/?#]+)(.*)$/i.exec(u);
+      return m && hosts[m[1].toLowerCase()] ? hosts[m[1].toLowerCase()] + m[2] : u;
+    }
+    function hostOf(u) { var m = /^https?:\/\/([^\/?#:]+)/i.exec(u); return m ? m[1].toLowerCase() : ''; }
+    function absolute(loc, base) {
+      if (/^https?:\/\//i.test(loc)) return loc;
+      var m = /^(https?:\/\/[^\/?#]+)([^?#]*)/i.exec(base);
+      if (loc.charAt(0) === '/') return m[1] + loc;
+      return m[1] + m[2].replace(/[^\/]*$/, '') + loc;
+    }
+    function cookieHeader(host) {
+      var parts = [];
+      Object.keys(jar).forEach(function (d) {
+        if (host === d || host.slice(-(d.length + 1)) === '.' + d) Object.keys(jar[d]).forEach(function (k) { parts.push(k + '=' + jar[d][k]); });
+      });
+      return parts.join('; ');
+    }
+    function keepCookies(host, set) {
+      (set || []).forEach(function (c) {
+        var kv = /^\s*([^=;\s]+)=([^;]*)/.exec(c); if (!kv) return;
+        var dm = /;\s*domain=\.?([^;\s]+)/i.exec(c), d = dm ? dm[1].toLowerCase() : host;
+        (jar[d] = jar[d] || {})[kv[1]] = kv[2];
+      });
+    }
+
+    /** One GET that follows redirects itself (so cookies and the Range header go along to every host).
+     *  Resolves with the response once headers arrive; res.finalUrl is the Google address it ended on. */
+    function get(url, headers, hops) {
+      hops = hops || 0;
+      return new Promise(function (resolve, reject) {
+        if (stopped) return reject(err('STOPPED'));
+        var target = route(url), lib = /^https:/i.test(target) ? https : http, host = hostOf(url);
+        var h = { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'en-US,en;q=0.9', 'Accept-Encoding': 'identity' };
+        for (var k in headers || {}) h[k] = headers[k];
+        var ck = cookieHeader(host); if (ck) h.Cookie = ck;
+        var req;
+        try { req = lib.get(target, { headers: h, agent: /^https:/i.test(target) ? agents.https : agents.http }); }
+        catch (e) { return reject(err('NETWORK', e.message)); }
+        active.push(req);
+        function done() { var i = active.indexOf(req); if (i >= 0) active.splice(i, 1); }
+        req.setTimeout(idleMs, function () { req.destroy(err('TIMEOUT', 'No answer from Google for ' + Math.round(idleMs / 1000) + ' s')); });
+        req.on('error', function (e) { done(); reject(e.code === 'TIMEOUT' || e.code === 'STOPPED' ? e : err(stopped ? 'STOPPED' : 'NETWORK', e.message)); });
+        req.on('response', function (res) {
+          keepCookies(host, res.headers['set-cookie']);
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume(); done();
+            if (hops >= 10) return reject(err('NETWORK', 'Too many redirects'));
+            return resolve(get(absolute(res.headers.location, url), headers, hops + 1));
+          }
+          res.finalUrl = url;
+          res.on('close', done); res.on('end', done);
+          resolve(res);
+        });
+      });
+    }
+    function body(res, max) {
+      max = max || 8 * 1024 * 1024;
+      return new Promise(function (resolve, reject) {
+        var chunks = [], n = 0;
+        res.on('data', function (c) { n += c.length; if (n > max) { res.destroy(); reject(err('BAD_PAGE', 'Page too large')); } else chunks.push(c); });
+        res.on('end', function () { resolve(BUF.concat(chunks).toString('utf8')); });
+        res.on('error', function (e) { reject(err(stopped ? 'STOPPED' : 'NETWORK', e.message)); });
+        res.on('aborted', function () { reject(err(stopped ? 'STOPPED' : 'NETWORK', 'Connection cut')); });
+      });
+    }
+    function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+    function isLogin(u) { return /^https?:\/\/accounts\.google\./i.test(u) || /ServiceLogin|\/signin\//i.test(u); }
+
+    /* ---- reading folders */
+
+    function parseFolderPage(html) {
+      var t = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html);
+      if (!t) return null;
+      var name = textOf(t[1]).replace(/\s+[-–]\s+Google Drive$/i, '');
+      var items = [], seen = {};
+      var re = /<a\b([^>]*)>([\s\S]*?)<\/a>/gi, m;
+      while ((m = re.exec(html))) {
+        var hm = /\bhref\s*=\s*("([^"]*)"|'([^']*)')/i.exec(m[1]);
+        if (!hm) continue;
+        var href = decodeEntities(hm[2] != null ? hm[2] : hm[3]);
+        var inner = m[2], tm = /class\s*=\s*["'][^"']*\bflip-entry-title\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i.exec(inner);
+        var label = textOf(tm ? tm[1] : inner);
+        var l = parse(href).links[0];
+        if (!l || seen[l.id]) continue;
+        seen[l.id] = 1;
+        if (l.kind === 'folder') items.push({ kind: 'folder', id: l.id, rk: l.rk, name: label });
+        else if (l.kind === 'doc') items.push({ kind: 'doc', id: l.id, rk: l.rk, name: label, docKind: DOC_KIND[l.docKind] || l.docKind });
+        else items.push({ kind: 'file', id: l.id, rk: l.rk, name: label });
+      }
+      return { name: name, items: items };
+    }
+
+    function folderPage(id, rk) {
+      var url = 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(id) + (rk ? '&resourcekey=' + encodeURIComponent(rk) : '');
+      var attempt = 0;
+      function once() {
+        return get(url).then(function (res) {
+          if (isLogin(res.finalUrl) || res.statusCode === 401 || res.statusCode === 403) { res.resume(); throw err('NOT_PUBLIC', 'This folder is not shared with "anyone with the link"'); }
+          if (res.statusCode === 404) { res.resume(); throw err('NOT_FOUND', 'No folder at this link'); }
+          if (res.statusCode === 429 || res.statusCode >= 500) { res.resume(); throw err('BUSY', 'Google answered ' + res.statusCode); }
+          if (res.statusCode !== 200) { res.resume(); throw err('BAD_PAGE', 'Google answered ' + res.statusCode); }
+          return body(res).then(function (html) {
+            var p = parseFolderPage(html);
+            if (!p) throw err('BAD_PAGE', 'Could not read the folder page');
+            return p;
+          });
+        }).catch(function (e) {
+          if ((e.code === 'BUSY' || e.code === 'NETWORK' || e.code === 'TIMEOUT') && attempt < 3 && !stopped) {
+            return wait(delays[Math.min(attempt++, delays.length - 1)]).then(once);
+          }
+          throw e;
+        });
+      }
+      return once();
+    }
+
+    /** Reads every link to the bottom: [{ kind: 'folder', id, name, children: [...] } | { kind: 'file' | 'doc', id, name }].
+     *  onFound({ folders, files }) after each folder page. */
+    function read(links, onFound) {
+      stopped = false;
+      var count = { folders: 0, files: 0 }, visited = {};
+      function folder(id, rk, label, depth) {
+        if (visited[id]) return Promise.resolve(null);
+        visited[id] = 1;
+        if (depth > 24) return Promise.resolve(null);
+        return folderPage(id, rk).then(function (p) {
+          count.folders++;
+          var node = { kind: 'folder', id: id, rk: rk, name: p.name || label || id, children: [] };
+          var subs = [];
+          p.items.forEach(function (it) {
+            if (it.kind === 'folder') subs.push(it);
+            else if (!JUNK.test(it.name || '')) { node.children.push(it); count.files++; }
+          });
+          if (onFound) onFound({ folders: count.folders, files: count.files });
+          // three folder pages at a time
+          var i = 0, kids = new Array(subs.length);
+          function next() {
+            if (i >= subs.length) return Promise.resolve();
+            var k = i++, s = subs[k];
+            return folder(s.id, s.rk, s.name, depth + 1).then(function (n) { kids[k] = n; return next(); });
+          }
+          return Promise.all([next(), next(), next()]).then(function () {
+            kids.forEach(function (n) { if (n) node.children.push(n); });
+            return node;
+          });
+        });
+      }
+      return Promise.all(links.map(function (l) {
+        if (l.kind === 'folder') return folder(l.id, l.rk, null, 0);
+        if (l.kind === 'doc') return Promise.resolve({ kind: 'doc', id: l.id, rk: l.rk, name: '', docKind: DOC_KIND[l.docKind] || l.docKind });
+        if (l.kind === 'open') {
+          // drive.google.com/open?id= can be either: a folder page answers, a file does not
+          return folder(l.id, l.rk, null, 0).then(function (n) {
+            return n && n.children.length ? n : { kind: 'file', id: l.id, rk: l.rk, name: '' };
+          }, function (e) {
+            if (e.code === 'NOT_FOUND' || e.code === 'BAD_PAGE') { visited[l.id] = 0; return { kind: 'file', id: l.id, rk: l.rk, name: '' }; }
+            throw e;
+          });
+        }
+        return Promise.resolve({ kind: 'file', id: l.id, rk: l.rk, name: '' });
+      })).then(function (roots) { return roots.filter(Boolean); });
+    }
+
+    /* ---- the plan: where each file goes */
+
+    function readManifest(dir) {
+      try { var m = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST), 'utf8')); return m && m.files ? m : { v: 1, files: {} }; }
+      catch (e) { return { v: 1, files: {} }; }
+    }
+    function writeManifest(dir, m) {
+      var f = path.join(dir, MANIFEST), t = f + '.tmp';
+      try { fs.writeFileSync(t, JSON.stringify(m, null, 1)); fs.renameSync(t, f); } catch (e) { log('manifest: ' + e.message); }
+    }
+    function sizeOf(p) { try { var s = fs.statSync(p); return s.isFile() ? s.size : -1; } catch (e) { return -1; } }
+
+    /** Turns the folders read from Drive into jobs under `dest`: a folder link becomes <dest>/<folder name>/…,
+     *  a single file goes straight into <dest>. A job is done already when the manifest says this Drive file became
+     *  a file here and that file is still there at the size it had. */
+    function plan(roots, dest) {
+      var jobs = [], folders = [], seenDir = {}, rootTaken = {};
+      var manifests = {};
+      function manifestFor(dir) { return manifests[dir] || (manifests[dir] = readManifest(dir)); }
+      function have(dir, id) {
+        var e = manifestFor(dir).files[id];
+        if (!e || !e.rel) return null;
+        var p = path.join(dir, e.rel);
+        return e.size >= 0 && sizeOf(p) === e.size ? { path: p, size: e.size } : null;
+      }
+      function walk(node, baseDir, rel, bins, taken) {
+        // files first, then folders, each name unique inside its folder
+        node.children.filter(function (c) { return c.kind !== 'folder'; }).forEach(function (c) {
+          if (c.kind === 'doc' && !DOC_EXPORT[c.docKind]) return;            // forms and drawings: nothing to save
+          var j = { id: c.id, rk: c.rk, kind: c.kind, docKind: c.docKind, name: '', base: baseDir, rel: rel.slice(), bins: bins.slice() };
+          j.have = have(baseDir, c.id);
+          if (j.have) { j.name = path.basename(j.have.path); taken[j.name.toLowerCase()] = 1; }
+          else if (c.name) {
+            var nm = safeName(c.name, c.id);
+            if (c.kind === 'doc' && !/\.(docx|xlsx|pptx)$/i.test(nm)) nm += '.' + DOC_EXPORT[c.docKind];
+            j.name = unique(nm, taken);
+          }
+          j.reserved = j.name;
+          jobs.push(j);
+        });
+        node.children.filter(function (c) { return c.kind === 'folder'; }).forEach(function (c) {
+          var nm = unique(safeName(c.name, c.id), taken);
+          var r = rel.concat([nm]), key = baseDir + '|' + r.join('/');
+          if (!seenDir[key]) { seenDir[key] = 1; folders.push({ base: baseDir, rel: r, bins: bins.concat([c.name || nm]) }); }
+          walk(c, baseDir, r, bins.concat([c.name || nm]), {});
+        });
+      }
+      roots.forEach(function (r) {
+        if (r.kind === 'folder') {
+          var nm = unique(safeName(r.name, r.id), rootTaken), base = path.join(dest, nm);
+          folders.push({ base: base, rel: [], bins: [r.name || nm], root: true });
+          walk(r, base, [], [r.name || nm], {});
+        } else {
+          walk({ children: [r] }, dest, [], [], rootTaken);
+        }
+      });
+      jobs.forEach(function (j) { j.dir = path.join.apply(path, [j.base].concat(j.rel)); j.kindOf = j.name ? kindOf(j.name) : 'other'; });
+      return { dest: dest, jobs: jobs, folders: folders };
+    }
+
+    /* ---- downloading */
+
+    function readForm(html) {
+      var m = /<form\b[^>]*\bid\s*=\s*["']download-form["'][^>]*>([\s\S]*?)<\/form>/i.exec(html);
+      if (m) {
+        var am = /\baction\s*=\s*["']([^"']*)["']/i.exec(/<form\b[^>]*>/i.exec(m[0])[0]);
+        var action = am ? decodeEntities(am[1]) : '';
+        if (action) {
+          var params = [], im, re = /<input\b[^>]*>/gi;
+          while ((im = re.exec(m[1]))) {
+            if (!/type\s*=\s*["']hidden["']/i.test(im[0])) continue;
+            var n = /\bname\s*=\s*["']([^"']*)["']/i.exec(im[0]), v = /\bvalue\s*=\s*["']([^"']*)["']/i.exec(im[0]);
+            if (n) params.push([decodeEntities(n[1]), decodeEntities(v ? v[1] : '')]);
+          }
+          var qs = action.indexOf('?') >= 0 ? action.split('?')[1].split('&').filter(Boolean).filter(function (kv) {
+            return !params.some(function (p) { return kv.split('=')[0] === encodeURIComponent(p[0]); });
+          }) : [];
+          params.forEach(function (p) { qs.push(encodeURIComponent(p[0]) + '=' + encodeURIComponent(p[1])); });
+          return action.split('?')[0] + (qs.length ? '?' + qs.join('&') : '');
+        }
+      }
+      m = /href\s*=\s*"(\/uc\?export=download[^"]+)"/i.exec(html);
+      if (m) return 'https://drive.google.com' + decodeEntities(m[1]);
+      m = /"downloadUrl"\s*:\s*"([^"]+)"/.exec(html);
+      if (m) return m[1].replace(/\\u003d/g, '=').replace(/\\u0026/g, '&').replace(/\\\//g, '/');
+      return null;
+    }
+    function googleError(html) {
+      var re = /<p\b[^>]*class\s*=\s*["'][^"']*\buc-error-subcaption\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/gi, m;
+      var clean = html.replace(/<!--[\s\S]*?-->/g, '');
+      while ((m = re.exec(clean))) { var t = textOf(m[1].replace(/<br\s*\/?>/gi, ' ')); if (t) return t; }
+      return null;
+    }
+    function sizeHint(html) {
+      var m = /\((\d+(?:\.\d+)?)\s*([KMGT])B?\)/i.exec(textOf((/class\s*=\s*["']uc-name-size["'][^>]*>([\s\S]*?)<\/span>/i.exec(html) || [])[1] || ''));
+      if (!m) return 0;
+      return Math.round(parseFloat(m[1]) * Math.pow(1024, 'KMGT'.indexOf(m[2].toUpperCase()) + 1));
+    }
+
+    /** Follows Google's pages from the first address to the file itself; resolves with the response that carries it. */
+    function open(job, offset) {
+      var first = job.kind === 'doc'
+        ? 'https://docs.google.com/' + job.docKind + '/d/' + encodeURIComponent(job.id) + '/export?format=' + DOC_EXPORT[job.docKind]
+        : 'https://drive.google.com/uc?id=' + encodeURIComponent(job.id) + '&export=download' + (job.rk ? '&resourcekey=' + encodeURIComponent(job.rk) : '');
+      var headers = offset > 0 ? { Range: 'bytes=' + offset + '-' } : {};
+      var hops = 0;
+      function step(url) {
+        return get(url, headers).then(function (res) {
+          var ct = String(res.headers['content-type'] || ''), cd = res.headers['content-disposition'];
+          if (isLogin(res.finalUrl)) { res.resume(); throw err('NOT_PUBLIC', 'This file is not shared with "anyone with the link"'); }
+          var isPage = /text\/html/i.test(ct) && !cd;
+          if (!isPage && (res.statusCode === 200 || res.statusCode === 206)) return res;
+          if (res.statusCode === 416) { res.resume(); throw err('RANGE', 'Google refused to continue from byte ' + offset); }
+          if (!isPage && res.statusCode >= 500) { res.resume(); throw err('BUSY', 'Google answered ' + res.statusCode); }
+          return body(res).then(function (html) {
+            var ge = googleError(html);
+            var next = readForm(html);
+            if (next && hops++ < 4) { job.hint = job.hint || sizeHint(html); return step(absolute(next, res.finalUrl)); }
+            if (ge) throw err(/too many|quota|exceed/i.test(ge) ? 'QUOTA' : 'GOOGLE', ge);
+            if (res.statusCode === 404) throw err('NOT_FOUND', 'This file is not on Drive any more');
+            if (res.statusCode === 401 || res.statusCode === 403) throw err('NOT_PUBLIC', 'This file is not shared with "anyone with the link"');
+            if (res.statusCode === 429 || res.statusCode >= 500) throw err('BUSY', 'Google answered ' + res.statusCode);
+            throw err('GOT_PAGE', 'Google sent a page instead of the file');
+          });
+        });
+      }
+      return step(first);
+    }
+
+    function partPath(job) { return path.join(job.dir, '.' + (job.name || job.id).slice(0, 60) + '.cdrop-' + job.id + '.part'); }
+    function mkdirp(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { if (e.code !== 'EEXIST') throw e; } }
+    function diskErr(e) {
+      if (e.code === 'ENOSPC') return err('DISK_FULL', 'The disk is full');
+      if (e.code === 'EACCES' || e.code === 'EPERM' || e.code === 'EROFS') return err('NO_WRITE', 'Cannot write here: ' + e.message);
+      if (e.code === 'ENAMETOOLONG' || e.code === 'ENOENT') return err('PATH', 'The path is too long for this disk: ' + e.message);
+      return e.code ? err('NO_WRITE', e.message) : e;
+    }
+
+    /** One attempt: open from the bytes already in the part file and stream the rest into it. */
+    function attempt(job, onBytes) {
+      var part = job.part || (job.part = partPath(job));
+      var offset = Math.max(0, sizeOf(part));
+      if (offset > 0 && job.total > 0 && offset > job.total) { drop(part); offset = 0; }
+      if (offset > 0 && job.total > 0 && offset === job.total) offset = 0;      // whole but never finished: take it again
+      return open(job, offset).then(function (res) {
+        var append = false, total = 0;
+        if (res.statusCode === 206) {
+          var cr = /bytes\s+(\d+)-(\d+)\/(\d+|\*)/i.exec(res.headers['content-range'] || '');
+          if (!cr || +cr[1] !== offset) { res.resume(); throw err('RANGE', 'Google answered with the wrong part of the file'); }
+          total = cr[3] === '*' ? 0 : +cr[3];
+          if (job.total > 0 && total > 0 && total !== job.total) { res.resume(); drop(part); job.total = 0; throw err('CHANGED', 'The file changed on Drive while downloading'); }
+          append = true;
+        } else {
+          total = +res.headers['content-length'] || 0;   // the whole file: the part starts again
+          offset = 0;
+        }
+        if (total > 0) job.total = total;
+        var named = dispositionName(res.headers['content-disposition']);
+        if (named) job.realName = named;
+        var ws;
+        try { ws = fs.createWriteStream(part, { flags: append ? 'a' : 'w', highWaterMark: 1 << 20 }); }
+        catch (e) { res.resume(); throw diskErr(e); }
+        job.got = offset;
+        onBytes(job);
+        return new Promise(function (resolve, reject) {
+          var failed = null, ended = false;
+          function fail(e) {
+            if (failed || ended) return;
+            failed = e;
+            try { res.unpipe(ws); res.destroy(); } catch (x) { /* */ }
+            ws.end(function () { reject(e); });
+          }
+          ws.on('error', function (e) {
+            if (failed) return;
+            failed = diskErr(e);
+            try { res.unpipe(ws); res.destroy(); } catch (x) { /* */ }
+            reject(failed);
+          });
+          res.on('data', function (c) { job.got += c.length; onBytes(job); });
+          res.on('aborted', function () { fail(err(stopped ? 'STOPPED' : 'NETWORK', 'Connection cut')); });
+          res.on('error', function (e) { fail(err(stopped ? 'STOPPED' : 'NETWORK', e.message)); });
+          res.on('close', function () { if (!ended) fail(err(stopped ? 'STOPPED' : 'NETWORK', 'Connection closed early')); });
+          res.on('end', function () {
+            if (failed) return;
+            ended = true;
+            ws.end(function () {
+              if (failed) return;
+              var have = sizeOf(part);
+              if (job.total > 0 && have < job.total) return reject(err('NETWORK', 'Connection cut at ' + have + ' of ' + job.total + ' bytes'));
+              if (job.total > 0 && have > job.total) { drop(part); job.total = 0; return reject(err('SIZE', 'More bytes than Google announced')); }
+              if (!job.total) job.total = have;
+              resolve();
+            });
+          });
+          res.pipe(ws, { end: false });
+        });
+      });
+    }
+    function drop(f) { try { fs.unlinkSync(f); } catch (e) { /* gone */ } }
+
+    /** The file's final place: the name it was given in Drive's order (or Google's own name for a single file link).
+     *  The same Drive file downloaded before keeps its place; a file already there with the same name and the same
+     *  bytes count is this file; any other file already there is left alone and this one takes "name (2)". */
+    function finish(job, taken, manifests) {
+      var nm = job.reserved || '';
+      if (!nm || (!/\.\w{1,5}$/.test(nm) && job.realName && /\.\w{1,5}$/.test(job.realName))) nm = safeName(job.realName || job.id, job.id);
+      if (job.kind === 'doc' && !/\.(docx|xlsx|pptx)$/i.test(nm)) nm += '.' + DOC_EXPORT[job.docKind];
+      var key = job.dir.toLowerCase(), t = taken[key];
+      if (!t) {
+        t = taken[key] = {};
+        try { fs.readdirSync(job.dir).forEach(function (f) { if (f.indexOf('.cdrop-') < 0) t[f.toLowerCase()] = 1; }); } catch (e) { /* */ }
+      }
+      var m = manifests(job.base), prev = m.files[job.id], target = null;
+      var relDir = job.rel.join('/'), size = sizeOf(job.part);
+      var ours = {};
+      Object.keys(m.files).forEach(function (id) { if (id !== job.id && m.files[id].rel) ours[m.files[id].rel.toLowerCase()] = 1; });
+      function relOf(n) { return ((relDir ? relDir + '/' : '') + n).toLowerCase(); }
+      if (prev && prev.rel && prev.rel.toLowerCase() === relOf(path.basename(prev.rel))
+          && path.dirname(prev.rel) === (relDir || '.')) {
+        target = path.join(job.base, prev.rel.split('/').join(path.sep));
+      } else {
+        var cand = path.join(job.dir, nm), there = sizeOf(cand);
+        if (there < 0 || (!ours[relOf(nm)] && there === size)) target = cand;
+        else {
+          (job.siblings || []).forEach(function (n) { t[n.toLowerCase()] = 1; });
+          target = path.join(job.dir, unique(nm, t));
+        }
+      }
+      t[path.basename(target).toLowerCase()] = 1;
+      try { if (sizeOf(target) >= 0) fs.unlinkSync(target); fs.renameSync(job.part, target); }
+      catch (e) { throw diskErr(e); }
+      job.path = target; job.name = path.basename(target); job.kindOf = kindOf(job.name);
+      m.files[job.id] = { rel: (relDir ? relDir + '/' : '') + job.name, size: sizeOf(target), at: new Date().toISOString() };
+      writeManifest(job.base, m);
+    }
+
+    /** Downloads the jobs not done yet, `concurrency` at a time. onEvent({ type, job }) for start, bytes, done, skip,
+     *  fail, retry. Resolves with { done, skipped, failed, stopped }. A full disk or a folder that cannot be written
+     *  stops everything; anything else fails only that file. */
+    function run(jobs, opts) {
+      opts = opts || {};
+      stopped = false;
+      var on = opts.onEvent || function () {};
+      var conc = Math.max(1, opts.concurrency || 3);
+      var queue = jobs.slice(), out = { done: [], skipped: [], failed: [], stopped: false, fatal: null };
+      var taken = {}, mf = {}, byDir = {};
+      jobs.forEach(function (j) { if (j.reserved) (byDir[j.dir] = byDir[j.dir] || []).push(j.reserved); });
+      jobs.forEach(function (j) { j.siblings = (byDir[j.dir] || []).filter(function (n) { return n !== j.reserved; }); });
+      function manifests(dir) { return mf[dir] || (mf[dir] = readManifest(dir)); }
+      function one(job) {
+        if (job.have && sizeOf(job.have.path) === job.have.size) {
+          job.path = job.have.path; job.name = path.basename(job.path); job.kindOf = kindOf(job.name);
+          out.skipped.push(job); on({ type: 'skip', job: job }); return Promise.resolve();
+        }
+        try { mkdirp(job.dir); } catch (e) { return Promise.reject(diskErr(e)); }
+        job.tries = 0; job.got = 0;
+        on({ type: 'start', job: job });
+        var last = 0;
+        function bytes(j) { var now = Date.now(); if (now - last > 120 || (j.total && j.got >= j.total)) { last = now; on({ type: 'bytes', job: j }); } }
+        function go() {
+          return attempt(job, bytes).then(function () {
+            finish(job, taken, manifests);
+            out.done.push(job); on({ type: 'done', job: job });
+          }).catch(function (e) {
+            if (stopped || e.code === 'STOPPED') throw err('STOPPED');
+            if (e.code === 'DISK_FULL' || e.code === 'NO_WRITE') throw e;
+            if (e.code === 'PATH') { drop(job.part); job.code = 'PATH'; job.msg = e.message; out.failed.push(job); on({ type: 'fail', job: job }); return; }
+            var again = e.code === 'NETWORK' || e.code === 'TIMEOUT' || e.code === 'BUSY' || e.code === 'RANGE' || e.code === 'SIZE' || e.code === 'CHANGED' || e.code === 'GOT_PAGE';
+            var cap = e.code === 'GOT_PAGE' ? 1 : delays.length;
+            if (again && job.tries < cap) {
+              if (e.code === 'RANGE' || e.code === 'GOT_PAGE') { drop(job.part); job.total = 0; }
+              var d = delays[job.tries++];
+              on({ type: 'retry', job: job, code: e.code, wait: d });
+              log('retry ' + (job.name || job.id) + ': ' + e.code + ' ' + e.message);
+              return wait(d).then(function () { if (stopped) throw err('STOPPED'); return go(); });
+            }
+            job.code = e.code || 'NETWORK'; job.msg = e.message;
+            out.failed.push(job); on({ type: 'fail', job: job });
+          });
+        }
+        return go();
+      }
+      function worker() {
+        if (stopped || out.fatal) return Promise.resolve();
+        var job = queue.shift();
+        if (!job) return Promise.resolve();
+        return one(job).then(worker, function (e) {
+          if (e.code === 'STOPPED') { out.stopped = true; return; }
+          out.fatal = e; stop(true);
+        });
+      }
+      var ws = []; for (var i = 0; i < conc; i++) ws.push(worker());
+      return Promise.all(ws).then(function () {
+        if (stopped && !out.fatal) out.stopped = true;
+        out.left = queue.slice();
+        return out;
+      });
+    }
+
+    /** Stops whatever is running; part files stay, so the next run continues from them. */
+    function stop(internal) {
+      stopped = true;
+      active.slice().forEach(function (r) { try { r.destroy(err('STOPPED')); } catch (e) { /* */ } });
+      active.length = 0;
+      if (!internal) log('stopped');
+    }
+
+    return { parse: parse, read: read, plan: plan, run: run, stop: stop, kindOf: kindOf, safeName: safeName, _parseFolderPage: parseFolderPage, _readForm: readForm, _googleError: googleError };
+  }
+
+  return { create: create, parse: parse, safeName: safeName, kindOf: kindOf, dispositionName: dispositionName, MANIFEST: MANIFEST, UA: UA };
+});
