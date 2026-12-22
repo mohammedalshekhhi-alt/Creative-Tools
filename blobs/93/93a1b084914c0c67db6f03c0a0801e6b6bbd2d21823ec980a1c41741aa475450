@@ -1,0 +1,14 @@
+/*
+ * Creative Tools — loads every tool's Premiere script into Premiere's scripting engine.
+ * Each tool also reloads its own script on demand, so one tool failing to load never stops the others.
+ */
+(function () {
+  var base = (new File($.fileName)).parent.parent.fsName;
+  var ids = ['sync', 'cut', 'subs', 'look'];
+  for (var i = 0; i < ids.length; i++) {
+    try {
+      var f = new File(base + '/tools/' + ids[i] + '/jsx/host.jsx');
+      if (f.exists) $.evalFile(f);
+    } catch (e) { /* that tool loads its script itself when opened */ }
+  }
+})();

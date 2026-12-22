@@ -1,0 +1,427 @@
+/*
+ * CreativeSubs — captions model: words → captions, punctuation, editing, frame timing, SRT.
+ * Pure functions; every edit returns a new array (the panel keeps snapshots for Undo).
+ */
+(function (root) {
+  'use strict';
+
+  /** Marks the panel can keep or drop. */
+  var MARKS = ['.', '،', '؟', '!', '،', ',', '?', ':', '؛', ';', '…', '"', '«', '»', '-'];
+  var MARK_CHOICES = ['.', '،', '؟', '!', '؛', ':', '…', '"'];
+  // Latin twins map onto the Arabic choice they look like
+  var TWIN = { ',': '،', '?': '؟', ';': '؛', '«': '"', '»': '"', '“': '"', '”': '"', '...': '…' };
+  var SENTENCE_END = /[.!?؟…]$/;
+  var CLAUSE_END = /[,،;؛:]$/;
+  var EDGE = /^[\s.,،؟?!:;؛…"'«»“”\-–—()\[\]]+|[\s.,،؟?!:;؛…"'«»“”\-–—()\[\]]+$/g;
+  var ARABIC = /[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/;
+
+  var uid = 1;
+  function nid() { return 'c' + (uid++) + Date.now().toString(36).slice(-3); }
+
+  function isRTL(text) {
+    var s = String(text || '');
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ARABIC.test(ch)) return true;
+      if (/[A-Za-z]/.test(ch)) return false;
+    }
+    return false;
+  }
+
+  /**
+   * Keeps only the chosen punctuation marks (keep: array of marks from MARK_CHOICES, or null/[] for none).
+   * Marks inside a word (e.g. "د.محمد") are left alone; only the edges are touched.
+   */
+  function cleanWord(text, keep) {
+    var t = String(text || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+    if (!t) return '';
+    var allow = {};
+    (keep || []).forEach(function (m) { allow[m] = true; });
+    var head = '', tail = '', m;
+    m = /^[\s.,،؟?!:;؛…"'«»“”\-–—()\[\]]+/.exec(t); if (m) { head = m[0]; t = t.slice(head.length); }
+    m = /[\s.,،؟?!:;؛…"'«»“”\-–—()\[\]]+$/.exec(t); if (m) { tail = m[0]; t = t.slice(0, t.length - tail.length); }
+    function filter(s) {
+      var out = '';
+      s = s.replace(/\.\.\./g, '…');
+      for (var i = 0; i < s.length; i++) {
+        var c = s.charAt(i), k = TWIN[c] || c;
+        if (allow[k]) out += c;
+      }
+      return out;
+    }
+    if (!t) return '';                               // the "word" was only punctuation
+    return filter(head) + t + filter(tail);
+  }
+
+  /** Engine words [{t,s,e,p}] → caption words [{t,s,e,end}] (end: a sentence finished here). */
+  function prepareWords(words, keepMarks) {
+    var out = [];
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i], raw = String(w.t || '').replace(/^\s+|\s+$/g, '');
+      if (!raw) continue;
+      var t = cleanWord(raw, keepMarks);
+      if (!t) {                                       // pure punctuation token: mark the previous word
+        if (out.length && SENTENCE_END.test(raw)) out[out.length - 1].end = true;
+        else if (out.length && CLAUSE_END.test(raw)) out[out.length - 1].p = 1;
+        continue;
+      }
+      var bare = raw.replace(/["'»”)]+$/, ''), wd = { t: t, s: +w.s, e: Math.max(+w.e, +w.s + 0.04), end: SENTENCE_END.test(bare) };
+      if (!wd.end && CLAUSE_END.test(bare)) wd.p = 1;
+      out.push(wd);
+    }
+    out.sort(function (a, b) { return a.s - b.s; });
+    return out;
+  }
+
+  // ------------------------------------------------------------------ logical breaks
+  // Where a caption (or a line) may end. Words that lead into the next word ("مع", "في", "the", "my"…)
+  // should not end a caption; words that open a new clause ("كل", "عشان", "but"…) are good places to start one.
+  function norm(t) {
+    return String(t || '').toLowerCase()
+      .replace(/[\u064B-\u065F\u0670\u0640]/g, '')
+      .replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627').replace(/\u0649/g, '\u064A').replace(/[’‘`]/g, "'")
+      .replace(EDGE, '');
+  }
+  function wordSet(list) { var o = {}; list.split(/\s+/).forEach(function (w) { if (w) o[norm(w)] = true; }); return o; }
+  // break AFTER these is bad (they belong to the next word)
+  var LEAD_STRONG = wordSet(
+    'في فى من على عن الى إلى مع عند بين حتى تحت فوق قبل بعد خلال حول ضد عبر نحو لدى منذ مثل زي حق حقت حقين حقنا حقك ' +
+    'و ف او أو ثم بل لكن ان أن إن لان لأن كأن عشان علشان لين لما اذا إذا لو كيف ' +
+    'اللي الي الذي التي الذين اللذين هذا هذه هذي هاذا هاذي ذا ذي ذلك تلك هذول هذولا هؤلاء ' +
+    'كل بعض اي أي قد لقد سوف يا عبد ابو أبو ام أم بن ابن بنت دكتور الدكتور دكتوره الدكتوره د ' +
+    'انه انها انهم انك اني لانه لانها لانهم اللي الملك الامير الشيخ مستشفى مستوصف مركز مجمع عيادة عيادات جامعة مدينة شارع حي ' +
+    'the a an of to in on at for with from by about into onto over under than as and or nor if because ' +
+    'my your his her its our their this these those dr mr mrs ms');
+  var LEAD_SOFT = wordSet(
+    'ما لا مو مش مب راح رح كان كانت صار يبغى يبغي ابغى ابغي تبغى تبغي نبغى نبغي يبي ابي تبي نبي ودي ودك يقدر اقدر تقدر نقدر ' +
+    'لازم المفروض ممكن قاعد قاعده بيصير بيكون مره مرة ' +
+    'له لها لهم لك لكم لي فيه فيها فيهم عنده عندها عندهم عندي عندك معه معاه معها منه منها عليه عليها ' +
+    'very not no can could will would should must may might i we you they he she it that is are was were am be been ' +
+    'lot lots kind sort type bit couple number ' +
+    'ثلاث تلات ثلاثة تلاته اربع اربعة اربعه خمس خمسة خمسه ست ستة سته سبع سبعة سبعه ثمان ثمانية تسع تسعة عشر عشرة عشره ' +
+    'عشرين ثلاثين اربعين خمسين ستين سبعين ثمانين تسعين مية مئة ميه الف الفين ' +
+    'two three four five six seven eight nine ten twenty thirty hundred thousand ' +
+    "i'm you're we're they're it's that's there's don't doesn't didn't can't won't isn't aren't");
+  // break BEFORE these is good (they open a new clause)
+  var OPENERS = wordSet(
+    'و او أو ثم لكن بس بل عشان علشان لأن لان اذا إذا لو لما يعني هل ليش ليه وش ايش كيف متى وين بعدين طيب خلاص كل اللي الي ' +
+    'خلينا خلنا خلني خليني تعال تعالوا شوف شوفوا اسمع لاحظ انتبه تخيل ' +
+    'and but or so because if when then which who while although though since unless until');
+  // break BEFORE these is bad (they finish the previous word)
+  var TRAIL = wordSet('جدا جداً كمان كثير كثيير كثيره كثيرة زيادة زياده بزيادة بزياده شوي مره؟ too though me him us them');
+  delete TRAIL[norm('مره؟')];
+  // common words that start with "و" without it being "and"
+  var W_WORDS = wordSet('واحد واحده واحدة وحده وحدة وقت وزن وجه وجع وجود وضع ورم ورق وراء ورا وين وش وايد وظيفه وظيفة وسط وصل ولد ولاد وصفه وصفة وعي وقف وزاره وزارة ولاده ولادة وراثي وريد وساده وسادة وهم وردي ورده وردة');
+
+  function isOpener(n) {
+    if (OPENERS[n]) return 2.5;
+    if (n.length > 3 && (n.indexOf('\u0648\u0627\u0644') === 0 || n.indexOf('\u0641\u0627\u0644') === 0)) return 2.5;     // "وال…", "فال…"
+    var c = n.charAt(0), rest = n.slice(1);
+    if (n.length > 2 && (c === '\u0648' || c === '\u0641') && (OPENERS[rest] || LEAD_STRONG[rest] || LEAD_SOFT[rest])) return 2.5;   // "ولكن", "فهذا", "وما"
+    if (n.length >= 4 && c === '\u0648' && !W_WORDS[n]) return 1.5;                     // "ونشوف", "وتنام": most likely "and …"
+    return 0;
+  }
+  function leads(n, before) {
+    var pb = before ? norm(before.t) : '';
+    if (n === norm('بعض') && pb === norm('مع')) return 0;                 // "مع بعض" (together) ends a phrase
+    if (n === norm('لا') && (pb === norm('ولا') || pb === norm('او') || pb === norm('أو'))) return 0;   // "ولا لا" (or not)
+    if (LEAD_STRONG[n]) return 8;
+    if (/^[0-9\u0660-\u0669]+([.,][0-9\u0660-\u0669]+)?$/.test(n)) return 4;      // a number belongs with what it counts
+    if (n.length > 2 && (n.charAt(0) === '\u0648' || n.charAt(0) === '\u0641') && LEAD_STRONG[n.slice(1)]) return 8;   // "ومع", "وفي", "فمن"
+    if (LEAD_SOFT[n]) return 3;
+    if (n.length > 2 && (n.charAt(0) === '\u0648' || n.charAt(0) === '\u0641') && LEAD_SOFT[n.slice(1)]) return 3;    // "وما", "فلازم"
+    return 0;
+  }
+
+  /** Cost of ending a caption (or a line) between words a and b — lower is a better place. before: the word before a. */
+  function breakCost(a, b, before) {
+    var na = norm(a.t), nb = norm(b.t), c = leads(na, before);
+    c -= isOpener(nb);
+    if (TRAIL[nb]) c += 5;
+    if (a.p) c -= 6;                                           // a comma after a
+    var g = (+b.s) - (+a.e);
+    if (g > 0.08) c -= Math.min(6, (g - 0.08) * 16);          // a short pause in the speech
+    return c;
+  }
+
+  /** Where to cut a word list in two: near the middle, where the sentence allows. Returns the first index of the second part. */
+  function bestCut(ws) {
+    var n = ws.length, best = Math.ceil(n / 2), bestC = Infinity;
+    for (var m = 1; m < n; m++) {
+      var c = Math.abs(m - Math.ceil(n / 2)) * 2 + breakCost(ws[m - 1], ws[m], ws[m - 2]);
+      if (c < bestC - 1e-9) { bestC = c; best = m; }
+    }
+    return best;
+  }
+
+  /** How far a caption may go past the chosen number of words to keep a phrase together. */
+  function slack(n) { return n <= 1 ? 0 : n <= 3 ? 1 : n <= 5 ? 2 : n <= 8 ? 3 : Math.round(n * 0.35); }
+
+  /** Best split of one stretch of speech (no long pauses, no sentence end inside) into captions of about n words. */
+  function splitStretch(ws, n) {
+    var L = ws.length, i, j, k;
+    if (n <= 1 || L <= 1) return ws.map(function (w) { return [w]; });
+    var maxLen = n + slack(n), bc = [], dp = [0], from = [0], scale = Math.max(0.5, Math.min(1, 5 / n));
+    for (i = 0; i + 1 < L; i++) bc[i] = breakCost(ws[i], ws[i + 1], ws[i - 1]);
+    for (j = 1; j <= L; j++) {
+      dp[j] = Infinity;
+      for (k = 1; k <= maxLen && k <= j; k++) {
+        i = j - k;
+        var len = (k < n ? (n - k) * (n - k) * 0.7 : (k - n) * (k - n) * 1.3) * scale;
+        var dur = ws[j - 1].e - ws[i].s, extra = dur > 4.5 ? (dur - 4.5) * 2 : 0;
+        var cost = dp[i] + len + extra + (i > 0 ? bc[i - 1] : 0) + 0.5;
+        if (cost < dp[j] - 1e-9) { dp[j] = cost; from[j] = i; }
+      }
+    }
+    var parts = [];
+    for (j = L; j > 0; j = from[j]) parts.unshift(ws.slice(from[j], j));
+    return parts;
+  }
+
+  /**
+   * Groups words into captions of about perCaption words, ending them where the sentence allows:
+   * never right after "مع"/"في"/"the"…, preferably at a comma, a pause or before "كل"/"عشان"/"but"…
+   * A long pause or the end of a sentence always starts a new caption.
+   * opts: {perCaption (1-12), fillGaps, maxGap (s), exact (true: plain fixed count)}
+   */
+  function group(words, opts) {
+    var n = Math.max(1, Math.min(12, opts.perCaption | 0 || 3)), maxGap = opts.maxGap || 0.75;
+    var caps = [], cur = [];
+    function flush() {
+      if (!cur.length) return;
+      if (opts.exact) { for (var q = 0; q < cur.length; q += n) caps.push(make(cur.slice(q, q + n))); }
+      else splitStretch(cur, n).forEach(function (part) { caps.push(make(part)); });
+      cur = [];
+    }
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i], prev = cur[cur.length - 1];
+      if (cur.length && (w.s - prev.e > maxGap || prev.end)) flush();
+      var nw = { t: w.t, s: w.s, e: w.e }; if (w.p) nw.p = 1;
+      cur.push(nw);
+    }
+    flush();
+    return retime(caps, opts.fillGaps);
+  }
+
+  /**
+   * Lines for a caption that does not fit on one line: as few lines as possible, broken where the sentence
+   * allows, lines filled, and no lonely last word. widths: px per word, sp: space px. Returns [[index…], …].
+   */
+  function lines(words, widths, sp, maxW) {
+    var n = widths.length, j, i;
+    var total = 0; for (i = 0; i < n; i++) total += widths[i] + (i ? sp : 0);
+    if (n <= 1 || total <= maxW) return [widths.map(function (_, k) { return k; })];
+    var dp = [0], from = [0];
+    for (j = 1; j <= n; j++) {
+      dp[j] = Infinity;
+      var w = 0;
+      for (i = j - 1; i >= 0; i--) {
+        w += widths[i] + (i < j - 1 ? sp : 0);
+        if (w > maxW && i < j - 1) break;
+        // full lines are good; the last line may be shorter, but not a lonely word
+        var ragged = (maxW - Math.min(w, maxW)) / maxW, fill = w / maxW;
+        var shape = j < n ? ragged * ragged * 100 : (fill < 0.35 ? Math.pow((0.35 - fill) / 0.35, 2) * 60 : 0);
+        var cost = dp[i] + 200 + shape + (i > 0 ? Math.max(-12, breakCost(words[i - 1], words[i], words[i - 2])) * 6 : 0);
+        if (cost < dp[j]) { dp[j] = cost; from[j] = i; }
+      }
+    }
+    var out = [];
+    for (j = n; j > 0; j = from[j]) { var ln = []; for (i = from[j]; i < j; i++) ln.push(i); out.unshift(ln); }
+    return out;
+  }
+
+  function make(words) {
+    return { id: nid(), words: words, s: words[0].s, e: words[words.length - 1].e, br: -1 };
+  }
+
+  /** Minimum length, no overlaps, optional fill-gaps. */
+  function retime(caps, fillGaps) {
+    caps.sort(function (a, b) { return a.s - b.s; });
+    for (var i = 0; i < caps.length; i++) {
+      var c = caps[i], next = caps[i + 1];
+      if (c.e - c.s < 0.25) c.e = c.s + 0.25;
+      if (next) {
+        if (fillGaps) c.e = next.s;
+        else if (c.e > next.s) c.e = next.s;
+        if (c.e <= c.s) c.e = c.s + 0.04;
+      }
+    }
+    return caps;
+  }
+
+  /** Frame-accurate timing [sF, eF) without overlaps; fillGaps makes them touch. */
+  function frames(caps, fps, fillGaps) {
+    var out = [], prevE = -1;
+    for (var i = 0; i < caps.length; i++) {
+      var sF = Math.round(caps[i].s * fps), eF = Math.round(caps[i].e * fps);
+      if (sF < prevE) sF = prevE;
+      if (eF <= sF) eF = sF + 1;
+      out.push({ sF: sF, eF: eF });
+      prevE = eF;
+    }
+    if (fillGaps) for (var k = 0; k + 1 < out.length; k++) if (out[k + 1].sF > out[k].eF) out[k].eF = out[k + 1].sF;
+    return out;
+  }
+
+  function text(cap) {
+    var parts = [];
+    for (var i = 0; i < cap.words.length; i++) {
+      parts.push(cap.words[i].t);
+      if (cap.br >= 0 && i === cap.br && i < cap.words.length - 1) parts.push('\n');
+    }
+    return parts.join(' ').replace(/ \n /g, '\n');
+  }
+
+  function clone(caps) {
+    return caps.map(function (c) {
+      return { id: c.id, s: c.s, e: c.e, br: c.br, words: c.words.map(function (w) { var o = { t: w.t, s: w.s, e: w.e }; if (w.p) o.p = 1; return o; }) };
+    });
+  }
+
+  // ------------------------------------------------------------------ edits (all return a new list)
+  function fixCap(c) {
+    if (!c.words.length) return c;
+    c.words.sort(function (a, b) { return a.s - b.s; });
+    if (c.br >= c.words.length - 1) c.br = -1;
+    return c;
+  }
+
+  var ops = {
+    setWord: function (caps, ci, wi, value) {
+      var out = clone(caps), c = out[ci], t = String(value || '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
+      if (!c || !c.words[wi]) return out;
+      if (!t) return ops.deleteWord(out, ci, wi);
+      var parts = t.split(' ');
+      if (parts.length === 1) { c.words[wi].t = t; return out; }
+      // typed several words: share the original word's time
+      var w = c.words[wi], step = (w.e - w.s) / parts.length, repl = parts.map(function (p, k) { return { t: p, s: w.s + k * step, e: w.s + (k + 1) * step }; });
+      c.words.splice.apply(c.words, [wi, 1].concat(repl));
+      if (c.br >= wi) c.br += parts.length - 1;
+      return out;
+    },
+    deleteWord: function (caps, ci, wi) {
+      var out = clone(caps), c = out[ci];
+      if (!c) return out;
+      c.words.splice(wi, 1);
+      if (c.br >= wi) c.br--;
+      if (!c.words.length) out.splice(ci, 1);
+      else fixCap(c);
+      return out;
+    },
+    addWord: function (caps, ci, value) {
+      var out = clone(caps), c = out[ci], t = String(value || '').replace(/^\s+|\s+$/g, '');
+      if (!c || !t) return out;
+      var last = c.words[c.words.length - 1], s = last ? Math.min(last.e, c.e - 0.05) : c.s, e = Math.max(s + 0.05, c.e);
+      c.words.push({ t: t, s: s, e: e });
+      return out;
+    },
+    deleteCaption: function (caps, ci) { var out = clone(caps); out.splice(ci, 1); return out; },
+    /** ✂ splits at the middle word. */
+    split: function (caps, ci) {
+      var out = clone(caps), c = out[ci];
+      if (!c || c.words.length < 2) return out;
+      var m = bestCut(c.words), b = { id: nid(), words: c.words.slice(m), br: -1 };
+      c.words = c.words.slice(0, m);
+      b.s = b.words[0].s; b.e = c.e; c.e = b.s;
+      if (c.br >= m - 1) c.br = -1;
+      out.splice(ci + 1, 0, b);
+      return out;
+    },
+    /** ↵ puts the caption on two lines (or back on one). */
+    toggleBreak: function (caps, ci) {
+      var out = clone(caps), c = out[ci];
+      if (!c || c.words.length < 2) return out;
+      c.br = c.br >= 0 ? -1 : bestCut(c.words) - 1;
+      return out;
+    },
+    /** ⏱ shares the caption's time between its words by length. */
+    evenTiming: function (caps, ci) {
+      var out = clone(caps), c = out[ci];
+      if (!c || !c.words.length) return out;
+      var total = 0; c.words.forEach(function (w) { total += Math.max(1, w.t.length); });
+      var t = c.s, span = c.e - c.s;
+      c.words.forEach(function (w) { var d = span * Math.max(1, w.t.length) / total; w.s = t; w.e = t + d; t += d; });
+      return out;
+    },
+    /** "Pull first word ↑": the first word joins the caption before. */
+    pullFirst: function (caps, ci) {
+      var out = clone(caps), c = out[ci], p = out[ci - 1];
+      if (!c || !p || !c.words.length) return out;
+      var w = c.words.shift();
+      p.words.push(w); p.e = Math.max(p.e, w.e);
+      if (c.br >= 0) c.br--;
+      if (!c.words.length) out.splice(ci, 1);
+      else { c.s = c.words[0].s; if (p.e > c.s) p.e = c.s; }
+      return out;
+    },
+    /** "Move last word ↓": the last word joins the caption after. */
+    moveLast: function (caps, ci) {
+      var out = clone(caps), c = out[ci], n = out[ci + 1];
+      if (!c || !n || !c.words.length) return out;
+      var w = c.words.pop();
+      n.words.unshift(w); n.s = Math.min(n.s, w.s);
+      if (n.br >= 0) n.br++;
+      if (c.br >= c.words.length - 1) c.br = -1;
+      if (!c.words.length) out.splice(ci, 1);
+      else c.e = Math.min(c.e, n.s);
+      return out;
+    },
+    /** New start/end; word times follow proportionally. */
+    setTimes: function (caps, ci, s, e) {
+      var out = clone(caps), c = out[ci];
+      if (!c || !(e > s) || s < 0) return out;
+      var os = c.s, od = c.e - c.s || 1, k = (e - s) / od;
+      c.words.forEach(function (w) { w.s = s + (w.s - os) * k; w.e = s + (w.e - os) * k; });
+      c.s = s; c.e = e;
+      out.sort(function (a, b) { return a.s - b.s; });
+      return out;
+    }
+  };
+
+  // ------------------------------------------------------------------ SRT
+  function srtTime(sec) {
+    var ms = Math.max(0, Math.round(sec * 1000));
+    var h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60, r = ms % 1000;
+    function p(n, w) { n = String(n); while (n.length < w) n = '0' + n; return n; }
+    return p(h, 2) + ':' + p(m, 2) + ':' + p(s, 2) + ',' + p(r, 3);
+  }
+  function toSRT(caps, timing, fps) {
+    var lines = [];
+    for (var i = 0; i < caps.length; i++) {
+      var s = timing ? timing[i].sF / fps : caps[i].s, e = timing ? timing[i].eF / fps : caps[i].e;
+      lines.push(String(i + 1), srtTime(s) + ' --> ' + srtTime(e), text(caps[i]), '');
+    }
+    return '\uFEFF' + lines.join('\r\n');
+  }
+
+  /** Recogniser loops ("و و و و و", a phrase three times over) are collapsed: a single word may
+   *  repeat 3 times in a row, a 2-4 word phrase twice; further repeats are dropped. */
+  function dropLoops(words) {
+    var out = [];
+    for (var i = 0; i < words.length; i++) {
+      out.push(words[i]);
+      for (var n = 1; n <= 4; n++) {
+        var limit = n === 1 ? 3 : 2, span = n * (limit + 1);
+        if (out.length < span) continue;
+        var base = out.length - span, same = true;
+        for (var r = 1; r <= limit && same; r++) {
+          for (var k = 0; k < n; k++) {
+            if (norm(out[base + k].t) !== norm(out[base + r * n + k].t)) { same = false; break; }
+          }
+        }
+        if (same) { out.length -= n; break; }
+      }
+    }
+    return out;
+  }
+  function norm(t) { return String(t).replace(EDGE, '').toLowerCase(); }
+
+  var api = {
+    MARK_CHOICES: MARK_CHOICES, isRTL: isRTL, cleanWord: cleanWord, prepareWords: prepareWords, group: group,
+    breakCost: breakCost, lines: lines, norm: norm,
+    retime: retime, frames: frames, text: text, clone: clone, ops: ops, toSRT: toSRT, srtTime: srtTime, dropLoops: dropLoops
+  };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.captions = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

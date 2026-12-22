@@ -1,0 +1,427 @@
+'use strict';
+/*
+ * CreativeSync — turns analysis results + settings into a placement plan for Premiere.
+ * Pure function: no I/O, so it can re-run instantly whenever a setting changes.
+ */
+
+var TPS = 254016000000; // Premiere ticks per second
+
+var LABELS = [
+  { name: 'Violet', hex: '#a28be5' }, { name: 'Iris', hex: '#6577e8' }, { name: 'Caribbean', hex: '#22bfa0' },
+  { name: 'Lavender', hex: '#e07fd8' }, { name: 'Cerulean', hex: '#2f9be6' }, { name: 'Forest', hex: '#5db548' },
+  { name: 'Rose', hex: '#f07595' }, { name: 'Mango', hex: '#f5a623' }, { name: 'Purple', hex: '#9b4fd6' },
+  { name: 'Blue', hex: '#3567e8' }, { name: 'Teal', hex: '#26a7a7' }, { name: 'Magenta', hex: '#d746a8' },
+  { name: 'Tan', hex: '#c9aa80' }, { name: 'Green', hex: '#3fa34a' }, { name: 'Brown', hex: '#9c6b3c' },
+  { name: 'Yellow', hex: '#e8d235' }
+];
+
+var DEFAULT_SETTINGS = {
+  cameraAudio: 'muted',     // muted | kept | deleted
+  unusedAudio: 'deleted',   // deleted | kept
+  trimAudio: 'video',       // video | full
+  linkGroups: 'standard',   // standard | off
+  trackLayout: 'device'     // device | compact
+};
+
+var SETTING_OPTIONS = {
+  cameraAudio: [['muted', 'Muted'], ['kept', 'Kept'], ['deleted', 'Deleted']],
+  unusedAudio: [['deleted', 'Deleted'], ['kept', 'Kept']],
+  trimAudio: [['video', 'To video'], ['full', 'Full length']],
+  linkGroups: [['standard', 'Standard'], ['off', 'Off']],
+  trackLayout: [['device', 'Per device'], ['compact', 'Compact']]
+};
+
+/** Groups file names into recording devices: IMG_5278 -> IMG, TX01_MIC004_2026 -> TX01. */
+function deviceKey(name, kind) {
+  var base = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
+  var re = /\d+/g, m, runs = [];
+  while ((m = re.exec(base)) !== null) runs.push({ index: m.index, len: m[0].length });
+  var key;
+  if (!runs.length) key = base;
+  else if (runs.length >= 2 && runs[0].len <= 2) key = base.slice(0, runs[0].index + runs[0].len);
+  else key = base.slice(0, runs[0].index);
+  key = key.replace(/[_\-\s.]+$/, '');
+  if (!key) key = base;
+  return kind + ':' + key.toUpperCase();
+}
+
+function framesOf(sec, fps) { return sec * fps; }
+
+/** Overlapping video clips form one take; the longest clip is its anchor. */
+function clusterTakes(vids, fps) {
+  var sorted = vids.slice().sort(function (x, y) { return x.pos - y.pos; });
+  var takes = [];
+  sorted.forEach(function (v) {
+    var t = takes[takes.length - 1];
+    if (t && v.pos < t.end - 1 / fps) { t.vids.push(v); t.end = Math.max(t.end, v.pos + v.dur); }
+    else takes.push({ start: v.pos, end: v.pos + v.dur, vids: [v] });
+  });
+  takes.forEach(function (t) { t.anchor = t.vids.slice().sort(function (x, y) { return y.dur - x.dur; })[0]; });
+  return takes;
+}
+
+/**
+ * input = {
+ *   seq: { ticksPerFrame },
+ *   clips: [{ key, nodeId, name, kind, inTicks, outTicks, footprint, origStartTicks, label }],
+ *   analysis: { clips: [{ key, synced, island, pos, dur, reason }], local: {} },
+ *   settings, overrides: { order: { video: [laneId], audio: [laneId] }, devices: { laneId: { label, nudge, link } } }
+ * }
+ */
+function buildPlan(input) {
+  var TPF = Number(input.seq.ticksPerFrame);
+  var fps = TPS / TPF;
+  var S = {};
+  for (var k in DEFAULT_SETTINGS) S[k] = (input.settings && input.settings[k]) || DEFAULT_SETTINGS[k];
+  var ov = input.overrides || {};
+  var devOv = ov.devices || {};
+
+  var A = {};
+  input.analysis.clips.forEach(function (c) { A[c.key] = c; });
+  var local = input.analysis.local || {};
+
+  var clips = input.clips.map(function (c) {
+    var a = A[c.key] || { synced: false, reason: 'not-analysed' };
+    var inSec = Number(c.inTicks) / TPS, outSec = Number(c.outTicks) / TPS;
+    return {
+      key: c.key, nodeId: c.nodeId, name: c.name, kind: c.kind, footprint: c.footprint == null ? 1 : c.footprint,
+      inSec: inSec, outSec: outSec, dur: a.dur || (outSec - inSec), origStart: Number(c.origStartTicks || 0),
+      label: c.label, synced: !!a.synced, island: a.synced ? a.island : -1, pos: a.pos, reason: a.reason,
+      device: deviceKey(c.name, c.kind)
+    };
+  });
+
+  var items = [];          // placements (frames, before lane assignment)
+  function addItem(c, role, startF, inSec, outSec, extra) {
+    var it = {
+      id: 'i' + items.length, key: c.key, nodeId: c.nodeId, name: c.name, kind: c.kind, role: role,
+      device: c.device, footprint: c.footprint,
+      startF: startF, durF: Math.round((outSec - inSec) * fps),
+      inTicks: Math.round(inSec * TPS), outTicks: Math.round(outSec * TPS), group: extra && extra.group != null ? extra.group : -1
+    };
+    items.push(it);
+    return it;
+  }
+
+  // ---- islands in the order the user had them on the timeline
+  var islandIds = [];
+  clips.forEach(function (c) { if (c.synced && islandIds.indexOf(c.island) < 0) islandIds.push(c.island); });
+  islandIds.sort(function (x, y) {
+    function first(id) { var m = Infinity; clips.forEach(function (c) { if (c.island === id) m = Math.min(m, c.origStart); }); return m; }
+    return first(x) - first(y);
+  });
+
+  var groups = [];
+  var cursorF = 0;
+  var placedAudio = {};
+
+  islandIds.forEach(function (iid) {
+    var vids = clips.filter(function (c) { return c.synced && c.island === iid && c.kind === 'video'; });
+    var auds = clips.filter(function (c) { return c.synced && c.island === iid && c.kind === 'audio'; });
+    if (S.trimAudio === 'full' || !vids.length) {
+      // real-time layout of the whole island; long recordings are cut between takes so each
+      // part gets that take's drift correction
+      var minPos = Infinity, maxEnd = -Infinity;
+      vids.concat(auds).forEach(function (c) { minPos = Math.min(minPos, c.pos); maxEnd = Math.max(maxEnd, c.pos + c.dur); });
+      var base = cursorF;
+      var takesF = clusterTakes(vids, fps);
+      var gid = groups.length;
+      groups.push({ id: gid, island: iid, startF: base, endF: base + Math.ceil(framesOf(maxEnd - minPos, fps)), vids: vids, auds: auds, takes: takesF.length });
+      vids.forEach(function (v) {
+        addItem(v, 'cam', base + Math.round(framesOf(v.pos - minPos, fps)), v.inSec, v.outSec, { group: gid });
+      });
+      auds.forEach(function (a) {
+        var bounds = [a.pos];
+        for (var k = 0; k + 1 < takesF.length; k++) {
+          var cut = (takesF[k].end + takesF[k + 1].start) / 2;
+          if (cut > a.pos + 0.5 && cut < a.pos + a.dur - 0.5) bounds.push(cut);
+        }
+        bounds.push(a.pos + a.dur);
+        var prevEndF = null;
+        for (var b = 0; b + 1 < bounds.length; b++) {
+          var s0 = bounds[b], e0 = bounds[b + 1];
+          // the take this part belongs to: most overlap, else the nearest one
+          var take = null, best = -Infinity;
+          takesF.forEach(function (t) {
+            var ovl = Math.min(e0, t.end) - Math.max(s0, t.start);
+            var score = ovl > 0 ? ovl : -Math.min(Math.abs(t.start - e0), Math.abs(s0 - t.end));
+            if (score > best) { best = score; take = t; }
+          });
+          var d = take ? local[take.anchor.key + '|' + a.key] : null;
+          var pa = a.pos + (typeof d === 'number' ? d : 0);
+          var sF = prevEndF !== null ? prevEndF : Math.ceil(base + framesOf(s0 - minPos, fps) - 1e-6);
+          var last = b + 2 === bounds.length;
+          var eF = last ? Math.floor(base + framesOf(e0 - minPos, fps) + 1e-6) : Math.round(base + framesOf(e0 - minPos, fps));
+          var inS = a.inSec + ((sF - base) / fps + minPos - pa);
+          if (inS < a.inSec) { var fix = Math.ceil((a.inSec - inS) * fps - 1e-6); sF += fix; inS += fix / fps; }
+          var outS = inS + (eF - sF) / fps;
+          if (outS > a.outSec) { var cutF = Math.ceil((outS - a.outSec) * fps - 1e-6); eF -= cutF; outS -= cutF / fps; }
+          if (eF - sF >= 1) addItem(a, 'mic', sF, inS, outS, { group: gid });
+          prevEndF = eF;
+        }
+        placedAudio[a.key] = true;
+      });
+      cursorF = groups[gid].endF + Math.round(2 * fps);
+      return;
+    }
+    // ---- takes = overlapping video clips
+    var takes = clusterTakes(vids, fps);
+    takes.forEach(function (t) {
+      var gid = groups.length;
+      var gStartF = cursorF;
+      var lenF = Math.ceil(framesOf(t.end - t.start, fps) - 1e-6);
+      var g = { id: gid, island: iid, startF: gStartF, endF: gStartF + lenF, vids: t.vids, auds: [], items: [] };
+      groups.push(g);
+      var anchor = t.anchor;
+      g.anchorKey = anchor.key;
+      t.vids.forEach(function (v) {
+        g.items.push(addItem(v, 'cam', gStartF + Math.round(framesOf(v.pos - t.start, fps)), v.inSec, v.outSec, { group: gid }));
+      });
+      auds.forEach(function (a) {
+        var d = local[anchor.key + '|' + a.key];
+        var pa = a.pos + (typeof d === 'number' ? d : 0);
+        var s = Math.max(t.start, pa), e = Math.min(t.end, pa + a.dur);
+        if (e - s < 2 / fps) return;
+        var sF = gStartF + Math.ceil(framesOf(s - t.start, fps) - 1e-6);
+        var eF = gStartF + Math.floor(framesOf(e - t.start, fps) + 1e-6);
+        if (eF - sF < 1) return;
+        var inS = a.inSec + (t.start + (sF - gStartF) / fps - pa);
+        var outS = inS + (eF - sF) / fps;
+        if (inS < a.inSec) { var fix = Math.ceil((a.inSec - inS) * fps - 1e-6); sF += fix; inS += fix / fps; }
+        if (outS > a.outSec) { var cut = Math.ceil((outS - a.outSec) * fps - 1e-6); eF -= cut; outS -= cut / fps; }
+        if (eF - sF < 1) return;
+        g.items.push(addItem(a, 'mic', sF, inS, outS, { group: gid }));
+        g.auds.push(a);
+        placedAudio[a.key] = true;
+      });
+      cursorF = g.endF;
+    });
+  });
+
+  // ---- synced audio that never sits under video
+  var endF = cursorF;
+  var gapF = Math.round(fps);
+  var tailCursor = {};
+  function tailStart(device) {
+    if (tailCursor[device] == null) tailCursor[device] = endF + gapF;
+    return tailCursor[device];
+  }
+  var unusedCount = 0;
+  if (S.trimAudio === 'video' && S.unusedAudio === 'kept') {
+    clips.forEach(function (c) {
+      if (c.kind !== 'audio' || !c.synced || placedAudio[c.key]) return;
+      var st = tailStart(c.device);
+      var it = addItem(c, 'unused', st, c.inSec, c.outSec);
+      tailCursor[c.device] = st + it.durF;
+      unusedCount++;
+    });
+  } else {
+    clips.forEach(function (c) { if (c.kind === 'audio' && c.synced && !placedAudio[c.key]) unusedCount++; });
+  }
+  // ---- clips that did not sync go after everything, so nothing is lost
+  var unsynced = clips.filter(function (c) { return !c.synced; });
+  unsynced.sort(function (x, y) { return x.origStart - y.origStart; });
+  var unsyncedStartF = null;
+  unsynced.forEach(function (c) {
+    var st = tailStart(c.device);
+    if (unsyncedStartF === null || st < unsyncedStartF) unsyncedStartF = st;
+    var it = addItem(c, 'unsynced', st, c.inSec, c.outSec);
+    tailCursor[c.device] = st + it.durF;
+  });
+
+  // ---- per-device nudge
+  items.forEach(function (it) {
+    var o = devOv[it.device];
+    if (o && o.nudge) it.startF += o.nudge;
+  });
+
+  // ---- lanes: one per device, split when a device's clips overlap
+  var byDevice = {};
+  items.forEach(function (it) { (byDevice[it.device] = byDevice[it.device] || []).push(it); });
+  var lanes = [];
+  Object.keys(byDevice).forEach(function (dk) {
+    var list = byDevice[dk].slice().sort(function (x, y) { return x.startF - y.startF; });
+    var subs = [];
+    list.forEach(function (it) {
+      for (var i = 0; i < subs.length; i++) {
+        if (subs[i].endF <= it.startF) { subs[i].items.push(it); subs[i].endF = it.startF + it.durF; return; }
+      }
+      subs.push({ items: [it], endF: it.startF + it.durF });
+    });
+    subs.forEach(function (sub, i) {
+      var id = i === 0 ? dk : dk + '#' + (i + 1);
+      var kind = dk.indexOf('video:') === 0 ? 'video' : 'audio';
+      var fp = 0, syncedN = 0, files = {};
+      sub.items.forEach(function (it) {
+        it.lane = id;
+        fp = Math.max(fp, it.footprint);
+        files[it.key] = it;
+        if (it.role !== 'unsynced') syncedN++;
+      });
+      var first = sub.items[0];
+      var keys = Object.keys(files);
+      var firstClip = clips.filter(function (c) { return c.key === first.key; })[0];
+      lanes.push({
+        id: id, device: dk, kind: kind, sub: i,
+        name: first.name + (i ? ' (' + (i + 1) + ')' : ''),
+        count: keys.length, footprint: fp, synced: syncedN,
+        totalF: sub.items.reduce(function (s, it) { return s + it.durF; }, 0),
+        label: firstClip ? firstClip.label : null, items: sub.items
+      });
+    });
+  });
+
+  // ---- order: overrides first, then defaults (main camera on V1; audio by name)
+  function orderLanes(kind, saved) {
+    var list = lanes.filter(function (l) { return l.kind === kind; });
+    list.sort(function (x, y) {
+      var xs = x.synced ? 0 : 1, ys = y.synced ? 0 : 1;
+      if (xs !== ys) return xs - ys;
+      if (kind === 'video') return y.totalF - x.totalF || (x.name < y.name ? -1 : 1);
+      return x.name < y.name ? -1 : (x.name > y.name ? 1 : 0);
+    });
+    if (saved && saved.length) {
+      list.sort(function (x, y) {
+        var ix = saved.indexOf(x.id), iy = saved.indexOf(y.id);
+        if (ix < 0 && iy < 0) return 0;
+        if (ix < 0) return 1;
+        if (iy < 0) return -1;
+        return ix - iy;
+      });
+    }
+    return list;
+  }
+  var order = ov.order || {};
+  var vLanes = orderLanes('video', order.video);   // index 0 = V1 (bottom)
+  var aLanes = orderLanes('audio', order.audio);   // index 0 = first audio lane
+
+  // ---- compact layout: pack lanes that never overlap onto the same track
+  function packInto(list) {
+    var tracks = [];
+    list.forEach(function (l) {
+      for (var i = 0; i < tracks.length; i++) {
+        var ok = l.items.every(function (it) {
+          return tracks[i].every(function (o) { return it.startF >= o.startF + o.durF || o.startF >= it.startF + it.durF; });
+        });
+        if (ok) { tracks[i] = tracks[i].concat(l.items); l.packedInto = i; return; }
+      }
+      l.packedInto = tracks.length;
+      tracks.push(l.items.slice());
+    });
+    return tracks.length;
+  }
+
+  var camAudioOnTracks = S.cameraAudio !== 'deleted';
+  var vCursor = 0, aCursor = 0;
+  var slotV = [], slotA = [];
+  if (S.trackLayout === 'compact') {
+    packInto(vLanes); packInto(aLanes);
+  }
+  vLanes.forEach(function (l) {
+    if (S.trackLayout === 'compact' && slotV[l.packedInto]) { l.vIdx = slotV[l.packedInto].vIdx; l.aIdx = slotV[l.packedInto].aIdx; return; }
+    l.vIdx = vCursor; l.aIdx = vCursor;
+    var fp = camAudioOnTracks ? Math.max(1, l.footprint) : 1;
+    vCursor += fp;
+    if (S.trackLayout === 'compact') slotV[l.packedInto] = { vIdx: l.vIdx, aIdx: l.aIdx };
+  });
+  var camAudioEnd = 0;
+  vLanes.forEach(function (l) { if (l.footprint > 0) camAudioEnd = Math.max(camAudioEnd, l.aIdx + l.footprint); });
+  aCursor = camAudioOnTracks ? camAudioEnd : 0;
+  aLanes.forEach(function (l) {
+    if (S.trackLayout === 'compact' && slotA[l.packedInto]) { l.aIdx = slotA[l.packedInto].aIdx; return; }
+    l.aIdx = aCursor;
+    aCursor += Math.max(1, l.footprint);
+    if (S.trackLayout === 'compact') slotA[l.packedInto] = { aIdx: l.aIdx };
+  });
+
+  function trackLabel(l) {
+    if (l.kind === 'video') {
+      var v = 'V' + (l.vIdx + 1);
+      if (!camAudioOnTracks || l.footprint === 0) return v;
+      return v + ' + A' + (l.aIdx + 1) + (l.footprint > 1 ? '-' + (l.aIdx + l.footprint) : '');
+    }
+    return 'A' + (l.aIdx + 1) + (l.footprint > 1 ? '-' + (l.aIdx + l.footprint) : '');
+  }
+
+  var needV = 0, needA = 0;
+  vLanes.concat(aLanes).forEach(function (l) {
+    l.track = trackLabel(l);
+    l.items.forEach(function (it) {
+      if (l.kind === 'video') { it.vIdx = l.vIdx; it.aIdx = l.aIdx; needV = Math.max(needV, l.vIdx + 1); if (camAudioOnTracks) needA = Math.max(needA, l.aIdx + l.footprint); else needA = Math.max(needA, l.aIdx + l.footprint); }
+      else { it.vIdx = -1; it.aIdx = l.aIdx; needA = Math.max(needA, l.aIdx + Math.max(1, it.footprint)); }
+    });
+  });
+
+  // ---- labels chosen in the report
+  var labels = {};
+  lanes.forEach(function (l) {
+    var o = devOv[l.id];
+    var lab = o && o.label != null ? o.label : null;
+    l.color = lab != null ? lab : l.label;
+    if (lab != null) l.items.forEach(function (it) { labels[it.nodeId] = lab; });
+  });
+
+  // ---- camera audio handling and links
+  var muteTracks = [];
+  if (S.cameraAudio === 'muted') {
+    vLanes.forEach(function (l) { for (var i = 0; i < l.footprint; i++) if (muteTracks.indexOf(l.aIdx + i) < 0) muteTracks.push(l.aIdx + i); });
+  }
+  var unlinkItems = [];
+  vLanes.forEach(function (l) {
+    var o = devOv[l.id];
+    l.link = !(o && o.link === false);
+    if (!l.link) l.items.forEach(function (it) { unlinkItems.push(it.id); });
+  });
+  var links = [];
+  if (S.linkGroups === 'standard' && S.trimAudio === 'video') {
+    groups.forEach(function (g) {
+      if (!g.items) return;
+      var cams = g.items.filter(function (it) { return it.role === 'cam'; });
+      var mics = g.items.filter(function (it) { return it.role === 'mic'; });
+      if (!cams.length || !mics.length) return;
+      cams.sort(function (x, y) { return y.durF - x.durF; });
+      var anchor = cams.filter(function (it) { var o = devOv[it.lane]; return !(o && o.link === false); })[0] || cams[0];
+      links.push([anchor.id].concat(mics.map(function (m) { return m.id; })));
+    });
+  }
+
+  var markers = [];
+  if (unsyncedStartF !== null) {
+    markers.push({ startTicks: unsyncedStartF * TPF, name: 'CreativeSync: not synced', comment: unsynced.length + ' clip(s) could not be matched by audio' });
+  }
+
+  var out = items.map(function (it) {
+    return {
+      id: it.id, key: it.key, nodeId: it.nodeId, name: it.name, kind: it.kind, role: it.role,
+      lane: it.lane, vIdx: it.vIdx, aIdx: it.aIdx, footprint: it.footprint,
+      startTicks: String(it.startF * TPF), inTicks: String(it.inTicks), outTicks: String(it.outTicks),
+      durTicks: String(it.durF * TPF), group: it.group
+    };
+  });
+
+  var laneInfo = vLanes.slice().reverse().concat(aLanes).map(function (l) {
+    return {
+      id: l.id, device: l.device, kind: l.kind, name: l.name, count: l.count, synced: l.synced,
+      track: l.track, vIdx: l.vIdx, aIdx: l.aIdx, footprint: l.footprint, color: l.color,
+      nudge: (devOv[l.id] && devOv[l.id].nudge) || 0, link: l.kind === 'video' ? l.link : null
+    };
+  });
+
+  return {
+    ticksPerFrame: String(TPF), fps: fps, settings: S,
+    items: out, needV: needV, needA: needA,
+    muteTracks: muteTracks, deleteCamAudio: S.cameraAudio === 'deleted',
+    unlinkItems: unlinkItems, links: links, labels: labels, markers: markers,
+    lanes: laneInfo,
+    order: { video: vLanes.map(function (l) { return l.id; }), audio: aLanes.map(function (l) { return l.id; }) },
+    counts: {
+      takes: groups.reduce(function (n, g) { return n + (g.takes || 1); }, 0), unsynced: unsynced.length, unusedAudio: unusedCount,
+      synced: clips.filter(function (c) { return c.synced; }).length
+    }
+  };
+}
+
+module.exports = {
+  TPS: TPS, LABELS: LABELS, DEFAULT_SETTINGS: DEFAULT_SETTINGS, SETTING_OPTIONS: SETTING_OPTIONS,
+  deviceKey: deviceKey, buildPlan: buildPlan
+};

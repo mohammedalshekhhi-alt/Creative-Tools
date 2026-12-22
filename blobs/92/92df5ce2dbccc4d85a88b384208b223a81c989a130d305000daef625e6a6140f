@@ -1,0 +1,270 @@
+/*
+ * CreativeCut — WAV reader + loudness envelope.
+ * Streams the file in small chunks so a 1-hour render never has to sit in memory.
+ * Works in the CEP panel, in a Web Worker and in Node (tests).
+ *
+ * A "reader" is any object with:
+ *   size            : total byte length
+ *   read(off, len)  : Promise<Uint8Array>
+ */
+(function (root, factory) {
+  var api = factory();
+  // Always publish on the global object: CEP's Node "mixed context" also defines `module`,
+  // so a module-first wrapper would hide the API from the panel.
+  if (root) { root.CC = root.CC || {}; root.CC.wav = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this), function () {
+  'use strict';
+
+  var HOP_SEC = 0.01;            // envelope resolution: 10 ms
+  var CHUNK_BYTES = 1 << 20;     // 1 MB reads keep low-end machines responsive
+  var DB_FLOOR = -100;
+
+  function fourcc(u8, o) {
+    return String.fromCharCode(u8[o], u8[o + 1], u8[o + 2], u8[o + 3]);
+  }
+  function u32(u8, o) { return (u8[o] | (u8[o + 1] << 8) | (u8[o + 2] << 16) | (u8[o + 3] << 24)) >>> 0; }
+  function u16(u8, o) { return u8[o] | (u8[o + 1] << 8); }
+  function u64(u8, o) { return u32(u8, o) + u32(u8, o + 4) * 4294967296; }
+
+  /** Parse RIFF/RF64 header. Scans chunks until "data" is found. */
+  function parseHeader(reader) {
+    var headLen = Math.min(reader.size, 256 * 1024);
+    return reader.read(0, headLen).then(function (u8) {
+      if (u8.length < 12) throw new Error('WAV_TOO_SMALL');
+      var riff = fourcc(u8, 0);
+      if ((riff !== 'RIFF' && riff !== 'RF64' && riff !== 'BW64') || fourcc(u8, 8) !== 'WAVE') {
+        throw new Error('WAV_NOT_RIFF');
+      }
+      var ds64DataSize = null;
+      var fmt = null, dataOffset = -1, dataSize = 0;
+      var p = 12;
+      while (p + 8 <= u8.length) {
+        var id = fourcc(u8, p);
+        var size = u32(u8, p + 4);
+        var body = p + 8;
+        if (id === 'ds64' && body + 16 <= u8.length) {
+          ds64DataSize = u64(u8, body + 8);
+        } else if (id === 'fmt ' && body + 16 <= u8.length) {
+          var tag = u16(u8, body);
+          var ch = u16(u8, body + 2);
+          var sr = u32(u8, body + 4);
+          var blockAlign = u16(u8, body + 12);
+          var bits = u16(u8, body + 14);
+          if (tag === 0xFFFE && size >= 40 && body + 26 <= u8.length) {
+            tag = u16(u8, body + 24);           // sub-format GUID's first two bytes
+          }
+          fmt = { tag: tag, channels: ch, sampleRate: sr, blockAlign: blockAlign, bits: bits };
+        } else if (id === 'data') {
+          dataOffset = body;
+          dataSize = (size === 0xFFFFFFFF && ds64DataSize !== null) ? ds64DataSize : size;
+          break;
+        }
+        p = body + size + (size & 1);             // chunks are word aligned
+      }
+      if (!fmt) throw new Error('WAV_NO_FMT');
+      if (dataOffset < 0) throw new Error('WAV_NO_DATA');
+      if (fmt.tag !== 1 && fmt.tag !== 3) throw new Error('WAV_UNSUPPORTED_CODEC');
+      if (!fmt.channels || !fmt.sampleRate || !fmt.blockAlign) throw new Error('WAV_BAD_FMT');
+      var bytesPerSample = fmt.blockAlign / fmt.channels;
+      if ([1, 2, 3, 4, 8].indexOf(bytesPerSample) < 0) throw new Error('WAV_BAD_BITS');
+      // Premiere may write a placeholder size; trust the real file length.
+      var maxData = reader.size - dataOffset;
+      if (!dataSize || dataSize > maxData) dataSize = maxData;
+      dataSize -= dataSize % fmt.blockAlign;
+      return {
+        format: fmt.tag === 3 ? 'float' : 'pcm',
+        channels: fmt.channels,
+        sampleRate: fmt.sampleRate,
+        bytesPerSample: bytesPerSample,
+        blockAlign: fmt.blockAlign,
+        dataOffset: dataOffset,
+        dataSize: dataSize,
+        frames: dataSize / fmt.blockAlign,
+        duration: dataSize / fmt.blockAlign / fmt.sampleRate
+      };
+    });
+  }
+
+  /** Returns a function(dataView, byteOffset) -> sample in [-1, 1]. */
+  function sampleDecoder(info) {
+    var b = info.bytesPerSample;
+    if (info.format === 'float') {
+      if (b === 4) return function (dv, o) { return dv.getFloat32(o, true); };
+      if (b === 8) return function (dv, o) { return dv.getFloat64(o, true); };
+      throw new Error('WAV_BAD_BITS');
+    }
+    if (b === 2) return function (dv, o) { return dv.getInt16(o, true) / 32768; };
+    if (b === 3) return function (dv, o) {
+      var v = dv.getUint8(o) | (dv.getUint8(o + 1) << 8) | (dv.getInt8(o + 2) << 16);
+      return v / 8388608;
+    };
+    if (b === 4) return function (dv, o) { return dv.getInt32(o, true) / 2147483648; };
+    if (b === 1) return function (dv, o) { return (dv.getUint8(o) - 128) / 128; };
+    throw new Error('WAV_BAD_BITS');
+  }
+
+  function yieldToUi() {
+    return new Promise(function (r) { setTimeout(r, 0); });
+  }
+
+  /**
+   * Builds the loudness envelope: one RMS value (dBFS) per 10 ms, all channels combined
+   * by power (so phase-inverted stereo never cancels out).
+   */
+  function envelope(reader, info, onProgress, isCancelled) {
+    var sr = info.sampleRate, ch = info.channels, ba = info.blockAlign, bps = info.bytesPerSample;
+    var hopFrames = sr * HOP_SEC;
+    var nHops = Math.ceil(info.frames / hopFrames);
+    var env = new Float32Array(nHops);
+    var dec = sampleDecoder(info);
+    var chunk = Math.max(ba, CHUNK_BYTES - (CHUNK_BYTES % ba));
+    var pos = 0;                   // byte offset inside data
+    var frameIdx = 0;              // global sample-frame index
+    var hop = 0, acc = 0, accN = 0;
+    var nextEdge = hopFrames;      // frame index where current hop ends (fractional ok)
+    var fast16 = info.format === 'pcm' && bps === 2;
+
+    function flush() {
+      if (hop < nHops) {
+        var ms = accN ? acc / accN : 0;
+        var db = 10 * Math.log(ms + 1e-12) / Math.LN10;
+        env[hop] = db < DB_FLOOR ? DB_FLOOR : db;
+      }
+      hop++; acc = 0; accN = 0;
+      nextEdge = (hop + 1) * hopFrames;
+    }
+
+    function step() {
+      if (isCancelled && isCancelled()) return Promise.reject(new Error('CANCELLED'));
+      if (pos >= info.dataSize) {
+        if (accN > 0 || hop < nHops) flush();
+        if (onProgress) onProgress(1);
+        return Promise.resolve(env);
+      }
+      var len = Math.min(chunk, info.dataSize - pos);
+      return reader.read(info.dataOffset + pos, len).then(function (u8) {
+        var n = u8.length - (u8.length % ba);
+        if (n <= 0) { pos = info.dataSize; return step(); }
+        var dv = new DataView(u8.buffer, u8.byteOffset, n);
+        var frames = n / ba, f, c, o, s;
+        if (fast16) {
+          var i16 = (u8.byteOffset % 2 === 0) ? new Int16Array(u8.buffer, u8.byteOffset, n / 2) : null;
+          for (f = 0; f < frames; f++) {
+            for (c = 0; c < ch; c++) {
+              s = i16 ? i16[f * ch + c] / 32768 : dv.getInt16((f * ch + c) * 2, true) / 32768;
+              acc += s * s;
+            }
+            accN += ch;
+            frameIdx++;
+            if (frameIdx >= nextEdge) flush();
+          }
+        } else {
+          for (f = 0; f < frames; f++) {
+            o = f * ba;
+            for (c = 0; c < ch; c++) { s = dec(dv, o + c * bps); acc += s * s; }
+            accN += ch;
+            frameIdx++;
+            if (frameIdx >= nextEdge) flush();
+          }
+        }
+        pos += n;
+        if (onProgress) onProgress(pos / info.dataSize);
+        return yieldToUi().then(step);
+      });
+    }
+    return step().then(function (e) {
+      return { env: e, hop: HOP_SEC, duration: info.duration };
+    });
+  }
+
+  /**
+   * Reads [startSec, endSec) as mono Float32 resampled to targetRate (default 16 kHz).
+   * Decodes a stretch of the render to mono float samples (kept for tools and tests).
+   */
+  function readMono(reader, info, startSec, endSec, targetRate) {
+    targetRate = targetRate || 16000;
+    var sr = info.sampleRate, ch = info.channels, ba = info.blockAlign, bps = info.bytesPerSample;
+    var f0 = Math.max(0, Math.floor(startSec * sr));
+    var f1 = Math.min(info.frames, Math.ceil(endSec * sr));
+    if (f1 <= f0) return Promise.resolve(new Float32Array(0));
+    var dec = sampleDecoder(info);
+    return reader.read(info.dataOffset + f0 * ba, (f1 - f0) * ba).then(function (u8) {
+      var frames = Math.floor(u8.length / ba);
+      var dv = new DataView(u8.buffer, u8.byteOffset, frames * ba);
+      var mono = new Float32Array(frames);
+      for (var f = 0; f < frames; f++) {
+        var o = f * ba, s = 0;
+        for (var c = 0; c < ch; c++) s += dec(dv, o + c * bps);
+        mono[f] = s / ch;
+      }
+      if (sr === targetRate) return mono;
+      return resample(mono, sr, targetRate);
+    });
+  }
+
+  /** Box-filtered linear resampler: good enough for speech fingerprints and previews. */
+  function resample(x, from, to) {
+    var ratio = from / to;
+    var n = Math.floor(x.length / ratio);
+    var y = new Float32Array(n);
+    if (ratio > 1) {
+      // average the source samples that fall into each output slot (anti-alias)
+      for (var i = 0; i < n; i++) {
+        var a = Math.floor(i * ratio), b = Math.min(x.length, Math.floor((i + 1) * ratio));
+        var s = 0;
+        for (var k = a; k < b; k++) s += x[k];
+        y[i] = b > a ? s / (b - a) : x[a] || 0;
+      }
+    } else {
+      for (var j = 0; j < n; j++) {
+        var t = j * ratio, i0 = Math.floor(t), fr = t - i0;
+        var v0 = x[i0] || 0, v1 = x[i0 + 1] !== undefined ? x[i0 + 1] : v0;
+        y[j] = v0 + (v1 - v0) * fr;
+      }
+    }
+    return y;
+  }
+
+  /** Reader over an in-memory ArrayBuffer / Uint8Array (browser tests, small files). */
+  function bufferReader(buf) {
+    var u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    return {
+      size: u8.length,
+      read: function (off, len) { return Promise.resolve(u8.subarray(off, Math.min(u8.length, off + len))); }
+    };
+  }
+
+  /** Reader over a file using Node's fs (CEP panel with --enable-nodejs, or tests). */
+  function nodeFileReader(fs, path, BufferCtor) {
+    var Buf = BufferCtor || (typeof Buffer !== 'undefined' ? Buffer : null);
+    if (!Buf) throw new Error('NO_BUFFER');
+    var fd = fs.openSync(path, 'r');
+    var size = fs.fstatSync(fd).size;
+    return {
+      size: size,
+      read: function (off, len) {
+        return new Promise(function (resolve, reject) {
+          var b = Buf.alloc(Math.max(0, Math.min(len, size - off)));
+          if (!b.length) return resolve(new Uint8Array(0));
+          fs.read(fd, b, 0, b.length, off, function (err, got) {
+            if (err) reject(err);
+            else resolve(new Uint8Array(b.buffer, b.byteOffset, got));
+          });
+        });
+      },
+      close: function () { try { fs.closeSync(fd); } catch (e) { /* already closed */ } }
+    };
+  }
+
+  return {
+    HOP_SEC: HOP_SEC,
+    DB_FLOOR: DB_FLOOR,
+    parseHeader: parseHeader,
+    envelope: envelope,
+    readMono: readMono,
+    resample: resample,
+    bufferReader: bufferReader,
+    nodeFileReader: nodeFileReader
+  };
+});

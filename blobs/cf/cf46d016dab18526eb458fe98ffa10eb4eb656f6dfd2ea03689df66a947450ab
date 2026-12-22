@@ -1,0 +1,258 @@
+/*
+ * CreativeLook — from a reference picture to a look:
+ *  1. base: camera log → Rec.709 (the makers' curves and gamuts, a filmic tone curve), or the camera's own LUT;
+ *  2. analysis of a picture in Oklab: tonal spread, colour cast per brightness zone, saturation, palette;
+ *  3. the look: the reference's contrast, its shadow/mid/highlight colours and its saturation carried over to the footage,
+ *     with skin kept natural and a strength control — the colour of whole objects is not copied pixel by pixel.
+ */
+(function (root) {
+  'use strict';
+  var CL = root.CL, CS = CL.cs, LOGS = CL.logs, LUT = CL.lut;
+
+  var P = [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 0.9, 0.95, 0.99];
+  var BANDS = [0.12, 0.3, 0.5, 0.7, 0.88];
+  var BAND_W = 0.13;
+  // a typical, neutral picture: used when no frame of the footage has been grabbed yet
+  var NEUTRAL = { L: [0.06, 0.14, 0.2, 0.33, 0.5, 0.65, 0.77, 0.84, 0.93], bands: BANDS.map(function (c, i) { return { a: 0, b: 0, C: [0.02, 0.035, 0.045, 0.045, 0.035][i], w: 0.2 }; }), C: 0.04, neutral: true };
+
+  // ---------------------------------------------------------------- base transform
+  /**
+   * Returns fn(r, g, b, out) mapping what Premiere hands the LUT to Rec.709 display values.
+   * opts: {exposure (stops), full (RAW / full-range footage), cameraLut (parsed .cube for 'custom')}
+   */
+  function base(profileId, opts) {
+    opts = opts || {};
+    var p = LOGS.byId(profileId) || LOGS.byId('rec709'), gain = Math.pow(2, opts.exposure || 0);
+    if (p.in === 'display' || (p.in === 'lut' && !opts.cameraLut)) {
+      return function (r, g, b, out) {
+        if (gain === 1) { out[0] = r; out[1] = g; out[2] = b; return out; }
+        out[0] = CS.encode(CS.decode(r) * gain); out[1] = CS.encode(CS.decode(g) * gain); out[2] = CS.encode(CS.decode(b) * gain); return out;
+      };
+    }
+    if (p.in === 'lut') {
+      var cam = opts.cameraLut;
+      return function (r, g, b, out) {
+        LUT.sample(cam, r, g, b, out);
+        if (gain !== 1) { out[0] = CS.encode(CS.decode(out[0]) * gain); out[1] = CS.encode(CS.decode(out[1]) * gain); out[2] = CS.encode(CS.decode(out[2]) * gain); }
+        return out;
+      };
+    }
+    var M = CS.toRec709(p.gamut), full = !!opts.full, c = [0, 0, 0];
+    return function (r, g, b, out) {
+      var lr = LOGS.decode(p, r, full) * gain, lg = LOGS.decode(p, g, full) * gain, lb = LOGS.decode(p, b, full) * gain;
+      c[0] = M[0] * lr + M[1] * lg + M[2] * lb;
+      c[1] = M[3] * lr + M[4] * lg + M[5] * lb;
+      c[2] = M[6] * lr + M[7] * lg + M[8] * lb;
+      CS.gamutCompress(c);
+      out[0] = CS.encode(CS.tone(c[0])); out[1] = CS.encode(CS.tone(c[1])); out[2] = CS.encode(CS.tone(c[2]));
+      return out;
+    };
+  }
+
+  // ---------------------------------------------------------------- analysis
+  function hue(a, b) { var h = Math.atan2(b, a) * 180 / Math.PI; return h < 0 ? h + 360 : h; }
+  /** How much a colour looks like skin (0…1): orange-red hues, moderate chroma. */
+  function skinness(L, a, b) {
+    var C = Math.sqrt(a * a + b * b);
+    if (C < 0.012 || C > 0.2 || L < 0.25 || L > 0.92) return 0;
+    var h = hue(a, b), wh = h < 25 || h > 95 ? 0 : (h < 40 ? (h - 25) / 15 : (h > 80 ? (95 - h) / 15 : 1));
+    var wc = C < 0.03 ? (C - 0.012) / 0.018 : (C > 0.14 ? (0.2 - C) / 0.06 : 1);
+    return Math.max(0, Math.min(1, wh * wc));
+  }
+
+  /**
+   * Statistics of a picture. rgba: Uint8ClampedArray of display (Rec.709) pixels; toDisplay: optional fn applied first
+   * (the base transform, for log footage). Samples at most ~40 000 pixels.
+   */
+  function analyze(rgba, toDisplay) {
+    var count = rgba.length / 4, step = Math.max(1, Math.floor(count / 40000)), k = 1 / 255;
+    var Ls = [], lab = [0, 0, 0], d = [0, 0, 0], samples = [];
+    var acc = BANDS.map(function () { return { a: 0, b: 0, C: 0, w: 0, na: 0, nb: 0, nw: 0 }; }), totC = 0, totW = 0;
+    for (var i = 0; i < count; i += step) {
+      var o = i * 4;
+      if (rgba[o + 3] < 8) continue;
+      var r = rgba[o] * k, g = rgba[o + 1] * k, b = rgba[o + 2] * k;
+      if (toDisplay) { toDisplay(r, g, b, d); r = d[0]; g = d[1]; b = d[2]; }
+      CS.toOklab(CS.decode(r), CS.decode(g), CS.decode(b), lab);
+      var L = lab[0], A = lab[1], Bb = lab[2], C = Math.sqrt(A * A + Bb * Bb);
+      Ls.push(L);
+      if (samples.length < 6000) samples.push([L, A, Bb]);
+      if (L < 0.02 || L > 0.985) continue;                 // black and clipped white carry no colour
+      var ws = 1 - 0.7 * skinness(L, A, Bb);
+      for (var j = 0; j < BANDS.length; j++) {
+        var t = (L - BANDS[j]) / BAND_W, w = Math.exp(-t * t) * ws;
+        acc[j].a += A * w; acc[j].b += Bb * w; acc[j].C += C * w; acc[j].w += w;
+        var wn = w * Math.exp(-C * C / 0.0016);              // near-grey pixels show the cast of the grade, not the objects
+        acc[j].na += A * wn; acc[j].nb += Bb * wn; acc[j].nw += wn;
+      }
+      totC += C * ws; totW += ws;
+    }
+    if (!Ls.length) return null;
+    Ls.sort(function (x, y) { return x - y; });
+    var n = Ls.length, all = 0; acc.forEach(function (x) { all += x.w; });
+    return {
+      L: P.map(function (q) { return Ls[Math.min(n - 1, Math.floor(q * (n - 1)))]; }),
+      bands: acc.map(function (x) {
+        if (x.w <= 1e-9) return { a: 0, b: 0, C: 0, w: 0, na: 0, nb: 0 };
+        var q = x.nw > x.w * 0.03 ? 1 / x.nw : 0;          // too few grey pixels: no separate cast
+        return { a: x.a / x.w, b: x.b / x.w, C: x.C / x.w, w: x.w / Math.max(1e-9, all), na: q ? x.na * q : x.a / x.w, nb: q ? x.nb * q : x.b / x.w };
+      }),
+      C: totW ? totC / totW : 0,
+      palette: palette(samples, 5),
+      count: n
+    };
+  }
+
+  /** The main colours of a picture (k-means in Oklab), darkest first, as #rrggbb. */
+  function palette(samples, k) {
+    if (samples.length < k) return [];
+    var cents = [], i, it, rng = 12345;
+    function rand() { rng = (rng * 1103515245 + 12345) & 0x7fffffff; return rng / 0x7fffffff; }
+    var sorted = samples.slice().sort(function (a, b) { return a[0] - b[0]; });
+    for (i = 0; i < k; i++) cents.push(sorted[Math.floor((i + 0.5) / k * sorted.length)].slice());
+    var assign = new Int32Array(samples.length);
+    for (it = 0; it < 10; it++) {
+      var sum = cents.map(function () { return [0, 0, 0, 0]; });
+      for (i = 0; i < samples.length; i++) {
+        var s = samples[i], best = 0, bd = Infinity;
+        for (var c = 0; c < k; c++) { var dl = s[0] - cents[c][0], da = (s[1] - cents[c][1]) * 2, db = (s[2] - cents[c][2]) * 2, dd = dl * dl + da * da + db * db; if (dd < bd) { bd = dd; best = c; } }
+        assign[i] = best; sum[best][0] += s[0]; sum[best][1] += s[1]; sum[best][2] += s[2]; sum[best][3]++;
+      }
+      for (c = 0; c < k; c++) if (sum[c][3]) cents[c] = [sum[c][0] / sum[c][3], sum[c][1] / sum[c][3], sum[c][2] / sum[c][3]]; else cents[c] = samples[Math.floor(rand() * samples.length)].slice();
+    }
+    cents.sort(function (a, b) { return a[0] - b[0]; });
+    var rgb = [0, 0, 0];
+    return cents.map(function (c) {
+      CS.fromOklab(c[0], c[1], c[2], rgb);
+      return '#' + rgb.map(function (v) { var x = Math.round(CS.encode(Math.max(0, Math.min(1, v))) * 255); return (x < 16 ? '0' : '') + x.toString(16); }).join('');
+    });
+  }
+
+  // ---------------------------------------------------------------- the look
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  /** Monotone cubic (Fritsch–Carlson) through points; returns f(x). */
+  function monotone(xs, ys) {
+    var n = xs.length, dx = [], m = [], t = [], i;
+    for (i = 0; i < n - 1; i++) { dx[i] = xs[i + 1] - xs[i]; m[i] = (ys[i + 1] - ys[i]) / dx[i]; }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (i = 1; i < n - 1; i++) t[i] = m[i - 1] * m[i] <= 0 ? 0 : (m[i - 1] + m[i]) / 2;
+    for (i = 0; i < n - 1; i++) {
+      if (m[i] === 0) { t[i] = 0; t[i + 1] = 0; continue; }
+      var a = t[i] / m[i], b = t[i + 1] / m[i], s = a * a + b * b;
+      if (s > 9) { var q = 3 / Math.sqrt(s); t[i] = q * a * m[i]; t[i + 1] = q * b * m[i]; }
+    }
+    return function (x) {
+      if (x <= xs[0]) return ys[0] + (x - xs[0]) * t[0];
+      if (x >= xs[n - 1]) return ys[n - 1] + (x - xs[n - 1]) * t[n - 1];
+      var lo = 0, hi = n - 1;
+      while (hi - lo > 1) { var mid = (lo + hi) >> 1; if (xs[mid] > x) hi = mid; else lo = mid; }
+      var h = dx[lo], u = (x - xs[lo]) / h, u2 = u * u, u3 = u2 * u;
+      return (2 * u3 - 3 * u2 + 1) * ys[lo] + (u3 - 2 * u2 + u) * h * t[lo] + (-2 * u3 + 3 * u2) * ys[lo + 1] + (u3 - u2) * h * t[lo + 1];
+    };
+  }
+
+  /**
+   * Builds the look. src: stats of the footage after the base transform (null → a neutral picture); ref: stats of the reference.
+   * o: {strength 0–1, matchBrightness, skin (keep skin natural), saturation (−1…1), contrast (−1…1)}
+   */
+  function build(src, ref, o) {
+    o = o || {};
+    var s = clamp(o.strength === undefined ? 0.8 : o.strength, 0, 1.5), S = src || NEUTRAL, i;
+    // tone: the reference's contrast below and above the middle, its faded blacks and matte whites;
+    // the footage keeps its own brightness unless asked (whole-picture percentiles depend too much on content)
+    var L = S.L, R = ref.L;
+    var m = L[4];
+    if (o.matchBrightness && src) m = clamp(L[4] + s * clamp(R[4] - L[4], -0.2, 0.2), 0.08, 0.92);
+    // contrast measured relative to the room each side has (a night shot and a bright beach compare fairly);
+    // softened, because one still says less about contrast than about colour
+    function spread(rd, sd) { return sd > 0.02 && rd > 0 ? clamp(Math.pow(rd / sd, 0.6), 0.75, 1.4) : 1; }
+    var kLo = 1 + s * (spread((R[4] - R[2]) / Math.max(0.05, R[4]), (L[4] - L[2]) / Math.max(0.05, L[4])) - 1);
+    var kHi = 1 + s * (spread((R[6] - R[4]) / Math.max(0.05, 1 - R[4]), (L[6] - L[4]) / Math.max(0.05, 1 - L[4])) - 1);
+    // faded blacks: only when the reference shows real shadows (a picture without dark parts says nothing about black)
+    var liftConf = clamp(1 - (R[0] - 0.12) / 0.15, 0, 1), lift = s * clamp(R[0] - 0.015, 0, 0.12) * liftConf;
+    var matteConf = R[8] > 0.75 ? clamp((R[8] - 0.75) / 0.1, 0, 1) : 0, matte = s * clamp(0.975 - R[8], 0, 0.12) * matteConf;
+    var y0 = lift, y1 = 1 - matte;
+    var xs = [0], ys = [y0];
+    if (L[2] > 0.04 && L[2] < m - 0.03) { xs.push(L[2]); ys.push(clamp(m - kLo * (L[4] - L[2]), y0 + 0.02, m - 0.02)); }
+    xs.push(L[4]); ys.push(m);
+    if (L[6] > L[4] + 0.03 && L[6] < 0.97) { xs.push(L[6]); ys.push(clamp(m + kHi * (L[6] - L[4]), m + 0.02, y1 - 0.02)); }
+    xs.push(1); ys.push(y1);
+    if (xs[1] - xs[0] < 0.01) { xs.splice(1, 1); ys.splice(1, 1); }
+    if (xs[xs.length - 1] - xs[xs.length - 2] < 0.01) { xs.splice(xs.length - 2, 1); ys.splice(ys.length - 2, 1); }
+    var i2 = 0;
+    // extra contrast around the middle (user control)
+    var con = clamp(o.contrast || 0, -1, 1);
+    if (con) ys = ys.map(function (y, k) { return k === 0 || k === ys.length - 1 ? y : clamp(m + (y - m) * (1 + con * 0.35), 0, 1); });
+    for (i2 = 1; i2 < ys.length; i2++) if (ys[i2] < ys[i2 - 1] + 0.005) ys[i2] = Math.min(1, ys[i2 - 1] + 0.005);
+
+    // colour per brightness zone: the reference's colour (what people see as "the look") replaces the footage's cast.
+    // The footage's cast is half its grey pixels and half its average, so a red jacket is not turned grey
+    // and an already warm shot is not made doubly warm. Saturation follows the reference, softened.
+    var tints = [], scales = [];
+    for (i = 0; i < BANDS.length; i++) {
+      var rb = ref.bands[i], sb = S.bands[i];
+      var conf = Math.min(1, rb.w / 0.06) * (S.neutral ? 1 : Math.min(1, sb.w / 0.06));
+      var ca = (sb.na === undefined ? sb.a : sb.na) * 0.5 + sb.a * 0.5, cb = (sb.nb === undefined ? sb.b : sb.nb) * 0.5 + sb.b * 0.5;
+      tints.push({ a: clamp(s * conf * (rb.a - ca), -0.06, 0.06), b: clamp(s * conf * (rb.b - cb), -0.06, 0.06) });
+      var cr = sb.C > 0.01 && rb.C > 0 ? clamp(Math.pow(rb.C / sb.C, 0.6), 0.65, 1.5) : 1;
+      scales.push(1 + s * conf * (cr - 1));
+    }
+    return { curve: { xs: xs, ys: ys }, tints: tints, scales: scales, sat: 1 + clamp(o.saturation || 0, -1, 1), skin: o.skin !== false, strength: s };
+  }
+
+  /** fn(r, g, b, out) that applies the look to Rec.709 display values. */
+  function applier(look) {
+    var f = monotone(look.curve.xs, look.curve.ys), lab = [0, 0, 0], rgb = [0, 0, 0], same = [0, 0, 0], T = look.tints, K = look.scales;
+    var wts = new Float64Array(BANDS.length);
+    return function (r, g, b, out) {
+      CS.toOklab(CS.decode(r), CS.decode(g), CS.decode(b), lab);
+      var L = lab[0], A = lab[1], Bb = lab[2];
+      var L2 = clamp(f(L), 0, 1);
+      var tw = 0, j;
+      for (j = 0; j < BANDS.length; j++) { var t = (L2 - BANDS[j]) / BAND_W; wts[j] = Math.exp(-t * t); tw += wts[j]; }
+      var da = 0, db = 0, sc = 0;
+      for (j = 0; j < BANDS.length; j++) { var w = wts[j] / tw; da += T[j].a * w; db += T[j].b * w; sc += K[j] * w; }
+      var sk = look.skin ? skinness(L, A, Bb) : 0;
+      sc = 1 + (sc - 1) * (1 - 0.6 * sk);
+      var tf = 1 - 0.65 * sk;
+      // keep colours as rich as before when the light changes, then the zone colour and saturation
+      var lr = L > 0.02 ? Math.pow(L2 / L, 0.5) : 1;
+      if (lr > 1.6) lr = 1.6;
+      var fade = L2 < 0.04 ? L2 / 0.04 : 1;                                   // pure black takes no tint
+      var a2 = A * lr * sc * look.sat + da * tf * fade, b2 = Bb * lr * sc * look.sat + db * tf * fade;
+      // the change is added to the input, so the Oklab round trip adds no error of its own (near black it would)
+      toDisplay(L, A, Bb, same);
+      toDisplay(L2, a2, b2, out);
+      out[0] = clamp(r + out[0] - same[0], 0, 1); out[1] = clamp(g + out[1] - same[1], 0, 1); out[2] = clamp(b + out[2] - same[2], 0, 1);
+      return out;
+    };
+    function toDisplay(L, a, b, out) {
+      CS.fromOklab(L, a, b, rgb);
+      if (rgb[0] < 0 || rgb[1] < 0 || rgb[2] < 0 || rgb[0] > 1 || rgb[1] > 1 || rgb[2] > 1) {
+        var lo = 0, hi = 1;                                     // pull the colour in until it fits, same lightness
+        for (var it = 0; it < 10; it++) {
+          var m = (lo + hi) / 2;
+          CS.fromOklab(L, a * m, b * m, rgb);
+          if (rgb[0] < 0 || rgb[1] < 0 || rgb[2] < 0 || rgb[0] > 1 || rgb[1] > 1 || rgb[2] > 1) hi = m; else lo = m;
+        }
+        CS.fromOklab(L, a * lo, b * lo, rgb);
+      }
+      out[0] = CS.encode(rgb[0]); out[1] = CS.encode(rgb[1]); out[2] = CS.encode(rgb[2]);
+    }
+  }
+
+  /** The whole LUT: footage value → base → look. o: {profile, exposure, full, cameraLut, size, look} */
+  function makeLUT(o) {
+    var bf = base(o.profile, o), lf = o.look ? applier(o.look) : null, tmp = [0, 0, 0];
+    return LUT.bake(function (r, g, b, out) {
+      bf(r, g, b, tmp);
+      if (lf) lf(tmp[0], tmp[1], tmp[2], out); else { out[0] = tmp[0]; out[1] = tmp[1]; out[2] = tmp[2]; }
+      return out;
+    }, o.size || 33);
+  }
+
+  var api = { base: base, analyze: analyze, build: build, applier: applier, makeLUT: makeLUT, skinness: skinness, palette: palette, monotone: monotone, NEUTRAL: NEUTRAL, PERCENTILES: P, BANDS: BANDS };
+  CL.look = api;
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

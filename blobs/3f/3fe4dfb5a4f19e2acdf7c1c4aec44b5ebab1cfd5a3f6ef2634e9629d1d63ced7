@@ -1,0 +1,729 @@
+/* CreativeSync panel: top bar · left rail (sync + results) · right pane (guide / report / history). */
+(function () {
+  'use strict';
+  var APP_NAME = 'CreativeSync', APP_VERSION = '1.2.0';
+  var $ = function (id) { return document.getElementById(id); };
+  var I = window.ICONS, L = window.I18N, t = L.t;
+  var pipeline = null;
+  function P() { if (!pipeline) pipeline = SS.nodeRequire('js/pipeline.js'); return pipeline; }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function each(sel, fn) { Array.prototype.forEach.call(document.querySelectorAll(sel), fn); }
+  function toast(text, ms) {
+    var el = $('toast'); el.textContent = text; el.className = 'toast show';
+    el.setAttribute('dir', 'auto');
+    clearTimeout(toast._h); toast._h = setTimeout(function () { el.className = 'toast'; }, ms || 3200);
+  }
+  function shortName(n) { n = String(n || ''); return n.length > 26 ? n.slice(0, 24) + '\u2026' : n; }
+
+  /* ================================================================ language */
+  function initLang() {
+    var l = (window.CT && window.CT.lang()) || null;          // one language for all of Creative Tools
+    if (!l) { try { l = P().getUiLanguage(); } catch (e) { l = null; } }
+    if (!l) {
+      var loc = '';
+      try { loc = (SS.cs && SS.cs.hostEnvironment && SS.cs.hostEnvironment.appUILocale) || navigator.language || ''; } catch (e2) { loc = ''; }
+      l = /^ar/i.test(loc) ? 'ar' : 'en';
+    }
+    L.set(l);
+  }
+  function setLang(l) {
+    if (l === L.lang) return;
+    L.set(l);
+    if (window.CT) window.CT.setLang(l);
+    try { P().setUiLanguage(l); } catch (e) { /* not saved: still switch */ }
+    closePop();
+    applyLang();
+  }
+  function applyLang() {
+    var l = L.lang;
+    document.documentElement.lang = l;
+    $('main').setAttribute('dir', L.dir());
+    var sw = $('langSwitch');
+    sw.setAttribute('data-lang', l);
+    sw.setAttribute('aria-checked', l === 'en' ? 'true' : 'false');
+    sw.title = t('langTip');
+    each('#langSwitch .f', function (f) { f.classList.toggle('on', f.getAttribute('data-l') === l); });
+    $('histBtn').innerHTML = I.history + '<span>' + esc(t('history')) + '</span>';
+    $('syncBtn').title = t('syncTip');
+    $('cancelBtn').textContent = cancelled ? t('cancelling') : t('cancel');
+    $('cancelBtn').title = t('cancelTip');
+    renderSyncLabels();
+    if (busy && stepKey) $('stepTxt').textContent = t('step_' + stepKey);
+    renderSeqStatus();
+    renderStats(false);
+    if (pane === 'report') renderReport();
+    else if (pane === 'history') renderHistory();
+    else renderEmpty();
+    setFlyout();
+  }
+  var sw = $('langSwitch');
+  sw.addEventListener('click', function () { setLang(L.lang === 'ar' ? 'en' : 'ar'); });
+  sw.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLang(L.lang === 'ar' ? 'en' : 'ar'); }
+    else if (e.key === 'ArrowLeft') setLang('ar');
+    else if (e.key === 'ArrowRight') setLang('en');
+  });
+
+  /* ================================================================ panes */
+  var pane = 'empty', reportFrom = null;
+  function showPane(p) {
+    closePop();
+    pane = p;
+    $('paneEmpty').className = 'pane' + (p === 'empty' ? ' on' : '');
+    $('paneReport').className = 'pane' + (p === 'report' ? ' on' : '') + (p === 'report' && !ctx.canEdit ? ' locked' : '');
+    $('paneHistory').className = 'pane' + (p === 'history' ? ' on' : '');
+    $('histBtn').classList.toggle('on', p === 'history');
+    if (p === 'history') renderHistory();
+    if (p === 'empty') renderEmpty();
+    renderStats(false);
+  }
+  function leaveHistory() { showPane(session ? 'report' : 'empty'); if (session) renderReport(); }
+  $('histBtn').addEventListener('click', function () { if (pane === 'history') leaveHistory(); else showPane('history'); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (openPop) { closePop(); return; }
+    if (pane === 'history') leaveHistory();
+    else if (pane === 'report' && reportFrom === 'history') showPane('history');
+  });
+
+  function renderEmpty() {
+    var h = '<div class="empty"><h2>' + esc(t('emptyTitle')) + '</h2><div class="steps">' +
+      '<div class="stepc"><b>1</b>' + esc(t('empty1')) + '</div>' +
+      '<div class="stepc"><b>2</b>' + esc(t('empty2')) + '</div>' +
+      '<div class="stepc"><b>3</b>' + esc(t('empty3')) + '</div></div>';
+    var hasHist = false;
+    try { hasHist = P().hasHistory(); } catch (e) { hasHist = false; }
+    if (hasHist) h += '<div class="hint">' + esc(t('emptyHistory')) + '</div>';
+    $('paneEmpty').innerHTML = h + '</div>';
+  }
+
+  /* ================================================================ sync (left rail) */
+  var btn = $('syncBtn');
+  var busy = false, cancelled = false, t0 = 0, tick = null, stepKey = null, lastPct = -1, doneTimer = null;
+
+  function renderSyncLabels() {
+    $('syncLabel').textContent = busy ? t('syncing') : t('syncLabel');
+    $('syncSub').textContent = busy ? '' : t('syncSub');
+  }
+  function showMsg(text, kind) {
+    $('msgTxt').textContent = text;
+    $('msg').setAttribute('dir', 'auto');
+    $('msg').className = 'msg show' + (kind ? ' ' + kind : '');
+  }
+  function hideMsg() { $('msg').className = 'msg'; }
+  $('msgX').addEventListener('click', hideMsg);
+
+  function fmtClock(sec) { var m = Math.floor(sec / 60), s = Math.floor(sec % 60); return m + ':' + (s < 10 ? '0' : '') + s; }
+
+  function setBusy(on) {
+    busy = on;
+    clearTimeout(doneTimer);
+    btn.className = 'sync' + (on ? ' busy' : '');
+    $('prog').className = 'prog' + (on ? ' on' : '');
+    if (tick) { clearInterval(tick); tick = null; }
+    if (on) {
+      t0 = Date.now(); $('timer').textContent = '0:00';
+      $('cancelBtn').textContent = t('cancel');
+      tick = setInterval(function () { $('timer').textContent = fmtClock((Date.now() - t0) / 1000); }, 500);
+    }
+    renderSyncLabels();
+    renderStats(false);
+  }
+  function celebrate() {
+    btn.className = 'sync done';
+    doneTimer = setTimeout(function () { if (!busy) btn.className = 'sync'; }, 1400);
+  }
+
+  function onStep(key, label, frac) {
+    stepKey = key;
+    var text = t('step_' + key);
+    if (text === 'step_' + key) text = label;
+    if ($('stepTxt').textContent !== text) $('stepTxt').textContent = text;
+    var bar = $('pbar');
+    if (frac == null) { if (bar.className !== 'pbar indet') bar.className = 'pbar indet'; lastPct = -1; return; }
+    var pct = Math.max(3, Math.round(frac * 100));
+    if (pct === lastPct) return;
+    lastPct = pct;
+    if (bar.className !== 'pbar') bar.className = 'pbar';
+    $('fill').style.width = pct + '%';
+  }
+
+  function startSync() {
+    if (busy) return;
+    if (rebuilding) { toast(t('waitRebuild')); return; }
+    hideMsg();
+    cancelled = false;
+    lastPct = -1;
+    setBusy(true);
+    onStep('read', t('step_read'), null);
+    var p;
+    try { p = P(); } catch (e) { setBusy(false); showMsg(L.error(e.message)); return; }
+    p.runSync({
+      host: SS.host,
+      onStep: onStep,
+      isCancelled: function () { return cancelled; }
+    }).then(function (s) {
+      onStep('done', t('step_done'), 1);
+      setBusy(false);
+      celebrate();
+      openReport(s, 'sync');
+    }, function (err) {
+      setBusy(false);
+      if (cancelled || /cancelled/.test(err && err.message)) { showMsg(t('syncCancelled'), 'info'); return; }
+      showMsg(L.error(err && err.message ? err.message : String(err)));
+    });
+  }
+  btn.addEventListener('click', function () { if (!busy) startSync(); });
+  btn.addEventListener('keydown', function (e) { if (!busy && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); startSync(); } });
+  $('cancelBtn').addEventListener('click', function () {
+    if (!busy) return;
+    cancelled = true;
+    $('cancelBtn').textContent = t('cancelling');
+  });
+
+  /* sequence status in the top bar: cheap, never queued behind another call */
+  var statusInFlight = false, lastStatusAt = 0, seqStatus = null;
+  function renderSeqStatus() {
+    if (!seqStatus) { $('seqName').textContent = t('noSequence'); $('dot').className = 'dot off'; return; }
+    $('seqName').textContent = seqStatus.name + ' \u00b7 ' + (seqStatus.selected ? t('selected', { n: seqStatus.selected }) : t('allClips'));
+    $('dot').className = 'dot ok';
+  }
+  function updateStatus() {
+    if (busy || rebuilding || statusInFlight) return;
+    var now = Date.now();
+    if (now - lastStatusAt < 1500) return;
+    lastStatusAt = now;
+    statusInFlight = true;
+    SS.host.call('activeInfo').then(function (r) {
+      statusInFlight = false;
+      if (!r || !r.ok) return;
+      seqStatus = r.sequence ? { name: r.sequence.name, selected: r.selected } : null;
+      renderSeqStatus();
+    }, function () { statusInFlight = false; });
+  }
+  setInterval(function () { if (!document.hidden) updateStatus(); }, 4000);
+  window.addEventListener('focus', updateStatus);
+  document.addEventListener('mouseover', updateStatus);
+
+  /* results in the rail */
+  var countedFor = null;
+  function renderStats(animate) {
+    var box = $('stats');
+    if (pane !== 'report' || !session || !session.analysis || busy) { box.className = 'stats hide'; return; }
+    var st = session.analysis.stats;
+    var failed = st.failed + (session.skipped ? session.skipped.length : 0);
+    var time = session.timeTaken != null ? session.timeTaken : null;
+    box.className = 'stats';
+    box.innerHTML =
+      '<div class="stat"><b class="ok" data-n="' + st.synced + '">' + st.synced + '</b><span>' + esc(t('statSynced')) + '</span></div>' +
+      '<div class="stat"><b' + (failed ? ' class="bad"' : '') + ' data-n="' + failed + '">' + failed + '</b><span>' + esc(t('statFailed')) + '</span></div>' +
+      '<div class="stat"><b data-n="' + (time == null ? '' : time) + '" data-dec="1">' + (time == null ? '\u2014' : time.toFixed(1) + 's') + '</b><span>' + esc(t('statTime')) + '</span></div>';
+    if (animate) countUp(box);
+  }
+  function countUp(box) {
+    var els = box.querySelectorAll('b[data-n]'), start = null, dur = 450;
+    var targets = Array.prototype.map.call(els, function (el) { return { el: el, to: parseFloat(el.getAttribute('data-n')), dec: el.getAttribute('data-dec') }; });
+    function frame(ts) {
+      if (start === null) start = ts;
+      var k = Math.min(1, (ts - start) / dur), e = 1 - Math.pow(1 - k, 3);
+      targets.forEach(function (x) {
+        if (isNaN(x.to)) return;
+        x.el.textContent = x.dec ? (x.to * e).toFixed(1) + 's' : String(Math.round(x.to * e));
+      });
+      if (k < 1) requestAnimationFrame(frame);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  /* ================================================================ report */
+  var SETTING_KEYS = ['cameraAudio', 'unusedAudio', 'trimAudio', 'linkGroups', 'trackLayout'];
+  var session = null, tab = 'tracks', seqView = 'synced', flashLane = null;
+  var rebuilding = false, pending = false, nudgeTimer = null;
+  // Creative Tools: the all-tools button waits while a sync or a rebuild runs
+  if (window.CT) window.CT.busy = function () { return busy || rebuilding; };
+  var ctx = { canEdit: true, banner: null, token: 0 };
+
+  function optLabel(key, val) { var s = t('opt_' + key + '_' + val); return s === 'opt_' + key + '_' + val ? val : s; }
+  function labelHex(idx) { var LB = P().layout.LABELS; return idx != null && LB[idx] ? LB[idx].hex : '#777'; }
+
+  function openReport(s, from) {
+    session = s;
+    reportFrom = from || 'sync';
+    tab = 'tracks'; seqView = 'synced'; flashLane = null;
+    ctx = { canEdit: true, banner: null, token: ctx.token + 1 };
+    showPane('report');
+    renderReport();
+    if (countedFor !== s.id) { countedFor = s.id; renderStats(true); }
+    $('settingsCol').scrollTop = 0; $('tracksCol').scrollTop = 0;
+    checkContext();
+  }
+
+  /* a History entry may belong to another project, or its sequences may be gone */
+  function checkContext() {
+    var s = session, token = ctx.token;
+    if (!s || !s.original) return;
+    SS.host.call('checkSession', s.original.id, s.synced ? s.synced.id : '').then(function (r) {
+      if (token !== ctx.token || s !== session || !r || !r.ok) return;
+      var otherProject = s.project && s.project.path && r.project && r.project.path && s.project.path !== r.project.path;
+      if (otherProject) { ctx.canEdit = false; ctx.banner = { key: 'banOtherProject', vars: { name: s.project.name || s.project.path } }; }
+      else if (!r.original) { ctx.canEdit = false; ctx.banner = { key: 'banOriginalGone', vars: { name: s.original.name } }; }
+      else if (!r.synced) { ctx.canEdit = true; ctx.banner = { key: 'banSyncedGone' }; }
+      if (pane === 'report') { showPane('report'); renderReport(); }
+    }, function () { /* outside Premiere */ });
+  }
+
+  function renderReport() {
+    if (!session || !session.analysis || !session.plan) { showPane('empty'); return; }
+    $('paneReport').className = 'pane on' + (ctx.canEdit ? '' : ' locked');
+    renderReportHead();
+    renderSettings();
+    renderTracksCol();
+  }
+
+  function renderReportHead() {
+    var h = '';
+    if (reportFrom === 'history') h += '<button class="ibtn ghost sq flip-rtl" id="rBack" title="' + esc(t('back')) + '">' + I.back + '</button>';
+    h += '<span class="title" title="' + esc(t('reportTitle')) + '"><bdi>' + esc(session.original.name) + '</bdi></span>';
+    h += '<span class="spacer"></span>';
+    h += '<div class="seg lockable" title="' + esc(t('seqTip')) + '">' +
+      '<button data-view="synced" class="' + (seqView === 'synced' ? 'on' : '') + '">' + I.synced + '<span>' + esc(t('seqSynced')) + '</span></button>' +
+      '<button data-view="original" class="' + (seqView === 'original' ? 'on' : '') + '">' + I.original + '<span>' + esc(t('seqOriginal')) + '</span></button></div>';
+    h += '<button class="ibtn lockable" id="dup" title="' + esc(t('duplicateTip')) + '">' + I.copy + '<span class="lbl-wide">' + esc(t('duplicate')) + '</span></button>';
+    h += '<button class="ibtn lockable" id="mc" title="' + esc(t('multicamTip')) + '">' + I.grid + '<span class="lbl-wide">' + esc(t('multicam')) + '</span></button>';
+    h += '<button class="ibtn ghost sq" id="copyLog" title="' + esc(t('copyLog')) + '">' + I.doc + '</button>';
+    $('reportHead').innerHTML = h;
+    if ($('rBack')) $('rBack').addEventListener('click', function () { showPane('history'); });
+    each('#reportHead [data-view]', function (b) {
+      b.addEventListener('click', function () {
+        var v = b.getAttribute('data-view');
+        var id = v === 'synced' ? (session.synced && session.synced.id) : session.original.id;
+        if (!id) return;
+        SS.host.call('openSequence', id).then(function (r) {
+          if (!r.ok) { toast(L.error(r.error)); return; }
+          seqView = v; renderReportHead();
+        }, function (e) { toast(L.error(e.message)); });
+      });
+    });
+    $('dup').addEventListener('click', function () {
+      if (!session.synced) return;
+      SS.host.call('duplicate', session.synced.id).then(function (r) {
+        toast(r.ok ? t('created', { name: r.name }) : L.error(r.error));
+      }, function (e) { toast(L.error(e.message)); });
+    });
+    $('mc').addEventListener('click', function () {
+      if (!session.synced) return;
+      SS.host.call('createMulticam', session.synced.id, session.original.name).then(function (r) {
+        if (!r.ok) { toast(L.error(r.error), 6000); return; }
+        toast(r.nested ? t('multicamDone', { name: r.name }) : t('multicamNoNest'), 9000);
+      }, function (e) { toast(L.error(e.message)); });
+    });
+    $('copyLog').addEventListener('click', function () { copyLog(session); });
+  }
+
+  function renderSettings() {
+    var h = '';
+    if (ctx.banner) h += '<div class="banner">' + I.warn + '<span>' + esc(t(ctx.banner.key, ctx.banner.vars)) + '</span></div>';
+    h += '<div class="lockable"><div class="h2">' + esc(t('settings')) + '</div>';
+    SETTING_KEYS.forEach(function (k) {
+      h += '<div class="srow"><span class="k">' + esc(t('set_' + k)) + '</span><div class="dd" data-setting="' + k + '"><span>' +
+        esc(optLabel(k, session.settings[k])) + '</span><span class="chev">' + I.chev + '</span></div></div>';
+    });
+    var remember = false;
+    try { remember = P().rememberDefaults(); } catch (e) { remember = false; }
+    h += '<label class="check-row"><input type="checkbox" id="remember"' + (remember ? ' checked' : '') + '><span>' + esc(t('remember')) + '</span></label>';
+    if (session.synced) h += '<div class="note" title="' + esc(session.synced.name) + '">' + esc(t('rebuildNote', { name: session.synced.name })) + '</div>';
+    h += '</div>';
+    $('settingsCol').innerHTML = h;
+
+    each('#settingsCol [data-setting]', function (el) {
+      el.addEventListener('click', function () {
+        var key = el.getAttribute('data-setting');
+        var opts = P().layout.SETTING_OPTIONS[key].map(function (o) { return { value: o[0], label: optLabel(key, o[0]), on: session.settings[key] === o[0] }; });
+        menu(el, opts, function (v) {
+          if (session.settings[key] === v) return;
+          session.settings[key] = v;
+          if (P().rememberDefaults()) P().saveDefaults(session.settings);
+          renderSettings(); rebuild();
+        });
+      });
+    });
+    $('remember').addEventListener('change', function (e) {
+      P().setRememberDefaults(e.target.checked, session.settings);
+      if (e.target.checked) toast(t('rememberSaved'));
+    });
+  }
+
+  function renderTracksCol() {
+    var nClips = session.analysis.clips.length + (session.skipped ? session.skipped.length : 0);
+    var h = '<div class="tabs">' +
+      '<button class="tab' + (tab === 'tracks' ? ' on' : '') + '" data-tab="tracks">' + esc(t('tabTracks')) + '</button>' +
+      '<button class="tab' + (tab === 'clips' ? ' on' : '') + '" data-tab="clips">' + esc(t('tabClips')) + '<span class="n">' + nClips + '</span></button></div>';
+    h += tab === 'tracks' ? tracksHtml() : clipsHtml();
+    $('tracksCol').innerHTML = h;
+    each('#tracksCol [data-tab]', function (b) {
+      b.addEventListener('click', function () { tab = b.getAttribute('data-tab'); renderTracksCol(); });
+    });
+    if (tab === 'tracks') { wireTracks(); flashLane = null; }
+  }
+
+  function tracksHtml() {
+    var h = '<div class="lockable"><div class="thead"><span class="c-grip"></span><span>' + esc(t('colDevice')) + ' \u00b7 ' + esc(t('topFirst')) + '</span>' +
+      '<span class="c c-col">' + esc(t('colColor')) + '</span><span class="c">' + esc(t('colNudge')) + '</span><span>' + esc(t('colTracks')) + '</span><span></span></div>';
+    session.plan.lanes.forEach(function (l) {
+      h += '<div class="trow' + (flashLane === l.id ? ' flash' : '') + '" draggable="true" data-lane="' + esc(l.id) + '" data-kind="' + l.kind + '" title="' + esc(t('dragTip')) + '">' +
+        '<span class="grip">' + I.grip + '</span>' +
+        '<div class="tname"><span class="ico">' + (l.kind === 'video' ? I.camera : I.mic) + '</span>' +
+        (l.synced === 0 ? '<span class="warn" title="' + esc(t('notSynced') + ' \u2014 ' + t('notSyncedTip')) + '">' + I.warn + '</span>' : '') +
+        '<span class="nm" dir="auto" title="' + esc(l.name) + '">' + esc(shortName(l.name)) + '</span>' +
+        '<span class="cnt">\u00b7 ' + l.count + '</span></div>' +
+        '<div><div class="swatch" data-color="' + esc(l.id) + '" style="background:' + labelHex(l.color) + '" title="' + esc(t('colorTip')) + '"></div></div>' +
+        '<div class="nudge"><button data-nudge="-1" data-lane="' + esc(l.id) + '" title="' + esc(t('earlier')) + '">' + I.left + '</button>' +
+        (l.nudge ? '<span class="nv">' + (l.nudge > 0 ? '+' : '') + l.nudge + '</span>' : '') +
+        '<button data-nudge="1" data-lane="' + esc(l.id) + '" title="' + esc(t('later')) + '">' + I.right + '</button></div>' +
+        '<div class="tsel" data-tracks="' + esc(l.id) + '"><bdi dir="ltr">' + esc(l.track) + '</bdi><span class="chev">' + I.chev + '</span></div>' +
+        (l.kind === 'video' ? '<div class="lnk' + (l.link ? ' on' : '') + '" data-link="' + esc(l.id) + '" title="' + esc(l.link ? t('linkOn') : t('linkOff')) + '">' + (l.link ? I.link : I.unlink) + '</div>' : '<div></div>') +
+        '</div>';
+    });
+    return h + '</div>';
+  }
+
+  function clipsHtml() {
+    var s = session, c = s.plan.counts, b = s.build || {};
+    var parts = [c.takes === 1 ? t('takesOne') : t('takesCount', { n: c.takes })];
+    if (s.synced) parts.push(t('syncedSeqIs', { name: s.synced.name }));
+    if (b.tracks) parts.push(t('tracksCount', { v: b.tracks.video, a: b.tracks.audio }));
+    if (s.usedSelection) parts.push(t('selectionOnly'));
+    if (s.project && s.project.name) parts.push(t('projectIs', { name: s.project.name }));
+    var h = '<div class="clips"><div class="sum">' + esc(parts.join(' \u00b7 ')) + '</div>';
+    (b.warnings || []).forEach(function (w) { h += '<div class="sum warn">' + esc(L.warning(w)) + '</div>'; });
+    (b.failures || []).forEach(function (f) {
+      h += '<div class="r"><span class="bad">' + I.x + '</span><span class="nm" dir="auto">' + esc(f.name) + '</span><span class="d">' + esc(t('notPlaced', { reason: f.reason })) + '</span></div>';
+    });
+    var clips = s.analysis.clips.slice().sort(function (a, b2) { return (a.synced === b2.synced) ? 0 : (a.synced ? 1 : -1); });
+    clips.forEach(function (cl) {
+      var d;
+      if (cl.synced) {
+        var m = cl.match || {};
+        d = m.method === 'anchor' ? t('m_anchor') : (m.method === 'precise' ? t('m_precise') : t('m_coarse')) + (m.z ? ' \u00b7 ' + t('score', { n: Math.round(m.z) }) : '');
+      } else d = L.reason(cl.reason);
+      h += '<div class="r"><span class="' + (cl.synced ? 'ok' : 'bad') + '">' + (cl.synced ? I.check : I.x) + '</span><span class="nm" dir="auto" title="' + esc(cl.error || cl.name) + '">' + esc(cl.name) + '</span><span class="d">' + esc(d) + '</span></div>';
+    });
+    (s.skipped || []).forEach(function (k) {
+      h += '<div class="r"><span class="bad">' + I.x + '</span><span class="nm" dir="auto">' + esc(k.name) + '</span><span class="d">' + esc(t('skipped', { reason: L.reason(k.reason) })) + '</span></div>';
+    });
+    return h + '</div>';
+  }
+
+  /* ---------------------------------------------------------------- popovers */
+  var openPop = null;
+  function closePop() { if (openPop) { if (openPop.parentNode) openPop.parentNode.removeChild(openPop); openPop = null; } }
+  document.addEventListener('mousedown', function (e) { if (openPop && !openPop.contains(e.target)) closePop(); });
+  window.addEventListener('blur', closePop);
+  window.addEventListener('resize', closePop);
+
+  function popAt(anchor, el) {
+    closePop();
+    el.setAttribute('dir', L.dir());
+    document.body.appendChild(el);
+    var r = anchor.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight;
+    var left = L.dir() === 'rtl' ? r.left : r.right - w;
+    left = Math.min(window.innerWidth - w - 6, Math.max(6, left));
+    var top = r.bottom + 4;
+    if (top + hh > window.innerHeight - 6) top = Math.max(6, r.top - hh - 4);
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+    openPop = el;
+  }
+  function menu(anchor, options, onPick) {
+    var el = document.createElement('div');
+    el.className = 'pop';
+    options.forEach(function (o) {
+      var d = document.createElement('div');
+      d.className = 'opt';
+      d.innerHTML = '<span class="tick">' + (o.on ? I.check : '') + '</span><span class="main">' + esc(o.label) + '</span>' + (o.hint ? '<span class="hint">' + esc(o.hint) + '</span>' : '');
+      d.addEventListener('click', function () { closePop(); onPick(o.value); });
+      el.appendChild(d);
+    });
+    popAt(anchor, el);
+  }
+  function colorPicker(anchor, current, onPick) {
+    var LB = P().layout.LABELS;
+    var el = document.createElement('div');
+    el.className = 'pop colors';
+    var cap = document.createElement('div'); cap.className = 'cap';
+    cap.textContent = current != null && LB[current] ? t('label_' + LB[current].name) : '';
+    LB.forEach(function (lab, i) {
+      var c = document.createElement('div');
+      c.className = 'c' + (i === current ? ' cur' : '');
+      c.style.background = lab.hex; c.title = t('label_' + lab.name);
+      c.addEventListener('mouseenter', function () { cap.textContent = t('label_' + lab.name); });
+      c.addEventListener('click', function () { closePop(); onPick(i); });
+      el.appendChild(c);
+    });
+    el.appendChild(cap);
+    popAt(anchor, el);
+  }
+
+  /* ---------------------------------------------------------------- changes -> rebuild */
+  function lane(id) { var ls = session.plan.lanes; for (var i = 0; i < ls.length; i++) if (ls[i].id === id) return ls[i]; return null; }
+  function devOv(id) {
+    session.overrides = session.overrides || {};
+    session.overrides.devices = session.overrides.devices || {};
+    return (session.overrides.devices[id] = session.overrides.devices[id] || {});
+  }
+
+  function rebuild() {
+    if (!ctx.canEdit) return;
+    if (rebuilding) { pending = true; return; }
+    var s = session;
+    rebuilding = true; pending = false;
+    $('busy').className = 'busybar on';
+    btn.className = 'sync locked';
+    P().rebuild(SS.host, s).then(function (res) {
+      if (s === session) {
+        session = res; seqView = 'synced';
+        if (ctx.banner && ctx.canEdit) ctx.banner = null; // the synced sequence exists again
+        if (res.build.failures && res.build.failures.length) toast(t('notPlacedCount', { n: res.build.failures.length }), 5000);
+      }
+      finish(s);
+    }, function (err) {
+      finish(s);
+      toast(L.error(err && err.message ? err.message : String(err)), 6000);
+    });
+    function finish(started) {
+      rebuilding = false;
+      $('busy').className = 'busybar';
+      if (!busy) btn.className = 'sync';
+      if (started === session && pane === 'report') renderReport();
+      if (pending && started === session) rebuild();
+      else pending = false;
+    }
+  }
+
+  function setOrder(kind, visualIds) {
+    // visual order is top-first; for video that is the highest track first
+    session.overrides = session.overrides || {};
+    var base = session.overrides.order || session.plan.order;
+    session.overrides.order = { video: base.video.slice(), audio: base.audio.slice() };
+    session.overrides.order[kind] = kind === 'video' ? visualIds.slice().reverse() : visualIds.slice();
+  }
+  function visualIds(kind) { return session.plan.lanes.filter(function (l) { return l.kind === kind; }).map(function (l) { return l.id; }); }
+
+  function wireTracks() {
+    each('#tracksCol [data-color]', function (el) {
+      el.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = el.getAttribute('data-color'), l = lane(id);
+        colorPicker(el, l ? l.color : null, function (idx) {
+          if (l && l.color === idx) return;
+          devOv(id).label = idx; if (l) l.color = idx;
+          renderTracksCol(); rebuild();
+        });
+      });
+    });
+    each('#tracksCol [data-nudge]', function (el) {
+      el.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = el.getAttribute('data-lane'), d = Number(el.getAttribute('data-nudge'));
+        var o = devOv(id); o.nudge = (o.nudge || 0) + d;
+        var l = lane(id); if (l) l.nudge = o.nudge;
+        renderTracksCol();
+        clearTimeout(nudgeTimer);
+        nudgeTimer = setTimeout(rebuild, 450); // several clicks -> one rebuild
+      });
+    });
+    each('#tracksCol [data-link]', function (el) {
+      el.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = el.getAttribute('data-link'), l = lane(id);
+        devOv(id).link = !(l && l.link);
+        if (l) l.link = !l.link;
+        renderTracksCol(); rebuild();
+      });
+    });
+    each('#tracksCol [data-tracks]', function (el) {
+      el.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var id = el.getAttribute('data-tracks'), me = lane(id);
+        var same = session.plan.lanes.filter(function (l) { return l.kind === me.kind; });
+        var slots = me.kind === 'video' ? same.slice().reverse() : same.slice(); // V1 first, like Premiere
+        var opts = slots.map(function (l) {
+          return { value: l.id, label: l.track, on: l.id === id, hint: l.id === id ? '' : '\u21c4 ' + shortName(l.name) };
+        });
+        menu(el, opts, function (other) {
+          if (other === id) return;
+          var ids = visualIds(me.kind), a = ids.indexOf(id), b = ids.indexOf(other);
+          ids[a] = other; ids[b] = id;
+          setOrder(me.kind, ids);
+          flashLane = id;
+          rebuild();
+        });
+      });
+    });
+    wireDrag();
+  }
+
+  function wireDrag() {
+    var dragId = null, dragKind = null;
+    each('#tracksCol .trow', function (row) {
+      row.addEventListener('dragstart', function (e) {
+        if (!ctx.canEdit) { e.preventDefault(); return; }
+        dragId = row.getAttribute('data-lane'); dragKind = row.getAttribute('data-kind');
+        row.classList.add('dragging');
+        try { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; } catch (err) { /* ignore */ }
+      });
+      row.addEventListener('dragend', function () {
+        row.classList.remove('dragging');
+        each('#tracksCol .trow', function (r) { r.classList.remove('drop-before'); r.classList.remove('drop-after'); });
+      });
+      row.addEventListener('dragover', function (e) {
+        if (!dragId || row.getAttribute('data-kind') !== dragKind || row.getAttribute('data-lane') === dragId) return;
+        e.preventDefault();
+        var r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+        row.classList.toggle('drop-after', after); row.classList.toggle('drop-before', !after);
+      });
+      row.addEventListener('dragleave', function () { row.classList.remove('drop-before'); row.classList.remove('drop-after'); });
+      row.addEventListener('drop', function (e) {
+        e.preventDefault();
+        var target = row.getAttribute('data-lane');
+        if (!dragId || target === dragId || row.getAttribute('data-kind') !== dragKind) return;
+        var r = row.getBoundingClientRect(), after = e.clientY > r.top + r.height / 2;
+        var ids = visualIds(dragKind).filter(function (x) { return x !== dragId; });
+        ids.splice(ids.indexOf(target) + (after ? 1 : 0), 0, dragId);
+        var moved = dragId, before = visualIds(dragKind).join('|');
+        dragId = null;
+        if (ids.join('|') === before) return;
+        setOrder(dragKind, ids);
+        flashLane = moved;
+        rebuild();
+      });
+    });
+  }
+
+  function copyLog(s) {
+    var text = '';
+    try {
+      s = s || {};
+      text = APP_NAME + ' ' + APP_VERSION + ' diagnostic\n' + JSON.stringify({
+        original: s.original, synced: s.synced, project: s.project, settings: s.settings,
+        stats: s.analysis && s.analysis.stats, build: s.build,
+        clips: s.analysis && s.analysis.clips.map(function (c) { return [c.name, c.synced, c.reason, c.match]; })
+      }, null, 1) + '\n\n' + P().readLog();
+    } catch (e) { text = String(e); }
+    toast(SS.copyText(text) ? t('logCopied') : t('logFailed'));
+  }
+
+  /* ================================================================ history */
+  function whenLabel(ts) {
+    var now = new Date();
+    var start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    var day;
+    if (ts >= start) day = t('today');
+    else if (ts >= start - 86400000) day = t('yesterday');
+    else {
+      var opts = { month: 'short', day: 'numeric' };
+      if (new Date(ts).getFullYear() !== now.getFullYear()) opts.year = 'numeric';
+      day = L.date(ts, opts);
+    }
+    return day + ' \u00b7 ' + L.time(ts);
+  }
+
+  var clearArmed = false, clearTimer = null;
+  function renderHistory() {
+    clearArmed = false; clearTimeout(clearTimer);
+    var list = [];
+    try { list = P().listHistory(); } catch (e) { $('historyRoot').innerHTML = '<div class="hempty">' + esc(e.message) + '</div>'; return; }
+    $('historyHead').innerHTML = '<span class="title">' + esc(t('historyTitle')) + '</span><span class="spacer"></span>' +
+      (list.length ? '<button class="ibtn ghost danger" id="historyClear" title="' + esc(t('clearTip')) + '">' + I.trash + '<span>' + esc(t('clear')) + '</span></button>' : '');
+    if (!list.length) {
+      $('historyRoot').innerHTML = '<div class="hempty">' + esc(t('historyEmpty')) + '</div>';
+      return;
+    }
+    var h = '<div class="hhead"><span>' + esc(t('h_sequence')) + '</span><span class="c-pj">' + esc(t('h_project')) + '</span><span class="c-when">' + esc(t('h_when')) + '</span><span>' + esc(t('h_result')) + '</span><span class="c-tm">' + esc(t('h_time')) + '</span><span></span></div>';
+    list.forEach(function (e) {
+      var ts = e.createdAt || e.updatedAt || 0;
+      var st = e.stats || { synced: 0, failed: 0 };
+      h += '<div class="hrow" data-id="' + esc(e.id) + '" title="' + esc(e.synced ? e.synced.name : '') + '">' +
+        '<span class="nm" dir="auto">' + esc(e.original ? e.original.name : '') + '</span>' +
+        '<span class="pj" dir="auto">' + esc(e.project && e.project.name ? e.project.name : '\u2014') + '</span>' +
+        '<span class="when">' + esc(whenLabel(ts)) + '</span>' +
+        '<span class="res"><span class="ok">' + esc(t('h_synced', { n: st.synced })) + '</span>' +
+        (st.failed ? ' \u00b7 <span class="bad">' + esc(t('h_failed', { n: st.failed })) + '</span>' : '') + '</span>' +
+        '<span class="tm">' + (e.timeTaken != null ? Number(e.timeTaken).toFixed(1) + 's' : '\u2014') + '</span>' +
+        '<span class="del" data-del="' + esc(e.id) + '" title="' + esc(t('removeTip')) + '">' + I.x + '</span></div>';
+    });
+    $('historyRoot').innerHTML = h;
+
+    $('historyClear').addEventListener('click', function () {
+      var b = $('historyClear');
+      if (!clearArmed) {
+        clearArmed = true;
+        b.className = 'ibtn armed';
+        b.innerHTML = I.trash + '<span>' + esc(t('clearConfirm')) + '</span>';
+        clearTimeout(clearTimer);
+        clearTimer = setTimeout(function () { if (pane === 'history') renderHistory(); }, 3500);
+        return;
+      }
+      clearTimeout(clearTimer);
+      P().clearHistory();
+      session = null;
+      renderHistory();
+      toast(t('historyCleared'));
+    });
+    each('#historyRoot .hrow', function (row) {
+      row.addEventListener('click', function (ev) {
+        var del = ev.target.closest && ev.target.closest('[data-del]');
+        var id = row.getAttribute('data-id');
+        if (del) {
+          ev.stopPropagation();
+          P().deleteSession(id);
+          if (session && session.id === id) session = null;
+          renderHistory();
+          return;
+        }
+        var s = P().loadSession(id);
+        if (!s || !s.analysis || !s.plan) {
+          toast(t('entryBroken'));
+          P().deleteSession(id);
+          renderHistory();
+          return;
+        }
+        openReport(s, 'history');
+      });
+    });
+  }
+
+  /* ================================================================ panel menu */
+  var flyoutBound = false;
+  function setFlyout() {
+    if (!SS.cs) return;
+    SS.cs.setPanelFlyoutMenu(
+      '<Menu>' +
+      '<MenuItem Id="history" Label="' + esc(t('menuHistory')) + '" Enabled="true" Checked="false"/>' +
+      '<MenuItem Label="---" />' +
+      '<MenuItem Id="log" Label="' + esc(t('menuLog')) + '" Enabled="true" Checked="false"/>' +
+      '<MenuItem Id="cache" Label="' + esc(t('menuCache')) + '" Enabled="true" Checked="false"/>' +
+      '<MenuItem Label="---" />' +
+      '<MenuItem Id="about" Label="' + esc(t('menuAbout', { app: APP_NAME })) + '" Enabled="true" Checked="false"/>' +
+      '</Menu>');
+    if (flyoutBound) return;
+    flyoutBound = true;
+    SS.cs.addEventListener('com.adobe.csxs.events.flyoutMenuClicked', function (e) {
+      var id = e.data && (e.data.menuId || (typeof e.data === 'string' ? e.data : ''));
+      var p;
+      try { p = P(); } catch (err) { showMsg(L.error(err.message)); return; }
+      if (id === 'history') showPane('history');
+      else if (id === 'log') copyLog(session);
+      else if (id === 'cache') {
+        if (busy) { toast(t('waitSync')); return; }
+        toast(t('cacheCleared', { n: p.audio.clearCache() }));
+      }
+      else if (id === 'about') showMsg(t('about', { app: APP_NAME, v: APP_VERSION, dir: p.audio.dataDir() }), 'info');
+    });
+  }
+
+  /* ================================================================ start */
+  initLang();
+  applyLang();
+  updateStatus();
+})();

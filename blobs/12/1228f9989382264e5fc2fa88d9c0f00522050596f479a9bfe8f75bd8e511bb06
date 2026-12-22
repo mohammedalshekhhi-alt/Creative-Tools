@@ -1,0 +1,50 @@
+/*
+ * CreativeLook — did Premiere really use the LUT? Compares a frame rendered before applying (B),
+ * one rendered after (A) and what the LUT should make of B (E). Only pixels the LUT clearly changes count,
+ * so titles or clips above the graded one do not confuse it.
+ */
+(function (root) {
+  'use strict';
+  var CL = root.CL = root.CL || {};
+
+  /**
+   * B, A: RGBA arrays of the same size; lut: the applied LUT; hadLut: the clip had an Input LUT before
+   * (then B is not the raw footage and only "did it change" can be judged).
+   * → {verdict: 'used' | 'ignored' | 'changed' | 'unknown', match, same, informative}
+   */
+  function compare(B, A, lut, hadLut) {
+    if (!B || !A || B.length !== A.length || !B.length) return { verdict: 'unknown', match: 0, same: 0, informative: 0 };
+    var n = B.length / 4, step = Math.max(1, Math.floor(n / 20000)), out = [0, 0, 0], k = 1 / 255;
+    var inf = 0, match = 0, same = 0, changed = 0, total = 0;
+    for (var i = 0; i < n; i += step) {
+      var o = i * 4, br = B[o], bg = B[o + 1], bb = B[o + 2], ar = A[o], ag = A[o + 1], ab = A[o + 2];
+      total++;
+      var dAB = Math.max(Math.abs(ar - br), Math.abs(ag - bg), Math.abs(ab - bb));
+      if (dAB > 6) changed++;
+      if (hadLut) continue;
+      CL.lut.sample(lut, br * k, bg * k, bb * k, out);
+      var er = out[0] * 255, eg = out[1] * 255, eb = out[2] * 255;
+      var dBE = Math.max(Math.abs(er - br), Math.abs(eg - bg), Math.abs(eb - bb));
+      if (dBE < 14) continue;                               // the LUT hardly changes this pixel: says nothing
+      inf++;
+      if (Math.max(Math.abs(ar - er), Math.abs(ag - eg), Math.abs(ab - eb)) <= 12) match++;
+      if (dAB <= 4) same++;
+    }
+    if (hadLut) return { verdict: changed / total > 0.2 ? 'changed' : 'unknown', match: 0, same: 1 - changed / total, informative: 0 };
+    if (inf < total * 0.05) return { verdict: 'unknown', match: 0, same: 0, informative: inf / total };
+    var m = match / inf, s = same / inf;
+    return { verdict: m >= 0.6 ? 'used' : s >= 0.8 ? 'ignored' : 'changed', match: m, same: s, informative: inf / total };
+  }
+
+  /** Rough look of a frame as it comes from Premiere: flat like log, or already converted. */
+  function looksLike(stats) {
+    if (!stats) return 'unknown';
+    var L = stats.L, range = L[8] - L[0];
+    if (L[8] < 0.74 && range < 0.66 && stats.C < 0.05) return 'log';            // no real white, little colour
+    if (L[0] < 0.06 && L[8] > 0.82 && stats.C > 0.045) return 'display';
+    return 'unknown';
+  }
+
+  CL.verify = { compare: compare, looksLike: looksLike };
+  if (typeof module === 'object' && module && module.exports) module.exports = CL.verify;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

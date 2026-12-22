@@ -1,0 +1,521 @@
+/*
+ * CreativeSubs — panel core: state, settings, top bar, main screen, speech-to-captions, speech models, records.
+ * edit.js, design.js and history.js add their screens on top of CM.app.
+ */
+(function (root) {
+  'use strict';
+  var CM = root.CM, B = CM.bridge, I = CM.i18n, C = CM.captions, doc = root.document;
+  var $ = function (id) { return doc.getElementById(id); };
+  var t = I.t;
+
+  var A = CM.app = { $: $, t: t };
+
+  // ---------------------------------------------------------------- settings
+  var DEF = {
+    lang: null, wordsPer: 3, fillGaps: true, punct: false, marks: ['.', '،', '؟', '!'], inOut: false, language: 'ar',
+    sfx: false, sfxSound: 'pop', sfxVol: 70, model: 'turbo', customModel: null, gpu: true, tracks: {}, design: null, styleOpen: true
+  };
+  var prefs = Object.assign({}, DEF, B.store.read('prefs', {}));
+  if (root.CT && root.CT.lang()) prefs.lang = root.CT.lang();          // one language for all of Creative Tools
+  if (!prefs.lang) prefs.lang = /^ar/i.test(B.hostLocale() || '') ? 'ar' : 'en';
+  var saveT = 0;
+  function savePrefs() { clearTimeout(saveT); saveT = setTimeout(function () { B.store.write('prefs', prefs); }, 250); }
+  A.prefs = prefs; A.savePrefs = savePrefs;
+
+  var state = A.state = { ctx: null, sig: null, screen: 'scrMain', busy: false, job: null, record: null };
+
+  // ---------------------------------------------------------------- small helpers
+  function icons(scope) {
+    (scope || doc).querySelectorAll('[data-icon]').forEach(function (el) {
+      if (el.getAttribute('data-icon-done') === el.getAttribute('data-icon')) return;
+      var name = el.getAttribute('data-icon'), html = CM.icon(name, el.classList.contains('lead') || el.classList.contains('trail') ? 16 : 16);
+      var keep = el.querySelector('[data-i18n]');
+      if (keep) el.insertAdjacentHTML('afterbegin', html); else el.innerHTML = html + el.innerHTML;
+      el.setAttribute('data-icon-done', name);
+    });
+  }
+  function setIcon(el, name) { el.setAttribute('data-icon', name); var svg = el.querySelector('svg.ic'); if (svg) svg.remove(); el.removeAttribute('data-icon-done'); icons(el.parentNode); }
+  A.icons = icons; A.setIcon = setIcon;
+
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  A.esc = esc;
+
+  function errText(e) {
+    var code = e && e.code, s = code && I.S[I.get()].err[code];
+    if (s) return s;
+    var m = String((e && (e.msg || e.message)) || e || '').slice(0, 220);
+    return t('err.generic', { msg: m });
+  }
+  A.errText = errText;
+
+  var toastT = 0;
+  function toast(msg, bad) {
+    var el = $('toast');
+    el.textContent = msg; el.classList.toggle('bad', !!bad); el.classList.remove('hidden');
+    clearTimeout(toastT); toastT = setTimeout(function () { el.classList.add('hidden'); }, bad ? 7000 : 3500);
+  }
+  A.toast = toast;
+
+  function confirmBox(text, yes, no) {
+    return new Promise(function (resolve) {
+      $('confirmText').textContent = text; $('confirmYes').textContent = yes; $('confirmNo').textContent = no;
+      var sh = $('confirmSheet'); sh.classList.remove('hidden');
+      function done(v) { sh.classList.add('hidden'); $('confirmYes').onclick = $('confirmNo').onclick = null; resolve(v); }
+      $('confirmYes').onclick = function () { done(true); };
+      $('confirmNo').onclick = function () { done(false); };
+      $('confirmYes').focus();
+    });
+  }
+  A.confirm = confirmBox;
+
+  // popover next to an anchor; build(el) fills it; closes on outside click / Escape
+  var popClose = null;
+  function pop(anchor, build) {
+    closePop();
+    var el = $('pop');
+    el.innerHTML = ''; el.classList.remove('hidden');
+    build(el);
+    var r = anchor.getBoundingClientRect(), W = root.innerWidth, H = root.innerHeight;
+    el.style.minWidth = Math.max(160, r.width) + 'px';
+    var pw = el.offsetWidth, ph = el.offsetHeight;
+    var left = Math.min(Math.max(8, (I.get() === 'ar' ? r.right - pw : r.left)), W - pw - 8);
+    var top = r.bottom + 4; if (top + ph > H - 8) top = Math.max(8, r.top - ph - 4);
+    el.style.left = left + 'px'; el.style.top = top + 'px';
+    function outside(ev) { if (!el.contains(ev.target) && !anchor.contains(ev.target)) closePop(); }
+    function key(ev) { if (ev.key === 'Escape') { closePop(); anchor.focus(); } }
+    setTimeout(function () { doc.addEventListener('pointerdown', outside, true); }, 0);
+    doc.addEventListener('keydown', key, true);
+    popClose = function () { doc.removeEventListener('pointerdown', outside, true); doc.removeEventListener('keydown', key, true); el.classList.add('hidden'); el.innerHTML = ''; };
+    return el;
+  }
+  function closePop() { if (popClose) { var f = popClose; popClose = null; f(); } }
+  A.pop = pop; A.closePop = closePop;
+
+  function fmtTime(sec) {
+    sec = Math.max(0, sec);
+    var m = Math.floor(sec / 60), s = sec - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+  }
+  A.fmtTime = fmtTime;
+
+  function setBusyBtn(btn, bar, lbl, text, p) {
+    btn.classList.add('busy');
+    if (lbl) lbl.textContent = text;
+    if (bar) bar.style.width = (p === undefined || p === null ? 0 : Math.max(0, Math.min(1, p)) * 100) + '%';
+  }
+  function clearBusyBtn(btn, bar, lbl, text) {
+    btn.classList.remove('busy');
+    if (bar) bar.style.width = '0';
+    if (lbl) lbl.textContent = text;
+  }
+  A.setBusyBtn = setBusyBtn; A.clearBusyBtn = clearBusyBtn;
+
+  function sliderFill(input) {
+    var min = +input.min, max = +input.max, v = +input.value;
+    input.style.setProperty('--p', ((v - min) / (max - min || 1) * 100) + '%');
+  }
+  A.sliderFill = sliderFill;
+
+  // ---------------------------------------------------------------- language
+  function applyLang() {
+    I.set(prefs.lang);
+    var h = doc.documentElement;
+    h.lang = prefs.lang; h.dir = t('dir');
+    doc.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+    doc.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.getAttribute('data-i18n-title')); el.setAttribute('aria-label', el.title); });
+    doc.querySelectorAll('[data-i18n-aria]').forEach(function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
+    $('langSwitch').setAttribute('aria-checked', prefs.lang === 'ar' ? 'true' : 'false');
+    fillLanguages(); renderMarks(); renderSfx(); renderTracks(); renderModelLine(); renderMain();
+    (A.onLang || []).forEach(function (f) { try { f(); } catch (e) { B.note('lang hook: ' + e.message); } });
+  }
+  A.onLang = [];
+  A.applyLang = applyLang;
+
+  // ---------------------------------------------------------------- navigation
+  function show(id) {
+    closePop();
+    ['scrMain', 'scrEdit', 'scrDesign', 'scrDone', 'scrHistory'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); });
+    var prev = state.screen; state.screen = id;
+    $('historyBtn').classList.toggle('on', id === 'scrHistory');
+    (A.onShow || []).forEach(function (f) { try { f(id, prev); } catch (e) { B.note('show hook: ' + e.message); } });
+  }
+  A.onShow = [];
+  A.show = show;
+
+  // ---------------------------------------------------------------- records (one per caption job)
+  var index = B.store.read('history', []);
+  if (!Array.isArray(index)) index = [];
+  A.index = function () { return index; };
+  function summary(rec) {
+    var first = rec.caps.slice(0, 3).map(function (c) { return C.text(c).replace(/\n/g, ' '); }).join(' · ');
+    return { id: rec.id, seqId: rec.seqId, seqName: rec.seqName, projectPath: rec.projectPath, created: rec.created, updated: rec.updated,
+      count: rec.caps.length, style: rec.design ? rec.design.style : null, snippet: first.slice(0, 90), placed: !!rec.placed, cc: !!rec.cc };
+  }
+  var recT = {};
+  function saveRecord(rec, now) {
+    rec.updated = Date.now();
+    function write() {
+      B.store.write('rec_' + rec.id, rec);
+      var i = index.findIndex(function (x) { return x.id === rec.id; });
+      if (i >= 0) index.splice(i, 1);
+      index.unshift(summary(rec));
+      while (index.length > 40) { var old = index.pop(); B.store.remove('rec_' + old.id); }
+      B.store.write('history', index);
+    }
+    clearTimeout(recT[rec.id]);
+    if (now) write(); else recT[rec.id] = setTimeout(write, 400);
+  }
+  function loadRecord(id) { var r = B.store.read('rec_' + id, null); return r && Array.isArray(r.caps) ? r : null; }
+  function deleteRecord(id) {
+    clearTimeout(recT[id]);
+    var i = index.findIndex(function (x) { return x.id === id; });
+    if (i >= 0) index.splice(i, 1);
+    B.store.remove('rec_' + id);
+    B.store.write('history', index);
+    if (state.record && state.record.id === id) state.record = null;
+  }
+  function recordFor(seqId, projectPath) {
+    for (var i = 0; i < index.length; i++) {
+      var x = index[i];
+      if (x.seqId === seqId && (!projectPath || !x.projectPath || x.projectPath === projectPath)) return loadRecord(x.id);
+    }
+    return null;
+  }
+  A.saveRecord = saveRecord; A.loadRecord = loadRecord; A.deleteRecord = deleteRecord; A.recordFor = recordFor;
+  B.onUnload(function () { Object.keys(recT).forEach(function (k) { clearTimeout(recT[k]); }); if (state.record) { B.store.write('rec_' + state.record.id, state.record); } B.store.write('history', index); B.store.write('prefs', prefs); });
+
+  // ---------------------------------------------------------------- Premiere context
+  function refreshContext() {
+    var btn = $('refreshBtn'); btn.classList.add('spin');
+    return B.ensureHost().then(function () { return B.call('cm_context'); }).then(function (r) {
+      btn.classList.remove('spin');
+      if (!r.ok) { state.ctx = { error: r.code }; }
+      else state.ctx = r;
+      return B.call('cm_sig');
+    }).then(function (s) {
+      state.sig = s && s.ok ? s.sig : null;
+      renderTop(); renderTracks(); renderMain();
+      (A.onContext || []).forEach(function (f) { try { f(); } catch (e) { B.note('ctx hook: ' + e.message); } });
+    }, function (e) { btn.classList.remove('spin'); B.note('context: ' + e.message); });
+  }
+  A.onContext = [];
+  A.refreshContext = refreshContext;
+
+  function poll() {
+    if (state.busy || doc.visibilityState === 'hidden') return;
+    B.call('cm_sig').then(function (s) {
+      var sig = s && s.ok ? s.sig : (s ? s.code : null);
+      if (sig !== state.sig) refreshContext();
+    });
+  }
+  setInterval(poll, 1500);
+
+  function seq() { return state.ctx && state.ctx.seq ? state.ctx.seq : null; }
+  A.seq = seq;
+
+  function renderTop() {
+    var s = seq(), pill = $('seqPill');
+    pill.classList.toggle('off', !s);
+    $('seqName').textContent = s ? s.name : t('noSeqPill');
+    pill.title = s ? s.name : '';
+  }
+
+  // ---------------------------------------------------------------- main screen
+  function renderMain() {
+    var s = seq(), n = $('mainNotice'), err = state.ctx && state.ctx.error;
+    var msg = !B.inCEP && !B.preview ? t('notInPremiere') : err === 'NO_PROJECT' ? t('noProject') : !s ? t('noSequence') : (!B.hasNode ? t('err.NO_NODE') : '');
+    n.textContent = msg; n.classList.toggle('hidden', !msg); n.classList.add('info');
+    $('wpVal').textContent = prefs.wordsPer;
+    $('wpMinus').disabled = prefs.wordsPer <= 1; $('wpPlus').disabled = prefs.wordsPer >= 12;
+    tgl('tFill', prefs.fillGaps); tgl('tPunct', prefs.punct); tgl('tInOut', prefs.inOut); tgl('tSfx', prefs.sfx);
+    $('marks').classList.toggle('hidden', !prefs.punct);
+    $('sfxOpts').classList.toggle('hidden', !prefs.sfx);
+    var note = $('inOutNote'), showNote = prefs.inOut && s && !s.hasInOut;
+    note.textContent = showNote ? t('inOutNone') : ''; note.classList.toggle('hidden', !showNote);
+    if (!state.busy) $('createBtn').disabled = !s || !B.hasNode;
+    var rec = s ? recordFor(s.id, state.ctx.projectPath) : null;
+    $('editBtn').disabled = !rec || state.busy;
+    state.mainRecord = rec;
+  }
+  function tgl(id, on) { $(id).setAttribute('aria-checked', on ? 'true' : 'false'); }
+  A.renderMain = renderMain;
+
+  function renderMarks() {
+    var box = $('marks'); box.innerHTML = '';
+    C.MARK_CHOICES.forEach(function (m) {
+      var b = doc.createElement('button'); b.type = 'button'; b.className = 'chip mark' + (prefs.marks.indexOf(m) >= 0 ? ' on' : '');
+      b.textContent = m; b.setAttribute('aria-pressed', prefs.marks.indexOf(m) >= 0 ? 'true' : 'false');
+      b.onclick = function () {
+        var i = prefs.marks.indexOf(m);
+        if (i >= 0) prefs.marks.splice(i, 1); else prefs.marks.push(m);
+        savePrefs(); renderMarks();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function rememberTracks(seqId, list) {
+    delete prefs.tracks[seqId];
+    prefs.tracks[seqId] = list;
+    var keys = Object.keys(prefs.tracks);
+    while (keys.length > 60) delete prefs.tracks[keys.shift()];
+    savePrefs();
+  }
+  function chosenTracks() {
+    var s = seq(), a = state.ctx && state.ctx.audioTracks || [];
+    if (!s) return [];
+    var saved = prefs.tracks[s.id];
+    if (Array.isArray(saved)) return saved.filter(function (i) { return i < a.length; });
+    // default: every track that has clips and is not muted (else every track with clips)
+    var pick = a.filter(function (x) { return x.clips > 0 && !x.muted; }).map(function (x) { return x.index; });
+    if (!pick.length) pick = a.filter(function (x) { return x.clips > 0; }).map(function (x) { return x.index; });
+    return pick;
+  }
+  A.chosenTracks = chosenTracks;
+  function renderTracks() {
+    var box = $('trackChips'), a = state.ctx && state.ctx.audioTracks || [], on = chosenTracks();
+    box.innerHTML = '';
+    if (!seq()) return;
+    if (!a.length) { var sp = doc.createElement('span'); sp.className = 's'; sp.textContent = t('noAudioTracks'); box.appendChild(sp); return; }
+    a.forEach(function (tr) {
+      var b = doc.createElement('button'); b.type = 'button';
+      var sel = on.indexOf(tr.index) >= 0;
+      b.className = 'chip' + (sel ? ' on' : '') + (tr.clips ? '' : ' weak');
+      b.setAttribute('aria-pressed', sel ? 'true' : 'false');
+      b.title = tr.name + (tr.clips ? '' : ' — ' + t('trackEmpty')) + (tr.muted ? ' — ' + t('trackMuted') : '');
+      b.textContent = 'A' + (tr.index + 1);
+      b.onclick = function () {
+        var cur = chosenTracks().slice(), i = cur.indexOf(tr.index);
+        if (i >= 0) cur.splice(i, 1); else cur.push(tr.index);
+        cur.sort(function (x, y) { return x - y; });
+        rememberTracks(seq().id, cur); renderTracks();
+      };
+      box.appendChild(b);
+    });
+  }
+
+  function fillLanguages() {
+    var sel = $('langSel'); sel.innerHTML = '';
+    I.LANGS.forEach(function (l) {
+      var o = doc.createElement('option'); o.value = l[0]; o.textContent = l[1] || t('langAuto');
+      if (l[0] === prefs.language) o.selected = true;
+      sel.appendChild(o);
+    });
+  }
+
+  function renderSfx() {
+    var box = $('sfxChips'); box.innerHTML = '';
+    CM.sfx.SOUNDS.forEach(function (n) {
+      var b = doc.createElement('button'); b.type = 'button'; b.className = 'chip' + (prefs.sfxSound === n ? ' on' : '');
+      b.textContent = t('sounds.' + n); b.setAttribute('aria-pressed', prefs.sfxSound === n ? 'true' : 'false');
+      b.onclick = function () { prefs.sfxSound = n; savePrefs(); renderSfx(); playSfx(); };
+      box.appendChild(b);
+    });
+    var v = $('sfxVol'); v.value = prefs.sfxVol; sliderFill(v);
+  }
+  var audioEl = null;
+  function playSfx() {
+    try {
+      var w = CM.sfx.wav(prefs.sfxSound, prefs.sfxVol), url = URL.createObjectURL(new Blob([w.bytes], { type: 'audio/wav' }));
+      if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+      audioEl = new Audio(url); audioEl.play().catch(function () { /* no audio device */ });
+    } catch (e) { /* */ }
+  }
+
+  function wireMain() {
+    $('wpMinus').onclick = function () { prefs.wordsPer = Math.max(1, prefs.wordsPer - 1); savePrefs(); renderMain(); };
+    $('wpPlus').onclick = function () { prefs.wordsPer = Math.min(12, prefs.wordsPer + 1); savePrefs(); renderMain(); };
+    $('tFill').onclick = function () { prefs.fillGaps = !prefs.fillGaps; savePrefs(); renderMain(); };
+    $('tPunct').onclick = function () { prefs.punct = !prefs.punct; savePrefs(); renderMain(); };
+    $('tInOut').onclick = function () { prefs.inOut = !prefs.inOut; savePrefs(); renderMain(); };
+    $('tSfx').onclick = function () { prefs.sfx = !prefs.sfx; savePrefs(); renderMain(); };
+    $('langSel').onchange = function () { prefs.language = this.value; savePrefs(); };
+    $('sfxVol').oninput = function () { prefs.sfxVol = +this.value; sliderFill(this); savePrefs(); };
+    $('sfxVol').onchange = playSfx;
+    $('sfxPlay').onclick = playSfx;
+    $('langSwitch').onclick = function () { prefs.lang = prefs.lang === 'ar' ? 'en' : 'ar'; if (root.CT) root.CT.setLang(prefs.lang); savePrefs(); applyLang(); };
+    $('refreshBtn').onclick = refreshContext;
+    $('seqPill').onclick = refreshContext;
+    $('historyBtn').onclick = function () { if (state.screen === 'scrHistory') show(state.backFromHistory || 'scrMain'); else { state.backFromHistory = state.screen; CM.history.open(); } };
+    $('createBtn').onclick = function () { if (!state.busy) create(); };
+    $('cancelBtn').onclick = cancelJob;
+    $('editBtn').onclick = function () { var r = state.mainRecord; if (r) { state.record = r; CM.edit.open(r); } };
+    $('modelChange').onclick = function () { openModels(null); };
+  }
+
+  // ---------------------------------------------------------------- speech models
+  function modelsApi() { return B.models(); }
+  function currentModel() {
+    var M = modelsApi(); if (!M) return null;
+    var list = M.list(prefs.customModel), want = prefs.model;
+    var m = list.filter(function (x) { return x.id === want && x.installed; })[0];
+    return m || list.filter(function (x) { return x.installed; })[0] || null;
+  }
+  A.currentModel = currentModel;
+  function renderModelLine() {
+    var m = B.hasNode ? currentModel() : null;
+    $('modelName').textContent = m ? t('modelLine', { name: t('models.' + m.id) }) : t('modelNone');
+  }
+
+  var dl = null;      // active download {id, job}
+  // Creative Tools: the all-tools button waits while captions are made or a model downloads
+  if (root.CT) root.CT.busy = function () { return !!state.busy || !!dl; };
+  function openModels(then) {
+    state.afterModel = then || null;
+    $('modelNotice').classList.add('hidden');
+    renderModels();
+    $('modelSheet').classList.remove('hidden');
+  }
+  function closeModels() { $('modelSheet').classList.add('hidden'); state.afterModel = null; }
+  function renderModels() {
+    var M = modelsApi(), box = $('modelList'); box.innerHTML = '';
+    if (!M) return;
+    var cur = currentModel();
+    M.list(prefs.customModel).forEach(function (m) {
+      if (m.id === 'custom' && !m.installed) return;
+      var el = doc.createElement('div'); el.className = 'model' + (m.recommended ? ' rec' : '');
+      var name = t('models.' + m.id), sub = m.id === 'custom' ? m.file : t('modelsSub.' + m.id);
+      var busy = dl && dl.id === m.id, inUse = cur && cur.id === m.id;
+      el.innerHTML = '<div class="r1"><span class="nm">' + esc(name) + '</span>' + (m.recommended ? '<span class="badge">' + esc(t('mRecommended')) + '</span>' : '') +
+        '<span class="mb">' + esc(t('mSize', { mb: m.mb })) + '</span></div>' +
+        '<div class="r2"><div class="s">' + esc(sub) + '</div><span class="acts"></span></div>' + (busy ? '<div class="prog"><i></i></div><div class="s pr"></div>' : '');
+      var acts = el.querySelector('.acts');
+      if (busy) {
+        acts.appendChild(button('btn dark', t('mStop'), function () { if (dl) dl.job.cancel(); }));
+      } else if (m.installed) {
+        if (inUse) { var tag = doc.createElement('span'); tag.className = 's'; tag.textContent = t('mInUse'); acts.appendChild(tag); }
+        else acts.appendChild(button('btn dark', t('mUse'), function () { useModel(m); }));
+      } else {
+        acts.appendChild(button('btn primary', m.partial ? t('mResume', { done: Math.round(m.partial / 1048576) }) : t('mDownload'), function () { download(m); }));
+      }
+      box.appendChild(el);
+      if (busy) dl.el = el;
+    });
+  }
+  function button(cls, text, fn) { var b = doc.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.onclick = fn; return b; }
+  function useModel(m) {
+    prefs.model = m.id; if (m.id === 'custom') prefs.customModel = m.file;
+    savePrefs(); renderModels(); renderModelLine();
+    var then = state.afterModel; if (then) { closeModels(); then(); }
+  }
+  function download(m) {
+    if (dl) return;
+    var M = modelsApi();
+    $('modelNotice').classList.add('hidden');
+    var job = M.download(m.id, function (done, total) {
+      if (!dl || !dl.el) return;
+      var bar = dl.el.querySelector('.prog i'), pr = dl.el.querySelector('.pr');
+      if (bar) bar.style.width = (total ? done / total * 100 : 0) + '%';
+      if (pr) pr.textContent = t('mProgress', { done: Math.round(done / 1048576), total: Math.round((total || m.mb * 1048576) / 1048576) });
+    });
+    dl = { id: m.id, job: job }; renderModels();
+    job.promise.then(function () {
+      dl = null; prefs.model = m.id; savePrefs(); renderModels(); renderModelLine();
+      var then = state.afterModel; if (then) { closeModels(); then(); }
+    }, function (e) {
+      dl = null; renderModels();
+      if (e && e.code === 'CANCELLED') return;
+      B.note('download ' + m.id + ': ' + (e && (e.code + ' ' + e.message)));
+      var n = $('modelNotice'); n.classList.remove('info');
+      n.textContent = /ENOSPC/.test(String(e && e.message)) ? t('mDisk') : (e && e.code === 'MODEL_BAD' ? t('err.MODEL_BAD') : t('mFailed'));
+      n.classList.remove('hidden');
+    });
+  }
+  function wireModels() {
+    $('modelClose').onclick = closeModels;
+    $('modelSheet').addEventListener('pointerdown', function (e) { if (e.target === $('modelSheet')) closeModels(); });
+    $('modelPick').onclick = function () {
+      var f = B.pickFile(t('mPick'), ['bin']);
+      if (!f) return;
+      var info = modelsApi().inspect(f);
+      if (!info) { var n = $('modelNotice'); n.classList.remove('info'); n.textContent = t('mNotModel'); n.classList.remove('hidden'); return; }
+      prefs.customModel = f; useModel({ id: 'custom', file: f });
+    };
+    $('modelLink').onclick = function () { var M = modelsApi(); B.openURL(M ? M.urlOf(prefs.model === 'custom' ? 'turbo' : prefs.model) : CM.models.BASE[0]); };
+  }
+  A.openModels = openModels;
+
+  // ---------------------------------------------------------------- create captions
+  function stage(text, p) { setBusyBtn($('createBtn'), $('createBar'), $('createLbl'), text, p); }
+  function cancelJob() { if (state.job && state.job.cancel) state.job.cancel(); state.cancelled = true; }
+
+  function create() {
+    var s = seq();
+    if (!s) { toast(t('err.NO_SEQUENCE'), true); return; }
+    var tracks = chosenTracks();
+    if (!tracks.length) { toast(t('err.NO_TRACKS'), true); return; }
+    var m = currentModel();
+    if (!m) { openModels(create); return; }
+    var R = B.runner(), chk = R.check();
+    if (!chk.ok) { toast(t('err.' + chk.code) || t('err.ENGINE_MISSING'), true); B.note('engine: ' + JSON.stringify(chk)); return; }
+
+    state.busy = true; state.cancelled = false; state.job = null;
+    $('cancelBtn').classList.remove('hidden'); $('editBtn').disabled = true;
+    var wav = B.tempFile('audio', '.wav'), offset = 0, t0 = Date.now();
+    var opts = { perCaption: prefs.wordsPer, fillGaps: prefs.fillGaps, marks: prefs.punct ? prefs.marks.slice() : [], language: prefs.language };
+    stage(t('stExport'), 0.02);
+    B.note('create: ' + s.name + ' tracks ' + tracks.join(',') + ' model ' + m.id + ' lang ' + prefs.language + (prefs.inOut ? ' in/out' : ''));
+
+    B.call('cm_exportAudio', { seqId: s.id, outPath: wav, presets: B.presetPaths(), range: prefs.inOut ? 'inout' : 'all', tracks: tracks })
+      .then(function (r) {
+        if (!r.ok) throw codeErr(r.code, r.msg);
+        if (state.cancelled) throw codeErr('CANCELLED');
+        offset = r.offsetSec || 0;
+        stage(t('stLoad'), 0.05);
+        var job = CM.asr.run({ fs: B.node.fs, path: B.node.path, os: B.node.os, Buffer: B.node.Buffer, WAV: CM.wav, W: CM.words, C: C, runner: R }, {
+          wav: wav, model: m.file, dtw: m.dtw, language: prefs.language, gpu: prefs.gpu !== false, onLog: B.note,
+          onStage: function (n) { if (n === 'words') stage(t('stListen'), 0.1); },
+          onProgress: function (p) { if (p > 0.1) stage(t('stListenP', { p: Math.round(p * 100) }), 0.05 + p * 0.9); }
+        });
+        state.job = job;
+        return job.promise;
+      })
+      .then(function (res) {
+        stage(t('stWrite'), 0.98);
+        var words = res.words.map(function (w) { return { t: w.t, s: w.s + offset, e: w.e + offset }; });
+        var caps = C.group(C.prepareWords(words, opts.marks), { perCaption: opts.perCaption, fillGaps: opts.fillGaps });
+        if (!caps.length) throw codeErr('NO_SPEECH');
+        var rec = {
+          id: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          seqId: s.id, seqName: s.name, projectPath: state.ctx.projectPath || '', created: Date.now(), updated: Date.now(),
+          fps: s.fps, W: s.width, H: s.height, fillGaps: opts.fillGaps, perCaption: opts.perCaption, language: res.language || prefs.language,
+          marks: opts.marks, caps: caps, design: null, placed: null, sfx: null, cc: false
+        };
+        // a new job for this sequence takes over the clips the previous one put on the timeline
+        var prev = recordFor(s.id, rec.projectPath);
+        if (prev && prev.placed) { rec.placed = prev.placed; rec.sfx = prev.sfx; rec.design = prev.design; prev.placed = null; prev.sfx = null; saveRecord(prev, true); }
+        B.note('create: ' + caps.length + ' captions in ' + ((Date.now() - t0) / 1000).toFixed(1) + ' s');
+        saveRecord(rec, true);
+        state.record = rec;
+        endJob();
+        CM.edit.open(rec);
+      })
+      .catch(function (e) {
+        endJob();
+        if (state.cancelled || (e && e.code === 'CANCELLED')) { toast(t('cancelled')); return; }
+        B.note('create failed: ' + (e && (e.code + ' ' + e.message)));
+        toast(errText(e), true);
+      })
+      .then(function () { B.removeFile(wav); });
+  }
+  function endJob() {
+    state.busy = false; state.job = null;
+    $('cancelBtn').classList.add('hidden');
+    clearBusyBtn($('createBtn'), $('createBar'), $('createLbl'), t('create'));
+    renderMain();
+  }
+  function codeErr(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+  A.codeErr = codeErr;
+
+  // ---------------------------------------------------------------- start
+  function start() {
+    icons();
+    wireMain(); wireModels();
+    applyLang();
+    if (B.hasNode) { B.sweepTemp(); }
+    refreshContext();
+    doc.addEventListener('visibilitychange', function () { if (doc.visibilityState === 'visible') poll(); });
+  }
+  A.start = start;
+  doc.addEventListener('DOMContentLoaded', function () { setTimeout(start, 0); });
+})(this);

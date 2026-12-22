@@ -1,0 +1,74 @@
+/*
+ * CreativeSubs — speech-to-words pipeline (runs in the panel's Node context):
+ *   Premiere's WAV → loudness envelope → speech regions → speech-only 16 kHz WAV
+ *   → whisper.cpp (runner) → words → times mapped back → edges snapped to the voice.
+ */
+(function (root) {
+  'use strict';
+
+  /**
+   * deps: {fs, path, os, Buffer, WAV, W (words), C (captions), runner}
+   * opts: {wav, model, dtw, language, gpu, onStage(name), onProgress(0..1), onLog}
+   * Returns {promise, cancel}.
+   */
+  function run(deps, opts) {
+    var fs = deps.fs, path = deps.path, os = deps.os, WAV = deps.WAV, W = deps.W, C = deps.C;
+    var cancelled = false, job = null, reader = null, tmp = null;
+    var stage = opts.onStage || function () {}, prog = opts.onProgress || function () {}, log = opts.onLog || function () {};
+    function fail(code, msg) { var e = new Error(msg); e.code = code; throw e; }
+    function check() { if (cancelled) fail('CANCELLED', 'cancelled'); }
+
+    var promise = Promise.resolve().then(function () {
+      stage('listen');
+      reader = WAV.nodeFileReader(fs, opts.wav, deps.Buffer);
+      return WAV.parseHeader(reader);
+    }).then(function (info) {
+      return WAV.envelope(reader, info, function (p) { prog(p * 0.08); }, function () { return cancelled; })
+        .then(function (envObj) { return { info: info, envObj: envObj }; });
+    }).then(function (a) {
+      check();
+      var thr = W.autoThreshold(a.envObj.env), regions = W.speechRegions(a.envObj, { threshold: thr.threshold });
+      var plan = W.speechPlan(regions, a.envObj.duration);
+      log('asr: ' + a.envObj.duration.toFixed(1) + ' s, ' + regions.length + ' speech regions, ' + plan.speech.toFixed(1) + ' s speech, threshold ' + thr.threshold + ' dB' + (plan.whole ? ' (whole file)' : ''));
+      if (!plan.chunks.length) fail('NO_SPEECH', 'no speech in the audio');
+      a.thr = thr; a.plan = plan;
+      var direct = plan.whole && a.info.sampleRate === 16000 && a.info.channels === 1 && a.info.bytesPerSample === 2 && a.info.format === 'pcm' && a.info.dataOffset === 44;
+      if (direct) { a.asrWav = opts.wav; return a; }
+      tmp = path.join(os.tmpdir(), 'CreativeSubs', 'speech_' + Date.now() + '.wav');
+      try { fs.mkdirSync(path.dirname(tmp), { recursive: true }); } catch (e) { /* exists */ }
+      return deps.runner.writeSpeechWav(WAV, reader, a.info, plan, tmp).then(function (r) { a.asrWav = r.path; prog(0.1); return a; });
+    }).then(function (a) {
+      check();
+      try { if (reader && reader.close) reader.close(); } catch (e) { /* */ }
+      reader = null;
+      stage('words');
+      job = deps.runner.transcribe({
+        wav: a.asrWav, model: opts.model, dtw: opts.dtw, language: opts.language, gpu: opts.gpu,
+        onProgress: function (p) { prog(0.1 + p * 0.88); }, onLog: log
+      });
+      return job.promise.then(function (json) { a.json = json; return a; });
+    }).then(function (a) {
+      check();
+      var segs = W.parseSegments(a.json), words = W.wordsFromSegments(segs), plan = a.plan;
+      if (!plan.whole) words.forEach(function (w) { w.s = W.mapTime(w.s, plan); w.e = Math.max(w.s + 0.04, W.mapTime(w.e, plan)); });
+      var heard = words.length;
+      words = W.dropSilent(words, a.envObj, a.thr.threshold);
+      W.snapToVoice(words, a.envObj, a.thr.threshold);
+      words = C.dropLoops(words);
+      log('asr: ' + segs.length + ' segments, ' + heard + ' words, ' + words.length + ' kept, engine ' + (a.json.engine || 'whisper-cli'));
+      prog(1);
+      return { words: words, language: a.json.result && a.json.result.language, duration: a.envObj.duration };
+    }).then(function (r) { cleanup(); return r; }, function (e) { cleanup(); if (cancelled && e.code !== 'CANCELLED') e.code = 'CANCELLED'; throw e; });
+
+    function cleanup() {
+      try { if (reader && reader.close) reader.close(); } catch (e) { /* */ }
+      if (tmp) { try { fs.unlinkSync(tmp); } catch (e2) { /* */ } }
+    }
+    return { promise: promise, cancel: function () { cancelled = true; if (job) job.cancel(); } };
+  }
+
+  var api = { run: run };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.asr = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

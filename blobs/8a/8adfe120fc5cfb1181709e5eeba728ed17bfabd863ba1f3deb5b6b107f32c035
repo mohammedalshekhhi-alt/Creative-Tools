@@ -1,0 +1,165 @@
+/* CreativeLook — UI strings (English / Arabic). */
+(function (root) {
+  'use strict';
+
+  var S = {
+    en: {
+      dir: 'ltr',
+      history: 'History', langSwitch: 'Switch language', refresh: 'Refresh', close: 'Close', back: 'Back',
+      noSeqPill: 'No sequence',
+      notInPremiere: 'Open this panel inside Premiere Pro (Window → Extensions → CreativeLook).',
+      noProject: 'Open a project in Premiere Pro to start.',
+      noSequence: 'Open a sequence in the timeline to start.',
+
+      camera: 'Camera', cameraSub: 'The log profile the clips were shot in',
+      camNormal: 'Already normal (Rec.709)', camOther: 'Other camera — use its LUT', camOtherGroup: 'Other',
+      convertedHint: 'If Premiere already shows the clip in normal colours (it converts some log footage by itself), choose “Already normal (Rec.709)”.',
+      cameraLut: 'Camera LUT', cameraLutSub: 'The maker’s LUT from log to Rec.709 (.cube)', chooseCube: 'Choose .cube', cameraLutNone: 'No LUT chosen',
+
+      reference: 'Reference', referenceSub: 'A still with the look you want — a film frame or a photo',
+      dropRef: 'Choose an image or drop it here', refFormats: 'JPG, PNG or WebP', replace: 'Replace', removeRef: 'Remove reference',
+
+      preview: 'Preview', grab: 'Grab frame', grabAgain: 'Grab again', grabbing: 'Grabbing…',
+      previewEmpty: 'Grab a frame at the playhead to see the look on your footage.',
+      before: 'Before', after: 'After', reference2: 'Reference',
+      hintLooksConverted: 'This frame already looks converted. If Premiere converts your log by itself, choose “Already normal (Rec.709)”.',
+      hintLooksLog: 'This frame looks like log footage. Choose the camera it was shot on.',
+      noFrameNote: 'No frame grabbed — the look is built for an average shot. Grab a frame for a closer match.',
+
+      adjust: 'Adjust', strength: 'Strength', exposure: 'Exposure', saturation: 'Saturation', contrast: 'Contrast',
+      skin: 'Keep skin natural', skinSub: 'Faces keep their tone', matchBright: 'Match brightness', matchBrightSub: 'Follow the reference’s brightness too',
+      reset: 'Reset', stops: 'st',
+
+      advanced: 'Advanced', fullRange: 'Full range', fullRangeSub: 'For RAW or full-range recordings',
+      lutSize: 'LUT size', lutSizeSub: '33 is enough for most work; 65 is finer and larger', lutName: 'LUT name',
+
+      applyN: 'Apply to {n} clips', apply1: 'Apply to 1 clip', applyNone: 'Select clips in the timeline', saveLut: 'Save LUT',
+      applying: 'Applying…', checking: 'Checking in Premiere…', needRef: 'Choose a reference image first.', needCamLut: 'Choose the camera’s LUT first, or another camera.',
+      clips1: '1 clip', clipsN: '{n} clips',
+
+      doneOk: 'Applied to {clips}', doneOkSub: 'Checked on a frame: Premiere shows the new colours.',
+      doneUnchecked: 'Premiere reports the LUT on the clips. Have a look in the Program Monitor.',
+      doneOdd: 'The colours changed, but not exactly as expected. Other effects or Premiere’s colour management may be changing them too — check the camera setting.',
+      doneFail: 'Premiere didn’t take the LUT', doneFailSub: 'On this computer Premiere ignores a LUT set by a panel. Two quick ways:',
+      doneNoParamSub: 'This Premiere version doesn’t let a panel set the Input LUT. Two quick ways:',
+      step1: 'In Lumetri Color, open Input LUT (Basic Correction, or Settings → Source Clip) → Browse… and pick the file.',
+      step2: 'Or restart Premiere: the LUT will be in the Input LUT list as “{name}”.',
+      partial: '{done} of {total} clips got the LUT.',
+      showFile: 'Show file', copyPath: 'Copy path', copied: 'Path copied', saved: 'LUT saved', backMain: 'Back',
+
+      hTitle: 'History', hEmpty: 'Nothing yet. Looks you apply or save show up here.',
+      reapply: 'Apply again', edit: 'Edit', del: 'Delete', delConfirm: 'Delete this look from History?', yesDel: 'Delete', cancel: 'Cancel',
+      applied: 'Applied', savedOnly: 'Saved', notApplied: 'Not taken by Premiere',
+
+      err: {
+        NO_SELECTION: 'Select one or more video clips in the timeline.',
+        NO_SEQUENCE: 'Open a sequence in the timeline first.',
+        NO_PROJECT: 'Open a project in Premiere first.',
+        NO_LUT: 'The LUT file could not be found.',
+        NO_EFFECT: 'Lumetri Color isn’t available in this Premiere.',
+        NO_LUT_PARAM: 'This Premiere version doesn’t let panels set the Input LUT.',
+        NO_QE: 'This Premiere version can’t export frames for the preview.',
+        NO_FRAME_EXPORT: 'This Premiere version can’t export frames for the preview.',
+        FRAME: 'Premiere didn’t export the frame. Move the playhead over a clip and try again.',
+        IMG_BAD: 'Couldn’t read that image. Try a JPG or PNG.',
+        CUBE_BAD: 'That isn’t a valid .cube LUT.',
+        DISK: 'Couldn’t save the file: {msg}',
+        NO_HOST: 'Open the panel inside Premiere.',
+        NO_NODE: 'The panel needs Node.js and Premiere didn’t start it. Install CreativeLook again.',
+        generic: 'Something went wrong: {msg}'
+      }
+    },
+    ar: {
+      dir: 'rtl',
+      history: 'السجل', langSwitch: 'تغيير اللغة', refresh: 'تحديث', close: 'إغلاق', back: 'رجوع',
+      noSeqPill: 'ما فيه تسلسل',
+      notInPremiere: 'افتح اللوحة من داخل بريمير: Window → Extensions → CreativeLook',
+      noProject: 'افتح مشروع في بريمير أول.',
+      noSequence: 'افتح تسلسل في التايم لاين أول.',
+
+      camera: 'الكاميرا', cameraSub: 'بروفايل اللوق اللي تصوّرت فيه المقاطع',
+      camNormal: 'ألوانه طبيعية أصلاً (Rec.709)', camOther: 'كاميرا ثانية — استخدم لتها', camOtherGroup: 'غير ذلك',
+      convertedHint: 'إذا بريمير يعرض المقطع بألوان طبيعية من نفسه (يحوّل بعض اللوق تلقائياً)، اختر «ألوانه طبيعية أصلاً».',
+      cameraLut: 'لت الكاميرا', cameraLutSub: 'لت الشركة المصنّعة من لوق إلى Rec.709 ‏(cube.)', chooseCube: 'اختر ملف cube.', cameraLutNone: 'ما اخترت لت',
+
+      reference: 'الريفرنس', referenceSub: 'صورة فيها الشكل اللي تبيه — لقطة من فيلم أو صورة',
+      dropRef: 'اختر صورة أو اسحبها هنا', refFormats: 'JPG أو PNG أو WebP', replace: 'تغيير', removeRef: 'شيل الريفرنس',
+
+      preview: 'المعاينة', grab: 'التقط فريم', grabAgain: 'التقط من جديد', grabbing: 'جاري الالتقاط…',
+      previewEmpty: 'التقط فريم من مكان المؤشر عشان تشوف الشكل على مقطعك.',
+      before: 'قبل', after: 'بعد', reference2: 'الريفرنس',
+      hintLooksConverted: 'هذا الفريم شكله متحوّل أصلاً. إذا بريمير يحوّل اللوق من نفسه، اختر «ألوانه طبيعية أصلاً».',
+      hintLooksLog: 'هذا الفريم شكله لوق. اختر الكاميرا اللي تصوّرت فيها.',
+      noFrameNote: 'ما التقطت فريم — الشكل مبني على لقطة عادية. التقط فريم عشان يطلع أقرب.',
+
+      adjust: 'التعديل', strength: 'القوة', exposure: 'الإضاءة', saturation: 'التشبّع', contrast: 'التباين',
+      skin: 'حافظ على لون البشرة', skinSub: 'الوجوه تبقى بلونها الطبيعي', matchBright: 'طابق الإضاءة', matchBrightSub: 'خذ إضاءة الريفرنس بعد',
+      reset: 'رجّع الافتراضي', stops: 'ستوب',
+
+      advanced: 'إعدادات متقدمة', fullRange: 'نطاق كامل', fullRangeSub: 'لتسجيلات RAW أو النطاق الكامل',
+      lutSize: 'دقة اللت', lutSizeSub: '33 تكفي لأغلب الشغل، و65 أدق وحجمها أكبر', lutName: 'اسم اللت',
+
+      applyN: 'طبّق على {clips}', apply1: 'طبّق على مقطع واحد', applyNone: 'حدد مقاطع في التايم لاين', saveLut: 'احفظ اللت',
+      applying: 'جاري التطبيق…', checking: 'جاري التأكد في بريمير…', needRef: 'اختر صورة ريفرنس أول.', needCamLut: 'اختر لت الكاميرا أول، أو اختر كاميرا ثانية.',
+      clips1: 'مقطع واحد', clips2: 'مقطعين', clipsFew: '{n} مقاطع', clipsN: '{n} مقطع',
+
+      doneOk: 'تطبّق على {clips}', doneOkSub: 'تأكدنا من فريم: بريمير يعرض الألوان الجديدة.',
+      doneUnchecked: 'بريمير يقول إن اللت انحط على المقاطع. شيّك على شاشة البرنامج.',
+      doneOdd: 'الألوان تغيّرت بس مو بالضبط زي المتوقع. ممكن تأثيرات ثانية أو إدارة الألوان في بريمير تغيّرها بعد — تأكد من اختيار الكاميرا.',
+      doneFail: 'بريمير ما أخذ اللت', doneFailSub: 'بريمير في هذا الجهاز يتجاهل اللت اللي تحطه الإضافات. عندك طريقتين سريعة:',
+      doneNoParamSub: 'نسخة بريمير هذي ما تسمح للإضافات تحط Input LUT. عندك طريقتين سريعة:',
+      step1: 'في Lumetri Color افتح قائمة Input LUT واختر Browse…، وبعدها اختر الملف. تلقى Input LUT تحت Basic Correction، أو تحت Settings → Source Clip في النسخ الجديدة.',
+      step2: 'أو سكّر بريمير وافتحه من جديد: بتلقى اللت في قائمة Input LUT باسم «{name}».',
+      partial: '{done} من {total} أخذت اللت.',
+      showFile: 'افتح مكان الملف', copyPath: 'انسخ المسار', copied: 'تم نسخ المسار', saved: 'انحفظ اللت', backMain: 'رجوع',
+
+      hTitle: 'السجل', hEmpty: 'ما فيه شي للحين. الأشكال اللي تطبّقها أو تحفظها بتطلع هنا.',
+      reapply: 'طبّق مرة ثانية', edit: 'تعديل', del: 'حذف', delConfirm: 'تحذف هذا الشكل من السجل؟', yesDel: 'احذف', cancel: 'إلغاء',
+      applied: 'تطبّق', savedOnly: 'انحفظ', notApplied: 'بريمير ما أخذه',
+
+      err: {
+        NO_SELECTION: 'حدد مقطع فيديو أو أكثر في التايم لاين.',
+        NO_SEQUENCE: 'افتح تسلسل في التايم لاين أول.',
+        NO_PROJECT: 'افتح مشروع في بريمير أول.',
+        NO_LUT: 'ما لقينا ملف اللت.',
+        NO_EFFECT: 'Lumetri Color مو متوفر في نسخة بريمير هذي.',
+        NO_LUT_PARAM: 'نسخة بريمير هذي ما تسمح للإضافات تحط Input LUT.',
+        NO_QE: 'نسخة بريمير هذي ما تقدر تصدّر فريم للمعاينة.',
+        NO_FRAME_EXPORT: 'نسخة بريمير هذي ما تقدر تصدّر فريم للمعاينة.',
+        FRAME: 'بريمير ما صدّر الفريم. حط المؤشر على مقطع وجرّب مرة ثانية.',
+        IMG_BAD: 'ما قدرنا نقرا الصورة. جرّب JPG أو PNG.',
+        CUBE_BAD: 'هذا مو ملف لت cube. صحيح.',
+        DISK: 'ما قدرنا نحفظ الملف: {msg}',
+        NO_HOST: 'افتح اللوحة من داخل بريمير.',
+        NO_NODE: 'اللوحة تحتاج Node.js وبريمير ما شغّله. ثبّت CreativeLook من جديد.',
+        generic: 'صار خطأ: {msg}'
+      }
+    }
+  };
+
+  var cur = 'en';
+  function get(obj, key) { return key.split('.').reduce(function (o, k) { return o && o[k] !== undefined ? o[k] : undefined; }, obj); }
+  function t(key, vars) {
+    var v = get(S[cur], key);
+    if (v === undefined) v = get(S.en, key);
+    if (typeof v !== 'string') return v === undefined ? key : v;
+    return vars ? v.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? vars[k] : m; }) : v;
+  }
+  /** "3 clips" with Arabic number agreement (1, 2, 3–10, 11+). */
+  function clips(n) {
+    if (cur === 'ar') return n === 1 ? t('clips1') : n === 2 ? t('clips2') : n <= 10 ? t('clipsFew', { n: n }) : t('clipsN', { n: n });
+    return n === 1 ? t('clips1') : t('clipsN', { n: n });
+  }
+  function apply(n) { return n === 1 ? t('apply1') : t('applyN', { n: n, clips: clips(n) }); }
+  function error(code, msg) {
+    var e = get(S[cur].err, code) || get(S.en.err, code);
+    return e ? e.replace('{msg}', msg || '') : t('err.generic', { msg: msg || code });
+  }
+
+  root.CL = root.CL || {};
+  root.CL.i18n = {
+    S: S, t: t, clips: clips, apply: apply, error: error,
+    set: function (l) { cur = S[l] ? l : 'en'; return cur; },
+    get: function () { return cur; }
+  };
+})(this);

@@ -1,0 +1,211 @@
+/*
+ * CreativeCut — silence detection & cut planning.
+ * Pure functions over the 10 ms loudness envelope, so changing a setting re-plans
+ * the whole timeline in a couple of milliseconds (live preview, no re-render).
+ */
+(function (root, factory) {
+  var api = factory();
+  // Always publish on the global object: CEP's Node "mixed context" also defines `module`,
+  // so a module-first wrapper would hide the API from the panel.
+  if (root) { root.CC = root.CC || {}; root.CC.detect = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this), function () {
+  'use strict';
+
+  var TICKS_PER_SECOND = 254016000000;
+
+  // Values in milliseconds. "padBefore" = air kept before speech starts,
+  // "padAfter" = air kept after speech ends.
+  var PRESETS = {
+    calm:      { minSilence: 900, minTalk: 120, padBefore: 250, padAfter: 300, minGapOn: true,  minGap: 1200 },
+    measured:  { minSilence: 650, minTalk: 100, padBefore: 180, padAfter: 220, minGapOn: true,  minGap: 900 },
+    paced:     { minSilence: 450, minTalk: 80,  padBefore: 130, padAfter: 160, minGapOn: false, minGap: 600 },
+    energetic: { minSilence: 300, minTalk: 70,  padBefore: 90,  padAfter: 110, minGapOn: false, minGap: 400 },
+    jumpy:     { minSilence: 180, minTalk: 60,  padBefore: 50,  padAfter: 70,  minGapOn: false, minGap: 250 }
+  };
+
+  var DEFAULTS = {
+    threshold: -45, auto: true,
+    minSilence: 450, minTalk: 80, padBefore: 130, padAfter: 160, minGapOn: false, minGap: 600
+  };
+
+  var LIMITS = {
+    threshold: [-80, -5], minSilence: [50, 10000], minTalk: [0, 3000],
+    padBefore: [0, 2000], padAfter: [0, 2000], minGap: [0, 10000]
+  };
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  /** Coerces user input into safe numbers (bad input never reaches the timeline). */
+  function sanitize(p) {
+    var out = {};
+    var src = p || {};
+    Object.keys(DEFAULTS).forEach(function (k) {
+      var v = src[k];
+      if (typeof DEFAULTS[k] === 'boolean') { out[k] = v === undefined ? DEFAULTS[k] : !!v; return; }
+      v = Number(v);
+      if (!isFinite(v)) v = DEFAULTS[k];
+      out[k] = LIMITS[k] ? clamp(v, LIMITS[k][0], LIMITS[k][1]) : v;
+    });
+    return out;
+  }
+
+  /**
+   * Picks a threshold between the noise floor and the speech level.
+   * Otsu split of the dB histogram, then 30% of the way from noise to speech.
+   */
+  function autoThreshold(env) {
+    var lo = -90, bins = new Float64Array(91), total = 0, i, v;
+    for (i = 0; i < env.length; i++) {
+      v = env[i];
+      if (v > lo && v <= 0) { bins[Math.min(90, Math.floor(v - lo))]++; total++; }
+    }
+    if (total < 50) return { threshold: DEFAULTS.threshold, noise: null, speech: null, confident: false };
+    var sumAll = 0;
+    for (i = 0; i < 91; i++) sumAll += i * bins[i];
+    var wB = 0, sumB = 0, best = -1, bestT = 45;
+    for (i = 0; i < 91; i++) {
+      wB += bins[i];
+      if (!wB) continue;
+      var wF = total - wB;
+      if (!wF) break;
+      sumB += i * bins[i];
+      var mB = sumB / wB, mF = (sumAll - sumB) / wF;
+      var between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; bestT = i; }
+    }
+    var nW = 0, nS = 0, sW = 0, sS = 0;
+    for (i = 0; i < 91; i++) {
+      if (i <= bestT) { nW += bins[i]; nS += i * bins[i]; } else { sW += bins[i]; sS += i * bins[i]; }
+    }
+    var noise = nW ? nS / nW + lo : lo;
+    var speech = sW ? sS / sW + lo : 0;
+    var t = Math.round(noise + 0.3 * (speech - noise));
+    return {
+      threshold: clamp(t, -70, -15),
+      noise: Math.round(noise),
+      speech: Math.round(speech),
+      confident: (speech - noise) >= 12
+    };
+  }
+
+  function mergeRegions(regions) {
+    if (!regions || !regions.length) return null;
+    var r = regions.map(function (x) { return [Number(x.s), Number(x.e)]; })
+      .filter(function (x) { return isFinite(x[0]) && isFinite(x[1]) && x[1] > x[0]; })
+      .sort(function (a, b) { return a[0] - b[0]; });
+    var out = [];
+    r.forEach(function (x) {
+      var last = out[out.length - 1];
+      if (last && x[0] <= last[1]) last[1] = Math.max(last[1], x[1]);
+      else out.push([x[0], x[1]]);
+    });
+    return out;
+  }
+
+  /** Speech runs (in hop units) above threshold, after dropping blips shorter than minTalk. */
+  function speechRuns(env, threshold, minTalkHops) {
+    var runs = [], n = env.length, i = 0;
+    while (i < n) {
+      if (env[i] > threshold) {
+        var a = i;
+        while (i < n && env[i] > threshold) i++;
+        if (i - a >= minTalkHops) runs.push([a, i]);
+      } else i++;
+    }
+    return runs;
+  }
+
+  /**
+   * Main planner.
+   * env/hop/duration : loudness envelope (dB per hop) of the rendered range
+   * params           : threshold, minSilence, minTalk, padBefore, padAfter, minGapOn, minGap
+   * ctx.offset       : timeline time (s) of envelope sample 0
+   * ctx.fps          : sequence frame rate (frames / s)
+   * ctx.regions      : optional [{s,e}] timeline ranges allowed to be cut (e.g. selected clips)
+   * Returns silences to remove as frame-aligned timeline ranges.
+   */
+  function plan(envObj, params, ctx) {
+    var p = sanitize(params);
+    var env = envObj.env, hop = envObj.hop, dur = envObj.duration;
+    var off = ctx.offset || 0, fps = ctx.fps;
+    if (!(fps > 0)) throw new Error('BAD_FPS');
+    var minTalkHops = Math.round(p.minTalk / 1000 / hop);
+    var minSilSec = p.minSilence / 1000;
+    var padB = p.padBefore / 1000, padA = p.padAfter / 1000;
+
+    var runs = speechRuns(env, p.threshold, minTalkHops);
+    var n = env.length;
+    var raw = [];
+    var prev = 0;
+    for (var r = 0; r < runs.length; r++) {
+      if (runs[r][0] > prev) raw.push([prev, runs[r][0], prev > 0, true]);
+      prev = runs[r][1];
+    }
+    if (prev < n) raw.push([prev, n, prev > 0 && runs.length > 0, false]);
+
+    var silences = [];
+    for (var k = 0; k < raw.length; k++) {
+      var s0 = raw[k][0] * hop, s1 = Math.min(raw[k][1] * hop, dur);
+      if (s1 - s0 + 1e-9 < minSilSec) continue;             // too short to bother cutting
+      var a = s0 + (raw[k][2] ? padA : 0);
+      var b = s1 - (raw[k][3] ? padB : 0);
+      if (b > a) silences.push([a + off, b + off]);
+    }
+
+    var regions = mergeRegions(ctx.regions);
+    if (regions) {
+      var clipped = [];
+      silences.forEach(function (s) {
+        regions.forEach(function (g) {
+          var a2 = Math.max(s[0], g[0]), b2 = Math.min(s[1], g[1]);
+          if (b2 > a2) clipped.push([a2, b2]);
+        });
+      });
+      silences = clipped;
+    }
+
+    // Frame-align inward: rounding always keeps a little more speech, never less.
+    var eps = 1e-6, minGapFrames = Math.round(p.minGap / 1000 * fps);
+    var out = [], lastEndF = null, removedFrames = 0;
+    for (var j = 0; j < silences.length; j++) {
+      var sf = Math.max(0, Math.ceil(silences[j][0] * fps - eps)) + 0;   // "+ 0" normalises -0
+      var ef = Math.floor(silences[j][1] * fps + eps) + 0;
+      if (ef - sf < 1) continue;
+      if (p.minGapOn && lastEndF !== null && sf - lastEndF < minGapFrames) continue;
+      out.push({ sf: sf, ef: ef, s: sf / fps, e: ef / fps });
+      removedFrames += ef - sf;
+      lastEndF = ef;
+    }
+
+    return {
+      params: p,
+      silences: out,
+      speech: runs.map(function (x) { return { s: x[0] * hop + off, e: Math.min(x[1] * hop, dur) + off }; }),
+      stats: {
+        count: out.length,
+        removedFrames: removedFrames,
+        removedSec: removedFrames / fps,
+        analyzedSec: regions ? regions.reduce(function (t, g) { return t + (g[1] - g[0]); }, 0) : dur
+      }
+    };
+  }
+
+  function fpsFromTimebase(timebaseTicks) {
+    var t = Number(timebaseTicks);
+    if (!(t > 0)) throw new Error('BAD_TIMEBASE');
+    return TICKS_PER_SECOND / t;
+  }
+
+  return {
+    TICKS_PER_SECOND: TICKS_PER_SECOND,
+    PRESETS: PRESETS,
+    DEFAULTS: DEFAULTS,
+    LIMITS: LIMITS,
+    sanitize: sanitize,
+    autoThreshold: autoThreshold,
+    plan: plan,
+    mergeRegions: mergeRegions,
+    fpsFromTimebase: fpsFromTimebase
+  };
+});

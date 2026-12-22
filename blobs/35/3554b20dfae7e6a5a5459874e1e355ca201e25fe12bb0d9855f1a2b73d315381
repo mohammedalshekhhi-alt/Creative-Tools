@@ -1,0 +1,61 @@
+/*
+ * CreativeSubs — puts rendered captions (and sound effects) on the timeline through host.jsx,
+ * in small batches so Premiere stays responsive.
+ */
+(function (root) {
+  'use strict';
+
+  /**
+   * One clip per caption, all cut from the same movie.
+   * timing: [{sF,eF}] sequence frames; t0F: first frame of the movie; offset: sequence seconds of time 0.
+   */
+  function captionJobs(caps, timing, t0F, fps, nameOf) {
+    var jobs = [];
+    for (var i = 0; i < caps.length; i++) {
+      var f = timing[i];
+      jobs.push({ i: (f.sF - t0F) / fps, o: (f.eF - t0F) / fps, t: f.sF / fps, name: nameOf ? nameOf(caps[i]) : '' });
+    }
+    return jobs;
+  }
+
+  /** One sound per caption start. */
+  function sfxJobs(timing, fps, lengthSec) {
+    return timing.map(function (f) { return { i: 0, o: lengthSec, t: f.sF / fps, name: '' }; });
+  }
+
+  /**
+   * call(fn, arg) → Promise<result>. opts: {seqId, path, bin, kind, trackIndex, t0, t1, jobs, batch, onProgress, isCancelled}
+   */
+  function run(call, opts) {
+    var B = opts.batch || 25, jobs = opts.jobs, done = 0, failed = 0, info = null;
+    return call('cm_placeBegin', { seqId: opts.seqId, path: opts.path, bin: opts.bin, kind: opts.kind, trackIndex: opts.trackIndex === undefined ? -1 : opts.trackIndex, t0: opts.t0, t1: opts.t1 })
+      .then(function (r) {
+        if (!r.ok) throw codeErr(r.code, r.msg);
+        info = r;
+        function next() {
+          if (done >= jobs.length) return Promise.resolve();
+          if (opts.isCancelled && opts.isCancelled()) return Promise.resolve();
+          var part = jobs.slice(done, done + B);
+          return call('cm_placeBatch', part).then(function (res) {
+            if (!res.ok) throw codeErr(res.code, res.msg);
+            failed += res.failed || 0;
+            done += part.length;
+            if (opts.onProgress) opts.onProgress(done / jobs.length);
+            return next();
+          });
+        }
+        return next();
+      })
+      .then(function () { return call('cm_placeEnd'); }, function (e) { return call('cm_placeEnd').then(function () { throw e; }); })
+      .then(function (end) {
+        return { trackIndex: info.trackIndex, added: info.added, media: info.media, placed: end.placed || 0, failed: failed, warnings: end.warnings || [], ioVariant: end.ioVariant, owVariant: end.owVariant };
+      });
+  }
+
+  function codeErr(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+
+  var api = { captionJobs: captionJobs, sfxJobs: sfxJobs, run: run };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.place = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

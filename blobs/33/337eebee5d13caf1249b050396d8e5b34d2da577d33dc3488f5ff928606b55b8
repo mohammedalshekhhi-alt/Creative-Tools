@@ -1,0 +1,532 @@
+/* CreativeSubs — Caption Design screen: animation styles, font, colours, spacing, position, live preview, Send to Premiere. */
+(function (root) {
+  'use strict';
+  var CM = root.CM, A = CM.app, B = CM.bridge, C = CM.captions, R = CM.render, F = CM.fonts, I = CM.i18n, doc = root.document, $ = A.$, t = A.t;
+  var D = CM.design = {};
+  var rec = null, d = null, undo = [], W = 1920, H = 1080, fps = 30, pvIndex = 0, playing = true, bg = null, bgFor = null;
+  var SWATCHES = ['#ffffff', '#000000', '#f2ba16', '#ffd60a', '#ff9f0a', '#ff453a', '#ff375f', '#bf5af2', '#5e5ce6', '#0a84ff', '#64d2ff', '#30d158', '#a2845e', '#8e8e93', '#3a3a3c', '#1c1c1e', '#fff3c4', '#ffe1e1'];
+  var SCRUB = {
+    size: { min: 8, max: 400, step: 0.5, dec: 0 }, letterSpacing: { min: -20, max: 100, step: 0.2, dec: 0 }, lineSpacing: { min: 60, max: 300, step: 0.6, dec: 0 },
+    outline: { min: 0, max: 40, step: 0.15, dec: 0 }, dim: { min: 0, max: 90, step: 0.4, dec: 0 }, x: { min: 0, max: 0, step: 2, dec: 0 }, y: { min: 0, max: 0, step: 2, dec: 0 }
+  };
+
+  // ---------------------------------------------------------------- design values
+  function adapt(src, w, h) {
+    var o = Object.assign({}, R.defaults(w, h), src || {});
+    if (src && src.refW && (src.refW !== w || src.refH !== h)) {
+      var k = Math.min(w, h) / Math.min(src.refW, src.refH);
+      o.size = Math.max(8, Math.round(o.size * k)); o.outline = Math.round(o.outline * k * 10) / 10; o.letterSpacing = Math.round(o.letterSpacing * k);
+      o.x = Math.round(o.x / src.refW * w); o.y = Math.round(o.y / src.refH * h);
+    }
+    o.refW = w; o.refH = h;
+    if (R.STYLES.indexOf(o.style) < 0) o.style = 'wbw2';
+    return o;
+  }
+  D.adapt = adapt;
+
+  function open(r) {
+    rec = r;
+    var s = A.seq();
+    var same = s && s.id === r.seqId;
+    W = same ? s.width : (r.W || 1920); H = same ? s.height : (r.H || 1080); fps = same ? s.fps : (r.fps || 30);
+    d = adapt(r.design || A.prefs.design, W, H);
+    SCRUB.x.max = W; SCRUB.y.max = H;
+    undo = []; pvIndex = 0; playing = true;
+    buildTiles(); renderControls(); fontReady();
+    A.show('scrDesign');
+    $('designScroll').scrollTop = 0;
+    sizePreview(); loadBackground();
+    loop();
+  }
+  D.open = open;
+
+  function snapshot() { undo.push(Object.assign({}, d)); if (undo.length > 60) undo.shift(); $('designUndo').disabled = false; }
+  var saveT = 0;
+  function changed(fontChange) {
+    clearTimeout(saveT);
+    saveT = setTimeout(function () {
+      rec.design = Object.assign({}, d); A.saveRecord(rec);
+      A.prefs.design = Object.assign({}, d); A.savePrefs();
+    }, 300);
+    renderControls(); dirty = true;
+    if (fontChange) fontReady();
+  }
+  function set(k, v, live) { if (!live) snapshot(); d[k] = v; changed(k === 'family' || k === 'weight'); }
+
+  // ---------------------------------------------------------------- fonts
+  function fontReady() {
+    var dd = d;
+    return ensureFont(dd).then(function () { if (dd === d) { dirty = true; tileDirty = true; } }, function (e) {
+      B.note('font: ' + (e && e.message)); A.toast(t('fontFailed'), true);
+    });
+  }
+  /** Loads the caption font (bundled faces are in fonts.css; installed/added fonts are read from their files). */
+  function ensureFont(dd) {
+    if (dd.faces && dd.faces.length && B.hasNode) {
+      var face = closest(dd.faces, dd.weight);
+      return F.use(doc, B.node, dd.fontName || dd.family.replace(/^CM /, ''), face).then(function (alias) {
+        if (dd.family !== alias) dd.family = alias;
+        return doc.fonts.load(R.fontOf(dd), 'كابشن Caption');
+      });
+    }
+    if (!doc.fonts || !doc.fonts.load) return Promise.resolve();
+    return Promise.all([doc.fonts.load(R.fontOf(dd), 'كابشن'), doc.fonts.load(R.fontOf(dd), 'Caption 123')]);
+  }
+  D.ensureFont = ensureFont;
+  function closest(faces, w) { var best = faces[0]; faces.forEach(function (f) { if (Math.abs(f.weight - w) < Math.abs(best.weight - w)) best = f; }); return best; }
+  function bundledWeights(fam) { var c = (CM.FONT_CATALOG || []).filter(function (x) { return x.family === fam; })[0]; return c ? c.weights : null; }
+  function weightsOf(dd) { return dd.faces && dd.faces.length ? dd.faces.map(function (f) { return f.weight; }) : (bundledWeights(dd.family) || [400, 700]); }
+  function displayFamily(dd) { return dd.fontName || dd.family; }
+
+  var sysFonts = null, scanning = null;
+  function scanFonts() {
+    if (sysFonts || !B.hasNode) return Promise.resolve(sysFonts || []);
+    if (scanning) return scanning;
+    var cache = { get: function () { return B.store.read('fontcache', null); }, set: function (v) { B.store.write('fontcache', v); } };
+    scanning = F.scanSystem({ fs: B.node.fs, path: B.node.path, platform: B.node.platform, env: B.node.env, home: B.node.home }, cache)
+      .then(function (list) { sysFonts = list; scanning = null; return list; }, function () { sysFonts = []; scanning = null; return []; });
+    return scanning;
+  }
+
+  function fontMenu() {
+    var anchor = $('fontBtn');
+    A.pop(anchor, function (el) {
+      var q = doc.createElement('input'); q.className = 'search'; q.type = 'search'; q.placeholder = t('font'); q.setAttribute('aria-label', t('font'));
+      el.appendChild(q);
+      var body = doc.createElement('div'); el.appendChild(body);
+      function opt(label, sample, on, fn, famCss) {
+        var b = doc.createElement('button'); b.type = 'button'; b.className = 'opt' + (on ? ' on' : '');
+        var a = doc.createElement('span'); a.textContent = label; if (famCss) a.style.fontFamily = famCss;
+        b.appendChild(a);
+        if (sample) { var sm = doc.createElement('span'); sm.className = 'smp'; sm.textContent = sample; if (famCss) sm.style.fontFamily = famCss; b.appendChild(sm); }
+        b.onclick = function () { A.closePop(); fn(); };
+        return b;
+      }
+      function group(name) { var g = doc.createElement('div'); g.className = 'grp'; g.textContent = name; return g; }
+      function fill() {
+        var f = q.value.trim().toLowerCase(); body.innerHTML = '';
+        var cur = displayFamily(d);
+        body.appendChild(group(t('fontsBundled')));
+        (CM.FONT_CATALOG || []).forEach(function (c) {
+          if (f && c.family.toLowerCase().indexOf(f) < 0) return;
+          body.appendChild(opt(c.family, 'أبجد', cur === c.family && !d.faces, function () { pickBundled(c); }, "'" + c.family + "'"));
+        });
+        var added = (A.prefs.addedFonts || []).filter(function (x) { return !f || x.family.toLowerCase().indexOf(f) >= 0; });
+        if (added.length) {
+          body.appendChild(group(t('fontsAdded')));
+          added.forEach(function (x) { body.appendChild(opt(x.family, '', cur === x.family && !!d.faces, function () { pickFaces(x.family, x.faces); })); });
+        }
+        body.appendChild(group(t('fontsSystem')));
+        if (!sysFonts) {
+          var n = doc.createElement('div'); n.className = 'note'; n.textContent = t('scanning'); body.appendChild(n);
+          scanFonts().then(function () { if (!$('pop').classList.contains('hidden')) fill(); });
+        } else {
+          var shown = 0;
+          sysFonts.forEach(function (x) {
+            if (f && x.family.toLowerCase().indexOf(f) < 0) return;
+            if (shown++ > 400) return;
+            body.appendChild(opt(x.family, x.arabic ? 'أبجد' : '', cur === x.family && !!d.faces, function () { pickFaces(x.family, x.faces); }));
+          });
+        }
+        var add = opt('+ ' + t('addFont'), '', false, addFontFile); add.classList.add('add'); body.appendChild(add);
+      }
+      q.oninput = fill;
+      fill();
+      setTimeout(function () { q.focus(); }, 0);
+    });
+  }
+  function pickBundled(c) {
+    snapshot();
+    d.family = c.family; delete d.fontName; delete d.faces;
+    d.weight = nearest(c.weights, d.weight);
+    changed(true);
+  }
+  function pickFaces(family, faces) {
+    snapshot();
+    d.fontName = family; d.family = 'CM ' + family; d.faces = faces.map(function (f) { return { weight: f.weight, path: f.path, index: f.index || 0 }; });
+    d.weight = nearest(d.faces.map(function (f) { return f.weight; }), d.weight);
+    changed(true);
+  }
+  function nearest(list, w) { var b = list[0]; list.forEach(function (x) { if (Math.abs(x - w) < Math.abs(b - w)) b = x; }); return b; }
+  function addFontFile() {
+    var f = B.pickFile(t('addFont'), ['ttf', 'otf', 'ttc', 'otc']);
+    if (!f) return;
+    var faces = [];
+    try { var r = F.fileReader(B.node.fs, f); try { faces = F.parse(r.read); } finally { r.close(); } } catch (e) { faces = []; }
+    faces = faces.filter(function (x) { return !x.italic; });
+    if (!faces.length) { A.toast(t('fontBad'), true); return; }
+    // keep a copy so the font still works if the original moves
+    var dir = B.node.path.join(B.dataDir(), 'fonts'), dest = B.node.path.join(dir, B.node.path.basename(f));
+    try { B.node.fs.mkdirSync(dir, { recursive: true }); if (!B.exists(dest)) B.node.fs.copyFileSync(f, dest); } catch (e2) { dest = f; }
+    var family = faces[0].family, list = A.prefs.addedFonts = (A.prefs.addedFonts || []).filter(function (x) { return x.family !== family; });
+    var entry = { family: family, faces: faces.map(function (x) { return { weight: x.weight, path: dest, index: x.index }; }) };
+    list.unshift(entry); A.savePrefs();
+    pickFaces(entry.family, entry.faces);
+  }
+  function weightMenu() {
+    A.pop($('weightBtn'), function (el) {
+      weightsOf(d).forEach(function (w) {
+        var b = doc.createElement('button'); b.type = 'button'; b.className = 'opt' + (w === d.weight ? ' on' : '');
+        b.textContent = t('weights.' + w); b.style.fontWeight = w;
+        b.onclick = function () { A.closePop(); set('weight', w); };
+        el.appendChild(b);
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- colours
+  function colorMenu(anchor, key) {
+    A.pop(anchor, function (el) {
+      var grid = doc.createElement('div'); grid.className = 'colors';
+      SWATCHES.forEach(function (c) {
+        var b = doc.createElement('button'); b.type = 'button'; b.style.background = c; b.title = c; b.setAttribute('aria-label', c);
+        if (c.toLowerCase() === String(d[key]).toLowerCase()) b.className = 'on';
+        b.onclick = function () { set(key, c); A.closePop(); };
+        grid.appendChild(b);
+      });
+      el.appendChild(grid);
+      var row = doc.createElement('div'); row.className = 'hexrow';
+      var hex = doc.createElement('input'); hex.type = 'text'; hex.value = d[key]; hex.maxLength = 7; hex.setAttribute('aria-label', t('colorHex'));
+      hex.onkeydown = function (e) { if (e.key === 'Enter') { var v = normHex(hex.value); if (v) { set(key, v); A.closePop(); } } };
+      hex.onchange = function () { var v = normHex(hex.value); if (v) set(key, v); };
+      var native = doc.createElement('input'); native.type = 'color'; native.value = normHex(d[key]) || '#ffffff'; native.title = t('moreColors');
+      var started = false;
+      native.oninput = function () { if (!started) { snapshot(); started = true; } d[key] = native.value; hex.value = native.value; changed(); };
+      row.appendChild(hex); row.appendChild(native); el.appendChild(row);
+    });
+  }
+  function normHex(v) { v = String(v || '').trim(); if (/^#?[0-9a-f]{3}$/i.test(v)) { v = v.replace('#', ''); v = '#' + v[0] + v[0] + v[1] + v[1] + v[2] + v[2]; } else if (/^#?[0-9a-f]{6}$/i.test(v)) v = '#' + v.replace('#', ''); else return null; return v.toLowerCase(); }
+
+  // ---------------------------------------------------------------- controls
+  function renderControls() {
+    $('styleCur').textContent = t('styles.' + d.style);
+    $('fontName').textContent = displayFamily(d); $('fontName').style.fontFamily = "'" + d.family + "', var(--font)";
+    $('weightName').textContent = t('weights.' + d.weight);
+    $('fillSw').style.background = d.fill; $('outlineSw').style.background = d.outlineColor; $('hlSw').style.background = d.highlight;
+    var sr = $('sizeRange'); sr.value = Math.min(+sr.max, d.size); A.sliderFill(sr);
+    doc.querySelectorAll('#scrDesign .scrub').forEach(function (el) {
+      if (el.querySelector('input')) return;
+      var k = el.getAttribute('data-k'); el.textContent = String(Math.round(d[k]));
+    });
+    $('hlRow').classList.toggle('hidden', d.style !== 'wbwColor2');
+    $('dimRow').classList.toggle('hidden', d.style !== 'wbwOpacity2');
+    $('designUndo').disabled = !undo.length;
+    doc.querySelectorAll('#styleGrid .tile').forEach(function (el) { el.classList.toggle('on', el.getAttribute('data-style') === d.style); el.setAttribute('aria-pressed', el.getAttribute('data-style') === d.style ? 'true' : 'false'); });
+    $('styleHead').setAttribute('aria-expanded', A.prefs.styleOpen ? 'true' : 'false');
+    $('styleGrid').classList.toggle('hidden', !A.prefs.styleOpen);
+  }
+
+  function wireScrub(el) {
+    var k = el.getAttribute('data-k'), cfg = SCRUB[k], x0 = 0, v0 = 0, moved = false, id = null;
+    el.tabIndex = 0; el.setAttribute('role', 'spinbutton');
+    el.onpointerdown = function (e) {
+      if (el.querySelector('input')) return;
+      id = e.pointerId; el.setPointerCapture(id); x0 = e.clientX; v0 = d[k]; moved = false;
+    };
+    el.onpointermove = function (e) {
+      if (id !== e.pointerId) return;
+      var dx = (e.clientX - x0) * (I.get() === 'ar' ? -1 : 1);
+      if (!moved && Math.abs(dx) < 3) return;
+      if (!moved) { snapshot(); moved = true; }
+      var v = clamp(v0 + dx * cfg.step * (e.shiftKey ? 0.2 : 1), cfg.min, cfg.max);
+      d[k] = Math.round(v); changed();
+    };
+    el.onpointerup = function (e) {
+      if (id !== e.pointerId) return;
+      el.releasePointerCapture(id); id = null;
+      if (!moved) type(el, k, cfg);
+    };
+    el.onkeydown = function (e) {
+      var step = e.shiftKey ? 10 : 1;
+      if (e.key === 'ArrowUp' || e.key === 'ArrowRight') { e.preventDefault(); set(k, clamp(d[k] + step, cfg.min, cfg.max)); }
+      else if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); set(k, clamp(d[k] - step, cfg.min, cfg.max)); }
+      else if (e.key === 'Enter') { e.preventDefault(); type(el, k, cfg); }
+    };
+  }
+  function type(el, k, cfg) {
+    var inp = doc.createElement('input'); inp.type = 'text'; inp.inputMode = 'numeric'; inp.value = String(Math.round(d[k]));
+    el.textContent = ''; el.appendChild(inp); inp.focus(); inp.select();
+    var done = false;
+    function fin(save) {
+      if (done) return; done = true;
+      var v = parseFloat(inp.value);
+      el.removeChild(inp);
+      if (save && isFinite(v)) set(k, clamp(Math.round(v), cfg.min, cfg.max)); else renderControls();
+      el.focus();
+    }
+    inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); fin(true); } else if (e.key === 'Escape') { e.preventDefault(); fin(false); } e.stopPropagation(); };
+    inp.onblur = function () { fin(true); };
+    inp.onpointerdown = function (e) { e.stopPropagation(); };
+  }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+
+  // ---------------------------------------------------------------- style tiles
+  var tiles = [], tileDirty = true;
+  function buildTiles() {
+    var g = $('styleGrid'); g.innerHTML = ''; tiles = [];
+    R.STYLES.forEach(function (st) {
+      var b = doc.createElement('button'); b.type = 'button'; b.className = 'tile'; b.setAttribute('data-style', st);
+      var cv = doc.createElement('canvas'); cv.width = 240; cv.height = 120;
+      var lb = doc.createElement('span'); lb.textContent = t('styles.' + st);
+      b.appendChild(cv); b.appendChild(lb);
+      b.onclick = function () { if (d.style !== st) set('style', st); };
+      g.appendChild(b);
+      tiles.push({ style: st, cv: cv, ctx: cv.getContext('2d'), label: lb, key: null });
+    });
+    tileDirty = true;
+  }
+  var ONE = { none: 1, jumpUp: 1, fadeIn: 1, zoomIn: 1, typewriter: 1 };
+  var tileAt = 0;
+  function gridInView() {
+    var g = $('styleGrid'), sc = $('designScroll');
+    if (!g.offsetParent) return false;
+    var a = g.getBoundingClientRect(), b = sc.getBoundingClientRect();
+    return a.bottom > b.top && a.top < b.bottom;
+  }
+  function drawTiles(now) {
+    if (!A.prefs.styleOpen) return;
+    if (!tileDirty && now - tileAt < 66) return;              // ~15 fps is plenty for the small previews
+    tileAt = now;
+    if (!tileDirty && !gridInView()) return;
+    var TW = 600, TH = 300, period = 2.6, tt = (now / 1000) % period, word = t('sampleWord');
+    tiles.forEach(function (tl) {
+      var n = ONE[tl.style] ? 1 : 3, cap = R.sample(word, n, 1.9);
+      var td = { style: tl.style, family: d.family, weight: d.weight, fill: d.fill, highlight: d.highlight, outline: 0, outlineColor: d.outlineColor,
+        size: n === 1 ? 64 : 46, letterSpacing: 0, lineSpacing: 120, x: TW / 2, y: TH / 2, maxWidth: 94, dim: d.dim };
+      var st = R.stateAt(cap, td, Math.min(tt, 1.9));
+      var key = st.key + '|' + td.family + td.weight + td.fill + td.highlight + word + td.dim;
+      if (key === tl.key && !tileDirty) return;
+      tl.key = key;
+      var c = tl.ctx; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 240, 120);
+      if (!tl.layout || tileDirty || tl.lw !== word + td.family + td.weight) { tl.layout = R.layout(c, cap, td, TW); tl.lw = word + td.family + td.weight; }
+      R.draw(c, cap, td, st, tl.layout, 0, 0, 240 / TW, TW);
+    });
+    tileDirty = false;
+  }
+
+  // ---------------------------------------------------------------- preview
+  var pv = $('pvCanvas'), pctx = pv.getContext('2d'), pk = 1, dirty = true, lastKey = null, t0 = 0, raf = 0, layoutFor = null, L = null;
+  function sizePreview() {
+    var box = $('preview'), maxW = box.clientWidth || 320, maxH = 240;
+    var w = maxW, h = w * H / W; if (h > maxH) { h = maxH; w = h * W / H; }
+    var dpr = Math.min(2, root.devicePixelRatio || 1);
+    pv.style.width = Math.round(w) + 'px'; pv.style.height = Math.round(h) + 'px';
+    pv.width = Math.round(w * dpr); pv.height = Math.round(h * dpr);
+    pk = pv.width / W; dirty = true;
+  }
+  /** The video frame behind the preview. Frames are kept per caption, taken before our clips cover them. */
+  function loadBackground() {
+    var cap = rec.caps[pvIndex]; if (!cap) return;
+    var key = rec.id + '@' + cap.id + '@' + cap.s.toFixed(2);
+    if (bgFor === key) return;
+    bgFor = key; bg = null; dirty = true;
+    if (!B.hasNode) return;
+    var dir = B.node.path.join(B.dataDir(), 'frames'), file = B.node.path.join(dir, rec.id + '_' + cap.id + '_' + Math.round(cap.s * 100) + '.png');
+    function show(f) {
+      var img = new Image();
+      img.onload = function () { if (bgFor === key) { bg = img; dirty = true; } };
+      img.src = B.fileUrl(f) + '?' + Date.now();
+    }
+    if (B.exists(file)) { show(file); return; }
+    var s = A.seq();
+    if (!s || s.id !== rec.seqId || rec.placed) return;          // our captions would be in the picture
+    try { B.node.fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ }
+    B.call('cm_exportFrame', { seqId: s.id, sec: Math.min(cap.e - 0.02, cap.s + 0.25), path: file }).then(function (r) {
+      if (!r.ok) return;
+      if (r.path !== file) { try { B.node.fs.renameSync(r.path, file); } catch (e) { return; } }
+      if (bgFor === key) show(file);
+    });
+  }
+  function previewCap() { return rec.caps[Math.min(pvIndex, rec.caps.length - 1)]; }
+  function drawPreview(now) {
+    var cap = previewCap(); if (!cap) return;
+    var span = Math.max(0.3, cap.e - cap.s), cycle = span + 0.7;
+    var tt = playing ? cap.s + ((now - t0) / 1000) % cycle : cap.e - 0.01;
+    if (tt > cap.e) tt = cap.e - 0.001;
+    var st = R.stateAt(cap, d, tt), key = st.key + '|' + pvIndex;
+    if (!dirty && key === lastKey) return;
+    lastKey = key; dirty = false;
+    var c = pctx; c.setTransform(1, 0, 0, 1, 0, 0);
+    if (bg) c.drawImage(bg, 0, 0, pv.width, pv.height);
+    else { c.fillStyle = '#14171d'; c.fillRect(0, 0, pv.width, pv.height); }
+    var lk = JSON.stringify([cap.id, cap.words.length, cap.br, d.family, d.weight, d.size, d.letterSpacing, d.lineSpacing, d.x, d.y, d.maxWidth, C.text(cap)]);
+    if (lk !== layoutFor) { L = R.layout(c, cap, d, W); layoutFor = lk; }
+    R.draw(c, cap, d, st, L, 0, 0, pk, W);
+    // centre guides while dragging
+    if (dragging) {
+      c.setTransform(1, 0, 0, 1, 0, 0); c.strokeStyle = 'rgba(207,175,123,.6)'; c.lineWidth = 1; c.setLineDash([4, 4]);
+      if (Math.abs(d.x - W / 2) < 1) { c.beginPath(); c.moveTo(pv.width / 2, 0); c.lineTo(pv.width / 2, pv.height); c.stroke(); }
+      if (Math.abs(d.y - H / 2) < 1) { c.beginPath(); c.moveTo(0, pv.height / 2); c.lineTo(pv.width, pv.height / 2); c.stroke(); }
+      c.setLineDash([]);
+    }
+    $('pvWhich').textContent = t('previewOf', { i: pvIndex + 1, n: rec.caps.length });
+  }
+  function loop() {
+    cancelAnimationFrame(raf);
+    t0 = performance.now();
+    var last = 0;
+    function frame(now) {
+      if (A.state.screen !== 'scrDesign') return;
+      raf = requestAnimationFrame(frame);
+      if (doc.visibilityState === 'hidden' || sending || now - last < 30) return;     // rendering gets the whole CPU
+      last = now;
+      drawPreview(now); drawTiles(now);
+    }
+    raf = requestAnimationFrame(frame);
+  }
+
+  var dragging = false;
+  function wirePreview() {
+    var id = null, sx = 0, sy = 0, ox = 0, oy = 0;
+    pv.onpointerdown = function (e) { id = e.pointerId; pv.setPointerCapture(id); sx = e.clientX; sy = e.clientY; ox = d.x; oy = d.y; dragging = false; };
+    pv.onpointermove = function (e) {
+      if (id !== e.pointerId) return;
+      var k = pv.width / pv.clientWidth / pk, dx = (e.clientX - sx) * k, dy = (e.clientY - sy) * k;
+      if (!dragging && Math.abs(dx) + Math.abs(dy) < 3 / pk) return;
+      if (!dragging) { snapshot(); dragging = true; pv.classList.add('drag'); }
+      var nx = Math.round(clamp(ox + dx, 0, W)), ny = Math.round(clamp(oy + dy, 0, H));
+      if (Math.abs(nx - W / 2) < W * 0.012) nx = Math.round(W / 2);
+      if (Math.abs(ny - H / 2) < H * 0.012) ny = Math.round(H / 2);
+      d.x = nx; d.y = ny; changed();
+    };
+    pv.onpointerup = pv.onpointercancel = function (e) {
+      if (id !== e.pointerId) return;
+      pv.releasePointerCapture(id); id = null;
+      if (!dragging) { playing = !playing; setPlayIcon(); t0 = performance.now(); }
+      dragging = false; pv.classList.remove('drag'); dirty = true;
+    };
+    $('pvPrev').onclick = function () { if (pvIndex > 0) { pvIndex--; t0 = performance.now(); dirty = true; loadBackground(); } };
+    $('pvNext').onclick = function () { if (pvIndex < rec.caps.length - 1) { pvIndex++; t0 = performance.now(); dirty = true; loadBackground(); } };
+    $('pvPlay').onclick = function () { playing = !playing; setPlayIcon(); t0 = performance.now(); dirty = true; };
+  }
+  function setPlayIcon() { A.setIcon($('pvPlay'), playing ? 'pause' : 'play'); }
+
+  // ---------------------------------------------------------------- send to Premiere
+  var sending = false, cancelled = false;
+  function stage(text, p) { A.setBusyBtn($('sendBtn'), $('sendBar'), $('sendLbl'), text, p); }
+  function send() {
+    if (sending || !rec.caps.length) return;
+    var s = A.seq();
+    if (!s) { A.toast(t('err.NO_SEQUENCE'), true); return; }
+    var go = s.id === rec.seqId ? Promise.resolve(s) : B.call('cm_openSequence', rec.seqId).then(function (r) {
+      if (!r.ok) throw A.codeErr(r.code === 'SEQ_GONE' ? 'SEQ_GONE' : 'NO_SEQUENCE');
+      return A.refreshContext().then(function () { var s2 = A.seq(); if (!s2 || s2.id !== rec.seqId) throw A.codeErr('NO_SEQUENCE'); return s2; });
+    });
+    sending = true; cancelled = false; A.state.busy = true;
+    $('sendCancel').classList.remove('hidden');
+    stage(t('stRender', { p: 0 }), 0);
+    var P = CM.place, path = B.node.path, fs = B.node.fs, movPath, res, old = rec.placed, oldSfx = rec.sfx, warnings = 0, dd, timing, S, placing = false;
+    go.then(function (s2) {
+      S = s2;
+      if (S.width !== W || S.height !== H) { d = adapt(d, S.width, S.height); W = S.width; H = S.height; }
+      fps = S.fps; dd = Object.assign({}, d);
+      timing = C.frames(rec.caps, fps, rec.fillGaps);
+      return ensureFont(dd);
+    }).then(function () {
+      var dir = B.captionsDir(A.state.ctx.projectPath);
+      movPath = path.join(dir, B.safeName(S.name) + ' ' + CM.stamp() + '.mov');
+      return CM.exporter.exportMovie({ doc: doc, fs: fs, MOV: CM.mov, R: R }, {
+        caps: rec.caps, timing: timing, design: dd, W: W, H: H, fps: fps, path: movPath,
+        isCancelled: function () { return cancelled; },
+        onProgress: function (p) { stage(t('stRender', { p: Math.round(p * 100) }), p * 0.7); }
+      });
+    }).then(function (r) {
+      res = r;
+      $('sendCancel').classList.add('hidden');
+      B.note('render: ' + r.frames + ' frames, ' + r.rendered + ' drawn, ' + (r.bytes / 1048576).toFixed(1) + ' MB');
+      if (!old) return null;
+      stage(t('stRemoveOld'), 0.72);
+      return B.call('cm_removeClips', { seqId: S.id, kind: 'V', trackIndex: old.trackIndex, paths: [old.mov] }).then(function (r) {
+        if (r && r.ok) { rec.placed = null; A.saveRecord(rec, true); }
+      });
+    }).then(function () {
+      stage(t('stPlace', { p: 0 }), 0.74);
+      placing = true;
+      return P.run(B.call, {
+        seqId: S.id, path: movPath, bin: 'CreativeSubs Captions', kind: 'V', trackIndex: old ? old.trackIndex : -1,
+        t0: res.t0F / fps, t1: res.t1F / fps, jobs: P.captionJobs(rec.caps, timing, res.t0F, fps, function (c) { return C.text(c).replace(/\n/g, ' '); }),
+        onProgress: function (p) { stage(t('stPlace', { p: Math.round(p * 100) }), 0.74 + p * 0.2); }
+      });
+    }).then(function (pl) {
+      warnings += pl.failed || 0;
+      rec.placed = { mov: movPath, trackIndex: pl.trackIndex, t0F: res.t0F, t1F: res.t1F, count: pl.placed, at: Date.now() };
+      return sounds(S, timing).then(function () { return pl; });
+    }).then(function (pl) {
+      rec.design = Object.assign({}, d); rec.fps = fps; rec.W = W; rec.H = H;
+      A.saveRecord(rec, true);
+      A.prefs.design = Object.assign({}, d); A.savePrefs();
+      if (old && old.mov !== movPath) retire([old.mov]);
+      finish();
+      done(pl.placed, warnings);
+    }).catch(function (e) {
+      finish();
+      // the new movie: never imported → delete it; imported → taken out of the project only if nothing uses it
+      if (movPath && !(rec.placed && rec.placed.mov === movPath)) { if (placing) retire([movPath]); else B.removeFile(movPath); }
+      if (e && e.code === 'CANCELLED') { A.toast(t('cancelled')); return; }
+      B.note('send failed: ' + (e && (e.code + ' ' + e.message)));
+      A.toast(A.errText(e), true);
+    });
+
+    function sounds(S, timing) {
+      var on = A.prefs.sfx;
+      var rm = oldSfx ? B.call('cm_removeClips', { seqId: S.id, kind: 'A', trackIndex: oldSfx.trackIndex, paths: [oldSfx.path] }) : Promise.resolve();
+      if (!on) { rec.sfx = null; return rm; }
+      stage(t('stSounds'), 0.95);
+      var dir = B.captionsDir(A.state.ctx.projectPath), name = 'CreativeSubs ' + A.prefs.sfxSound + ' ' + A.prefs.sfxVol + '.wav', f = path.join(dir, name);
+      var w = CM.sfx.wav(A.prefs.sfxSound, A.prefs.sfxVol);
+      if (!B.exists(f)) B.writeFile(f, w.bytes);
+      return rm.then(function () {
+        return P.run(B.call, { seqId: S.id, path: f, bin: 'CreativeSubs Captions', kind: 'A', trackIndex: oldSfx ? oldSfx.trackIndex : -1,
+          t0: timing[0].sF / fps, t1: timing[timing.length - 1].eF / fps + w.seconds, jobs: P.sfxJobs(timing, fps, w.seconds) });
+      }).then(function (r) { rec.sfx = { path: f, trackIndex: r.trackIndex, count: r.placed }; warnings += r.failed || 0; });
+    }
+  }
+  function retire(paths) {
+    B.call('cm_retireMedia', { paths: paths }).then(function (r) {
+      if (r && r.ok) r.retired.forEach(function (p) { B.removeFile(p); });
+    });
+  }
+  D.retire = retire;
+  function finish() {
+    sending = false; A.state.busy = false;
+    $('sendCancel').classList.add('hidden');
+    A.clearBusyBtn($('sendBtn'), $('sendBar'), $('sendLbl'), t('send'));
+  }
+  function done(n, warn) {
+    $('doneNum').textContent = n;
+    var w = $('doneWarn'); w.textContent = warn ? t('doneWarn', { n: warn }) : ''; w.classList.toggle('hidden', !warn);
+    A.show('scrDone');
+  }
+
+  // ---------------------------------------------------------------- wiring
+  doc.querySelectorAll('#scrDesign .scrub').forEach(wireScrub);
+  var sizeStarted = false;
+  $('sizeRange').oninput = function () { if (!sizeStarted) { snapshot(); sizeStarted = true; } d.size = +this.value; changed(); };
+  $('sizeRange').onchange = function () { sizeStarted = false; };
+  $('fillSw').onclick = function () { colorMenu(this, 'fill'); };
+  $('outlineSw').onclick = function () { colorMenu(this, 'outlineColor'); };
+  $('hlSw').onclick = function () { colorMenu(this, 'highlight'); };
+  $('fontBtn').onclick = fontMenu;
+  $('weightBtn').onclick = weightMenu;
+  $('centerBtn').onclick = function () { snapshot(); d.x = Math.round(W / 2); d.y = Math.round(H / 2); changed(); };
+  $('styleHead').onclick = function () { A.prefs.styleOpen = !A.prefs.styleOpen; A.savePrefs(); renderControls(); tileDirty = true; };
+  $('designUndo').onclick = function () { if (!undo.length) return; var prev = undo.pop(); var font = prev.family !== d.family || prev.weight !== d.weight; d = prev; changed(font); };
+  $('designClose').onclick = function () { if (sending) return; CM.edit.open(rec); };
+  $('sendBtn').onclick = send;
+  $('sendCancel').onclick = function () { cancelled = true; };
+  $('ccLink').onclick = function () { CM.edit.nativeCaptions(rec); };
+  $('doneBack').onclick = function () { A.show('scrMain'); A.renderMain(); };
+  $('doneEdit').onclick = function () { CM.edit.open(rec); };
+  wirePreview();
+  root.addEventListener('resize', function () { if (A.state.screen === 'scrDesign') sizePreview(); });
+  doc.addEventListener('keydown', function (e) {
+    if (A.state.screen !== 'scrDesign' || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA/.test(doc.activeElement.tagName)) return;
+    e.preventDefault(); $('designUndo').click();
+  });
+  A.onShow.push(function (id) { if (id === 'scrDesign' && rec) { sizePreview(); loop(); } });
+  A.onLang.push(function () {
+    tiles.forEach(function (tl) { tl.label.textContent = t('styles.' + tl.style); tl.key = null; tl.layout = null; });
+    tileDirty = true; dirty = true;
+    if (d) renderControls();
+  });
+})(this);

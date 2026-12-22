@@ -1,0 +1,494 @@
+/*
+ * CreativeLook — panel logic: camera, reference, preview, apply to clips, save the LUT.
+ */
+(function (root) {
+  'use strict';
+  var CL = root.CL, B = CL.bridge, I = CL.i18n, t = I.t, doc = root.document;
+  var $ = function (id) { return doc.getElementById(id); };
+
+  var DEFAULTS = { strength: 80, exposure: 0, saturation: 0, contrast: 0, skin: true, matchBright: false, full: false, size: 33, name: '' };
+  var st = {
+    profile: 'slog3-sg3c', camLut: null, camLutPath: '', ref: null, frame: null, ctx: null, sig: '', busy: false, split: 0.5,
+    opts: Object.assign({}, DEFAULTS)
+  };
+  CL.app = { st: st };
+
+  // ------------------------------------------------------------------ helpers
+  function icons(scope) {
+    Array.prototype.forEach.call((scope || doc).querySelectorAll('[data-icon]'), function (el) {
+      if (el.getAttribute('data-icon-done') === el.getAttribute('data-icon')) return;
+      var old = el.querySelector(':scope > svg.ic'); if (old) old.remove();
+      el.insertAdjacentHTML('afterbegin', CL.icon(el.getAttribute('data-icon')));
+      el.setAttribute('data-icon-done', el.getAttribute('data-icon'));
+    });
+  }
+  function translate() {
+    doc.documentElement.lang = I.get(); doc.documentElement.dir = t('dir');
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-i18n]'), function (el) { el.textContent = t(el.getAttribute('data-i18n')); });
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-i18n-title]'), function (el) { el.title = t(el.getAttribute('data-i18n-title')); el.setAttribute('aria-label', el.title); });
+    Array.prototype.forEach.call(doc.querySelectorAll('[data-i18n-aria]'), function (el) { el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria'))); });
+    $('langSwitch').setAttribute('aria-checked', I.get() === 'ar' ? 'true' : 'false');
+    buildCameraList();
+    renderAll();
+    if (CL.history) CL.history.render();
+  }
+  var toastTimer = 0;
+  function toast(msg, bad) {
+    var el = $('toast');
+    el.textContent = msg; el.className = 'toast' + (bad ? ' bad' : '');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { el.classList.add('hidden'); }, bad ? 5200 : 2600);
+  }
+  function fail(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+  function showError(e) { B.note('error ' + (e && (e.code || e.message))); toast(I.error(e && e.code || 'generic', e && e.message), true); }
+  function screen(id) { ['scrMain', 'scrDone', 'scrHistory'].forEach(function (s) { $(s).classList.toggle('hidden', s !== id); }); $('historyBtn').classList.toggle('on', id === 'scrHistory'); }
+  function confirmBox(text, yes) {
+    return new Promise(function (resolve) {
+      $('confirmText').textContent = text; $('confirmYes').textContent = yes; $('confirmNo').textContent = t('cancel');
+      $('confirmSheet').classList.remove('hidden');
+      function done(v) { $('confirmSheet').classList.add('hidden'); $('confirmYes').onclick = $('confirmNo').onclick = null; resolve(v); }
+      $('confirmYes').onclick = function () { done(true); }; $('confirmNo').onclick = function () { done(false); };
+    });
+  }
+  function savePrefs() {
+    B.store.write('prefs', { lang: I.get(), profile: st.profile, camLutPath: st.camLutPath, opts: st.opts, split: st.split });
+  }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function hash(s) { var h = 2166136261; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16).slice(-5); }
+
+  // ------------------------------------------------------------------ images
+  function loadImage(url) {
+    return new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onload = function () { resolve(im); };
+      im.onerror = function () { reject(fail('IMG_BAD')); };
+      im.src = url;
+    });
+  }
+  /** Pixels of an image scaled to at most maxW × maxH. */
+  function pixels(im, maxW, maxH) {
+    var w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+    if (!w || !h) throw fail('IMG_BAD');
+    var s = Math.min(1, maxW / w, (maxH || 1e9) / h), cw = Math.max(1, Math.round(w * s)), ch = Math.max(1, Math.round(h * s));
+    var c = doc.createElement('canvas'); c.width = cw; c.height = ch;
+    var g = c.getContext('2d'); g.drawImage(im, 0, 0, cw, ch);
+    return { w: cw, h: ch, data: g.getImageData(0, 0, cw, ch).data, canvas: c };
+  }
+  function jpeg(im, maxW, q) { return pixels(im, maxW, maxW).canvas.toDataURL('image/jpeg', q || 0.82); }
+
+  // ------------------------------------------------------------------ camera
+  function profileLabel(id) {
+    var p = CL.logs.byId(id);
+    if (!p) return '';
+    if (id === 'rec709') return t('camNormal');
+    if (id === 'custom') return st.camLutPath ? t('cameraLut') + ' · ' + B.basename(st.camLutPath) : t('camOther');
+    return p.brand + ' · ' + p.name;
+  }
+  function buildCameraList() {
+    var sel = $('camSel'), groups = {}, order = [];
+    sel.innerHTML = '';
+    CL.logs.PROFILES.forEach(function (p) {
+      if (p.in === 'display' || p.in === 'lut') return;
+      if (!groups[p.brand]) { groups[p.brand] = doc.createElement('optgroup'); groups[p.brand].label = p.brand; order.push(p.brand); }
+      var o = doc.createElement('option'); o.value = p.id; o.textContent = p.brand + ' ' + p.name; groups[p.brand].appendChild(o);
+    });
+    order.forEach(function (b) { sel.appendChild(groups[b]); });
+    var other = doc.createElement('optgroup'); other.label = t('camOtherGroup');
+    [['rec709', t('camNormal')], ['custom', t('camOther')]].forEach(function (x) { var o = doc.createElement('option'); o.value = x[0]; o.textContent = x[1]; other.appendChild(o); });
+    sel.appendChild(other);
+    sel.value = st.profile;
+  }
+  function setProfile(id) {
+    st.profile = CL.logs.byId(id) ? id : 'slog3-sg3c';
+    $('camSel').value = st.profile;
+    var custom = st.profile === 'custom';
+    $('camLutRow').classList.toggle('hidden', !custom);
+    $('camLutName').textContent = st.camLutPath ? B.basename(st.camLutPath) : t('cameraLutNone');
+    $('tFull').disabled = st.profile === 'rec709' || custom;
+    savePrefs(); invalidate(true);
+  }
+  function loadCamLut(p, quiet) {
+    try {
+      st.camLut = CL.lut.parseCube(B.readText(p));
+      st.camLutPath = p;
+    } catch (e) {
+      st.camLut = null; st.camLutPath = '';
+      if (!quiet) showError(e.code ? e : fail('CUBE_BAD'));
+    }
+    setProfile(st.profile);
+  }
+
+  // ------------------------------------------------------------------ reference
+  function setRef(url, name) {
+    return loadImage(url).then(function (im) {
+      var px = pixels(im, 480, 480);
+      var stats = CL.look.analyze(px.data);
+      if (!stats) throw fail('IMG_BAD');
+      st.ref = { name: name || 'Reference', stats: stats, thumb: jpeg(im, 160, 0.8), small: jpeg(im, 640, 0.84) };
+      if (!st.opts.nameTouched) st.opts.name = '';
+      renderRef(); invalidate(false);
+    });
+  }
+  function renderRef() {
+    var has = !!st.ref;
+    $('refDrop').classList.toggle('hidden', has);
+    $('refBox').classList.toggle('hidden', !has);
+    $('refRemove').classList.toggle('hidden', !has);
+    if (!has) return;
+    $('refImg').src = st.ref.small || st.ref.thumb;
+    $('refName').textContent = st.ref.name;
+    $('refPal').innerHTML = (st.ref.stats.palette || []).map(function (c) { return '<span style="background:' + c + '"></span>'; }).join('');
+    $('lutName').placeholder = lookName();
+  }
+  function baseName(n) { return String(n || '').replace(/\.[a-z0-9]+$/i, '').replace(/[_]+/g, ' ').trim(); }
+  function lookName() { return (st.opts.name && st.opts.name.trim()) || baseName(st.ref && st.ref.name) || 'Look'; }
+  function pickRef() {
+    if (B.hasNode && B.pickImage) {
+      var p = B.pickImage();
+      if (p) setRef(B.imageURL(p), B.basename(p)).catch(showError);
+      return;
+    }
+    $('refFile').click();
+  }
+  function fromFile(file) {
+    if (!file || !/^image\//.test(file.type || 'image/')) return showError(fail('IMG_BAD'));
+    var fr = new FileReader();
+    fr.onload = function () { setRef(fr.result, file.name).catch(showError); };
+    fr.onerror = function () { showError(fail('IMG_BAD')); };
+    fr.readAsDataURL(file);
+  }
+
+  // ------------------------------------------------------------------ look + preview
+  var cache = { baseKey: '', baseLut: null, srcStats: null, srcKey: '' };
+  function baseOpts() { return { profile: st.profile, exposure: st.opts.exposure, full: st.opts.full, cameraLut: st.profile === 'custom' ? st.camLut : null }; }
+  function baseKey() { return [st.profile, st.opts.exposure, st.opts.full, st.camLutPath].join('|'); }
+  function lookOpts() { return { strength: st.opts.strength / 100, saturation: st.opts.saturation / 100, contrast: st.opts.contrast / 100, skin: st.opts.skin, matchBrightness: st.opts.matchBright }; }
+  function srcStats() {
+    if (!st.frame) return null;
+    var key = baseKey() + '|' + st.frame.id;
+    if (cache.srcKey !== key) { cache.srcStats = CL.look.analyze(st.frame.data, CL.look.base(st.profile, baseOpts())); cache.srcKey = key; }
+    return cache.srcStats;
+  }
+  function currentLook() { return st.ref ? CL.look.build(srcStats(), st.ref.stats, lookOpts()) : null; }
+  function makeLut(size, look) {
+    var o = baseOpts(); o.size = size; o.look = look === undefined ? currentLook() : look;
+    return CL.look.makeLUT(o);
+  }
+
+  var pv = { canvas: null, before: null, after: null, w: 0, h: 0, raf: 0, coarse: false };
+  function invalidate(baseChanged) {
+    if (baseChanged) cache.baseKey = '';
+    if (pv.raf) return;
+    pv.raf = root.requestAnimationFrame(function () { pv.raf = 0; renderPreview(); });
+  }
+  function renderPreview() {
+    var f = st.frame, cv = $('pv');
+    $('pvEmpty').classList.toggle('hidden', !!f);
+    ['split', 'tagL', 'tagR'].forEach(function (id) { $(id).classList.toggle('hidden', !f || !st.ref); });
+    if (!f) { cv.width = 1; cv.height = 1; cv.getContext('2d').clearRect(0, 0, 1, 1); renderHint(); return; }
+    if (cv.width !== f.w || cv.height !== f.h) { cv.width = f.w; cv.height = f.h; pv.before = null; }
+    var size = pv.coarse ? 17 : 25;
+    if (cache.baseKey !== baseKey()) { cache.baseLut = CL.look.makeLUT(Object.assign(baseOpts(), { size: 25 })); cache.baseKey = baseKey(); pv.before = null; }
+    var g = cv.getContext('2d');
+    if (!pv.before) { pv.before = g.createImageData(f.w, f.h); CL.lut.applyRGBA(cache.baseLut, f.data, pv.before.data); }
+    if (!st.ref) { g.putImageData(pv.before, 0, 0); renderHint(); return; }
+    if (!pv.after || pv.after.width !== f.w) pv.after = g.createImageData(f.w, f.h);
+    CL.lut.applyRGBA(makeLut(size), f.data, pv.after.data);
+    var sx = Math.round(st.split * f.w);
+    g.putImageData(pv.after, 0, 0);
+    g.putImageData(pv.before, 0, 0, 0, 0, sx, f.h);
+    $('split').style.left = (st.split * 100) + '%';
+    renderHint();
+  }
+  function renderHint() {
+    var el = $('pvHint'), msg = '', warn = true;
+    if (st.frame && st.frame.looks) {
+      var p = CL.logs.byId(st.profile);
+      if (st.frame.looks === 'display' && p && p.in === 'code') msg = t('hintLooksConverted');
+      else if (st.frame.looks === 'log' && st.profile === 'rec709') msg = t('hintLooksLog');
+    } else if (!st.frame && st.ref) { msg = t('noFrameNote'); warn = false; }
+    el.classList.toggle('hidden', !msg);
+    el.classList.toggle('warnline', warn);
+    el.innerHTML = msg ? (warn ? CL.icon('triangle-alert', 14) : '') + '<span></span>' : '';
+    if (msg) el.lastChild.textContent = msg;
+  }
+
+  /** The preview keeps the frame's shape; tall (vertical) frames are limited in height. */
+  function fitStage() {
+    var stage = $('stage'), f = st.frame, w = stage.parentElement.clientWidth - 28;
+    if (!f || w <= 0) { stage.style.width = ''; stage.style.height = ''; return; }
+    var r = f.w / f.h, h = w / r, maxH = 320;
+    if (h > maxH) { h = maxH; w = h * r; }
+    stage.style.aspectRatio = 'auto'; stage.style.width = Math.round(w) + 'px'; stage.style.height = Math.round(h) + 'px';
+  }
+
+  function grab() {
+    if (st.busy) return Promise.resolve();
+    var lbl = $('grabLbl'), btn = $('grabBtn');
+    btn.disabled = true; lbl.textContent = t('grabbing'); $('stage').classList.add('busy');
+    var base = B.tempBase('frame');
+    return B.ensureHost().then(function () { return B.call('clk_exportFrame', { path: base }); }).then(function (r) {
+      if (!r.ok) throw fail(r.code, r.msg);
+      return B.waitFrame(base, 9000);
+    }).then(function (file) {
+      if (!file) throw fail('FRAME');
+      return loadImage(B.imageURL(file)).then(function (im) {
+        var px = pixels(im, 640, 400);
+        B.removeFile(file);
+        st.frame = { id: Date.now(), w: px.w, h: px.h, data: px.data, looks: CL.verify.looksLike(CL.look.analyze(px.data)) };
+        fitStage();
+        pv.before = null; invalidate(false);
+      });
+    }).catch(showError).then(function () {
+      btn.disabled = false; lbl.textContent = st.frame ? t('grabAgain') : t('grab'); $('stage').classList.remove('busy');
+    });
+  }
+
+  // ------------------------------------------------------------------ sliders
+  var SL = [['strength', 'sStrength', 'vStrength', function (v) { return v + '%'; }, false],
+    ['exposure', 'sExposure', 'vExposure', function (v) { return (v > 0 ? '+' : '') + Number(v).toFixed(1); }, true],
+    ['saturation', 'sSaturation', 'vSaturation', function (v) { return (v > 0 ? '+' : '') + v; }, true],
+    ['contrast', 'sContrast', 'vContrast', function (v) { return (v > 0 ? '+' : '') + v; }, true]];
+  function paintSlider(el, centered) {
+    var mn = +el.min, mx = +el.max, v = +el.value, p = (v - mn) / (mx - mn) * 100;
+    if (centered) { var z = (0 - mn) / (mx - mn) * 100; el.classList.add('centered'); el.style.setProperty('--a', Math.min(z, p) + '%'); el.style.setProperty('--c', Math.max(z, p) + '%'); }
+    else el.style.setProperty('--p', p + '%');
+  }
+  function renderSliders() {
+    SL.forEach(function (s) { var el = $(s[1]); el.value = st.opts[s[0]]; $(s[2]).textContent = s[3](st.opts[s[0]]); paintSlider(el, s[4]); });
+    $('tSkin').setAttribute('aria-checked', st.opts.skin ? 'true' : 'false');
+    $('tBright').setAttribute('aria-checked', st.opts.matchBright ? 'true' : 'false');
+    $('tFull').setAttribute('aria-checked', st.opts.full ? 'true' : 'false');
+    Array.prototype.forEach.call($('sizeChips').children, function (c) { c.classList.toggle('on', +c.getAttribute('data-size') === st.opts.size); });
+    $('lutName').value = st.opts.name || '';
+  }
+
+  // ------------------------------------------------------------------ Premiere state
+  function renderSeq() {
+    var pill = $('seqPill'), c = st.ctx;
+    pill.classList.toggle('off', !c || !c.seq);
+    $('seqName').textContent = c && c.seq ? c.seq.name : t('noSeqPill');
+    var n = c && c.clips ? c.clips.length : 0;
+    $('applyLbl').textContent = st.busy ? $('applyLbl').textContent : (n ? I.apply(n) : t('applyNone'));
+    $('applyBtn').disabled = st.busy || !n;
+    $('saveBtn').disabled = st.busy;
+    var notice = $('mainNotice'), msg = '';
+    if (!B.inCEP && !CL.devPreview) msg = t('notInPremiere');
+    else if (st.ctxCode === 'NO_PROJECT') msg = t('noProject');
+    else if (st.ctxCode === 'NO_SEQUENCE') msg = t('noSequence');
+    notice.textContent = msg; notice.className = 'notice info' + (msg ? '' : ' hidden');
+  }
+  function refreshCtx() {
+    return B.ensureHost().then(function () { return B.call('clk_context'); }).then(function (r) {
+      st.ctx = r.ok ? r : null; st.ctxCode = r.ok ? '' : r.code;
+      renderSeq();
+      return st.ctx;
+    });
+  }
+  function poll() {
+    if (doc.hidden || st.busy) return;
+    B.call('clk_sig').then(function (r) {
+      var sig = r.ok ? r.sig : (r.code || '');
+      if (sig !== st.sig) { st.sig = sig; refreshCtx(); }
+    });
+  }
+  function renderAll() { renderSliders(); renderRef(); renderSeq(); setProfileView(); invalidate(false); }
+  function setProfileView() {
+    $('camSel').value = st.profile;
+    $('camLutRow').classList.toggle('hidden', st.profile !== 'custom');
+    $('camLutName').textContent = st.camLutPath ? B.basename(st.camLutPath) : t('cameraLutNone');
+  }
+
+  // ------------------------------------------------------------------ apply / save
+  function lutFileName(cube) {
+    var p = CL.logs.byId(st.profile), cam = st.profile === 'custom' ? 'Camera LUT' : st.profile === 'rec709' ? 'Rec709' : p.name.split(' / ')[0];
+    return B.safeName('CreativeLook - ' + lookName() + ' - ' + cam) + ' ' + hash(cube) + '.cube';
+  }
+  function checkReady() {
+    if (!st.ref) { toast(t('needRef'), true); return false; }
+    if (st.profile === 'custom' && !st.camLut) { toast(t('needCamLut'), true); return false; }
+    return true;
+  }
+  function busy(on, label, frac) {
+    st.busy = on;
+    $('applyBtn').classList.toggle('busy', on);
+    $('applyBar').style.width = on ? Math.round((frac || 0) * 100) + '%' : '0';
+    if (label) $('applyLbl').textContent = label;
+    renderSeq();
+  }
+  /** Exports the frame at a time (ticks) and returns its pixels, or null. */
+  function frameAt(at) {
+    var base = B.tempBase('check');
+    return B.call('clk_exportFrame', { path: base, at: at }).then(function (r) {
+      if (!r.ok) return null;
+      return B.waitFrame(base, 9000).then(function (f) {
+        if (!f) return null;
+        return loadImage(B.imageURL(f)).then(function (im) { var px = pixels(im, 480, 480); B.removeFile(f); return px; }, function () { return null; });
+      });
+    }).catch(function () { return null; });
+  }
+
+  /**
+   * Builds (or reuses) the LUT file, puts it on the selected clips and checks a rendered frame.
+   * entry: a History entry to apply again (its look is rebuilt exactly when the file is gone).
+   */
+  function apply(entry) {
+    if (st.busy) return Promise.resolve();
+    if (!entry && !checkReady()) return Promise.resolve();
+    var lut, cube, file, name, verdict = 'unknown', res = null;
+    busy(true, t('applying'), 0.08);
+    return refreshCtx().then(function (ctx) {
+      if (!ctx) throw fail(st.ctxCode || 'NO_SEQUENCE');
+      if (!ctx.clips.length) throw fail('NO_SELECTION');
+      if (entry && entry.lutPath && B.exists(entry.lutPath)) {
+        file = entry.lutPath; lut = CL.lut.parseCube(B.readText(file)); name = entry.name;
+      } else {
+        var look = entry ? entry.look : currentLook();
+        var o = entry ? Object.assign({}, entry.base, { cameraLut: entry.base.profile === 'custom' ? st.camLut : null }) : baseOpts();
+        o.size = entry ? entry.size : st.opts.size; o.look = look;
+        lut = CL.look.makeLUT(o);
+        name = entry ? entry.name : lookName();
+        cube = CL.lut.toCube(lut, 'CreativeLook - ' + name);
+        var fname = entry ? B.basename(entry.lutPath || ('CreativeLook - ' + hash(cube) + '.cube')) : lutFileName(cube);
+        var own = B.join(B.lutDir(), fname);
+        try { B.writeText(own, cube); } catch (e) { throw fail('DISK', e.message); }
+        file = B.installLut(own, fname) || own;
+      }
+      var target = ctx.clips[0], s = parseFloat(target.s), e2 = parseFloat(target.e), ph = parseFloat(ctx.playhead);
+      var at = ph >= s && ph < e2 ? null : String(Math.round(s + (e2 - s) / 2));
+      var hadLut = !!target.lut;
+      busy(true, t('applying'), 0.25);
+      return frameAt(at).then(function (before) {
+        busy(true, t('applying'), 0.5);
+        return B.call('clk_apply', { lut: file }).then(function (r) {
+          if (!r.ok) throw fail(r.code, r.msg);
+          res = r;
+          if (!r.done) return null;
+          busy(true, t('checking'), 0.75);
+          return sleep(250).then(function () { return frameAt(at); }).then(function (after) {
+            if (before && after && before.w === after.w && before.h === after.h) verdict = CL.verify.compare(before.data, after.data, lut, hadLut).verdict;
+            B.note('check ' + verdict);
+          });
+        });
+      });
+    }).then(function () {
+      busy(true, t('checking'), 1);
+      var ok = res.done > 0 && verdict !== 'ignored';
+      CL.history.add({
+        kind: 'applied', name: name, profile: entry ? entry.base.profile : st.profile, lutPath: file,
+        look: entry ? entry.look : currentLook(), base: entry ? entry.base : { profile: st.profile, exposure: st.opts.exposure, full: st.opts.full },
+        size: entry ? entry.size : st.opts.size, opts: entry ? entry.opts : Object.assign({}, st.opts), clips: res.done, ok: ok,
+        ref: entry ? null : st.ref, refOf: entry ? entry.id : null
+      });
+      showDone(res, verdict, file, name);
+    }).catch(showError).then(function () { busy(false); refreshCtx(); });
+  }
+
+  function save() {
+    if (st.busy || !checkReady()) return;
+    var lut = makeLut(st.opts.size), cube = CL.lut.toCube(lut, 'CreativeLook - ' + lookName()), fname = lutFileName(cube);
+    var dest = B.saveDialog(fname);
+    if (!dest) return;
+    try { B.writeText(dest, cube); } catch (e) { return showError(fail('DISK', e.message)); }
+    CL.history.add({ kind: 'saved', name: lookName(), profile: st.profile, lutPath: dest, look: currentLook(), base: { profile: st.profile, exposure: st.opts.exposure, full: st.opts.full }, size: st.opts.size, opts: Object.assign({}, st.opts), ref: st.ref });
+    toast(t('saved'));
+  }
+
+  function showDone(r, verdict, file, name) {
+    var ok = r.done > 0 && verdict !== 'ignored', failNoParam = !r.done;
+    var ring = $('doneRing');
+    ring.setAttribute('data-icon', ok ? 'check' : 'triangle-alert'); ring.className = 'okring' + (ok ? '' : ' warn'); icons($('scrDone'));
+    $('doneTitle').textContent = ok ? t('doneOk', { clips: I.clips(r.done) }) : t('doneFail');
+    var noParam = failNoParam && r.results && r.results.length && r.results.every(function (x) { return x.code === 'NO_LUT_PARAM'; });
+    $('doneSub').textContent = !ok ? t(noParam ? 'doneNoParamSub' : 'doneFailSub') : verdict === 'used' ? t('doneOkSub') : verdict === 'changed' ? t('doneOdd') : t('doneUnchecked');
+    $('doneSteps').classList.toggle('hidden', ok);
+    $('step1').textContent = t('step1'); $('step2').textContent = t('step2', { name: B.basename(file).replace(/\.cube$/i, '') });
+    var warn = r.done && r.done < r.total ? t('partial', { done: r.done, total: r.total }) : '';
+    if (failNoParam && r.results && r.results[0] && r.results[0].code && r.results[0].code !== 'NO_LUT_PARAM') warn = I.error(r.results[0].code, r.results[0].msg);
+    $('doneWarn').textContent = warn; $('doneWarn').classList.toggle('hidden', !warn);
+    $('filePath').textContent = file;
+    $('fileBox').setAttribute('data-file', file);
+    screen('scrDone');
+  }
+
+  // ------------------------------------------------------------------ wiring
+  function bind() {
+    $('langSwitch').onclick = function () { I.set(I.get() === 'ar' ? 'en' : 'ar'); if (root.CT) root.CT.setLang(I.get()); savePrefs(); translate(); };
+    $('refreshBtn').onclick = $('seqPill').onclick = function () {
+      var b = $('refreshBtn'); b.classList.add('spin');
+      refreshCtx().then(function () { setTimeout(function () { b.classList.remove('spin'); }, 300); });
+    };
+    $('historyBtn').onclick = function () { if (!$('scrHistory').classList.contains('hidden')) return screen('scrMain'); CL.history.render(); screen('scrHistory'); };
+    $('historyClose').onclick = function () { screen('scrMain'); };
+    $('camSel').onchange = function () {
+      setProfile(this.value);
+      if (st.profile === 'custom' && !st.camLut) $('camLutBtn').click();
+    };
+    $('camLutBtn').onclick = function () { var p = B.pickCube(); if (p) loadCamLut(p); };
+    $('refDrop').onclick = $('refReplace').onclick = pickRef;
+    $('refFile').onchange = function () { if (this.files && this.files[0]) fromFile(this.files[0]); this.value = ''; };
+    $('refRemove').onclick = function () { st.ref = null; renderRef(); invalidate(false); };
+    // drop a reference anywhere on the panel
+    var depth = 0;
+    doc.addEventListener('dragenter', function (e) { if (e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) { depth++; $('dropVeil').classList.remove('hidden'); e.preventDefault(); } });
+    doc.addEventListener('dragover', function (e) { e.preventDefault(); });
+    doc.addEventListener('dragleave', function () { depth = Math.max(0, depth - 1); if (!depth) $('dropVeil').classList.add('hidden'); });
+    doc.addEventListener('drop', function (e) {
+      e.preventDefault(); depth = 0; $('dropVeil').classList.add('hidden');
+      var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) fromFile(f);
+    });
+
+    $('grabBtn').onclick = grab;
+    SL.forEach(function (s) {
+      var el = $(s[1]);
+      el.oninput = function () { st.opts[s[0]] = +el.value; $(s[2]).textContent = s[3](+el.value); paintSlider(el, s[4]); pv.coarse = true; invalidate(s[0] === 'exposure'); };
+      el.onchange = function () { pv.coarse = false; savePrefs(); invalidate(s[0] === 'exposure'); };
+      el.ondblclick = function () { st.opts[s[0]] = DEFAULTS[s[0]]; renderSliders(); savePrefs(); invalidate(s[0] === 'exposure'); };
+    });
+    function toggle(id, key, base) { $(id).onclick = function () { st.opts[key] = !st.opts[key]; renderSliders(); savePrefs(); invalidate(base); }; }
+    toggle('tSkin', 'skin', false); toggle('tBright', 'matchBright', false); toggle('tFull', 'full', true);
+    $('resetBtn').onclick = function () { var keep = { size: st.opts.size, name: st.opts.name, full: st.opts.full }; st.opts = Object.assign({}, DEFAULTS, keep); renderSliders(); savePrefs(); invalidate(true); };
+    $('advHead').onclick = function () { var open = this.getAttribute('aria-expanded') !== 'true'; this.setAttribute('aria-expanded', open ? 'true' : 'false'); $('advBody').classList.toggle('hidden', !open); };
+    $('sizeChips').onclick = function (e) { var c = e.target.closest('[data-size]'); if (!c) return; st.opts.size = +c.getAttribute('data-size'); renderSliders(); savePrefs(); };
+    $('lutName').oninput = function () { st.opts.name = this.value; st.opts.nameTouched = !!this.value; savePrefs(); };
+
+    // before / after split
+    var stage = $('stage');
+    function splitTo(e) { var r = stage.getBoundingClientRect(); st.split = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); invalidate(false); }
+    stage.addEventListener('pointerdown', function (e) { if (!st.frame || !st.ref) return; stage.setPointerCapture(e.pointerId); splitTo(e); stage.onpointermove = splitTo; });
+    stage.addEventListener('pointerup', function () { stage.onpointermove = null; savePrefs(); });
+
+    $('applyBtn').onclick = function () { apply(null); };
+    $('saveBtn').onclick = save;
+    $('doneBack').onclick = function () { screen('scrMain'); };
+    $('showFile').onclick = function () { B.reveal($('fileBox').getAttribute('data-file')); };
+    $('copyPath').onclick = function () { if (B.copyText($('fileBox').getAttribute('data-file'))) toast(t('copied')); };
+    doc.addEventListener('visibilitychange', function () { if (!doc.hidden) poll(); });
+    root.addEventListener('resize', fitStage);
+  }
+
+  function init() {
+    var prefs = B.store.read('prefs', null) || {};
+    var loc = String(B.hostLocale() || '');
+    I.set((root.CT && root.CT.lang()) || prefs.lang || (/^ar/i.test(loc) ? 'ar' : 'en'));
+    if (root.CT) root.CT.busy = function () { return !!st.busy; };   // the all-tools button waits while a job runs
+    if (prefs.opts) st.opts = Object.assign({}, DEFAULTS, prefs.opts);
+    if (typeof prefs.split === 'number') st.split = prefs.split;
+    st.profile = CL.logs.byId(prefs.profile) ? prefs.profile : 'slog3-sg3c';
+    if (prefs.camLutPath && B.exists(prefs.camLutPath)) { try { st.camLut = CL.lut.parseCube(B.readText(prefs.camLutPath)); st.camLutPath = prefs.camLutPath; } catch (e) { st.camLut = null; } }
+    icons(); bind(); translate();
+    if (B.sweepTemp) B.sweepTemp();
+    refreshCtx().then(function (c) { st.sig = ''; });
+    setInterval(poll, 1500);
+  }
+
+  CL.app.apply = apply; CL.app.setRef = setRef; CL.app.setProfile = setProfile; CL.app.grab = grab; CL.app.screen = screen;
+  CL.app.toast = toast; CL.app.confirm = confirmBox; CL.app.icons = icons; CL.app.renderAll = renderAll; CL.app.profileLabel = profileLabel;
+  CL.app.loadEntry = function (en, ref) {
+    st.profile = en.base.profile; st.opts = Object.assign({}, DEFAULTS, en.opts || {});
+    if (ref) st.ref = ref;
+    savePrefs(); renderAll(); setProfile(st.profile);
+  };
+  CL.app.showError = showError;
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', init); else setTimeout(init, 0);
+})(this);

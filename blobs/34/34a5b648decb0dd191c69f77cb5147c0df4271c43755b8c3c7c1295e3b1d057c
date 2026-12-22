@@ -1,0 +1,181 @@
+/*
+ * CreativeSubs — runs the offline speech recogniser (whisper.cpp) in its own process.
+ *   macOS   : bundled whisper-cli (Metal on Apple Silicon, Accelerate on Intel)
+ *   Windows : bundled Node.js + whisper.node (Vulkan GPU when available, CPU otherwise)
+ * Both produce whisper.cpp's full JSON, so the panel parses one format.
+ * A crash on the GPU path is retried once on the CPU.
+ */
+(function (root) {
+  'use strict';
+
+  function create(node, extDir) {
+    var fs = node.fs, path = node.path, os = node.os, cp = node.cp;
+    var isWin = node.platform === 'win32', isMac = node.platform === 'darwin';
+    var arch = node.arch === 'arm64' ? 'arm64' : 'x64';
+
+    function engineDir() { return path.join(extDir, 'engine'); }
+    function paths() {
+      if (isMac) {
+        var d = path.join(engineDir(), 'mac-' + arch);
+        return { kind: 'cli', exe: path.join(d, 'bin', 'whisper-cli'), dir: d };
+      }
+      if (isWin) {
+        var w = path.join(engineDir(), 'win');
+        return { kind: 'node', exe: path.join(w, 'node.exe'), worker: path.join(engineDir(), 'worker.js'), addons: w, dir: w };
+      }
+      // Linux is only used by the test suite (fake engine)
+      return { kind: 'node', exe: node.execPath || 'node', worker: path.join(engineDir(), 'worker.js'), addons: path.join(engineDir(), 'linux'), dir: engineDir() };
+    }
+
+    /** Is the bundled engine there and runnable? */
+    function check() {
+      var p = paths();
+      if (!fs.existsSync(p.exe)) return { ok: false, code: 'ENGINE_MISSING', path: p.exe };
+      if (p.kind === 'cli' && !isWin) {
+        try { fs.chmodSync(p.exe, 493); } catch (e) { /* read-only install: checked by spawn */ }
+      }
+      return { ok: true, kind: p.kind };
+    }
+
+    function threads() {
+      var n = (os.cpus() || []).length || 4;
+      return Math.max(2, Math.min(8, n - 1));               // leave a core for Premiere
+    }
+
+    /**
+     * opts: {wav, model, dtw:{cli,node}, language, gpu, onProgress(0..1), onLog}
+     * Returns {promise, cancel}. The promise resolves to whisper's JSON.
+     */
+    function transcribe(opts) {
+      var p = paths(), child = null, cancelled = false, outBase = path.join(os.tmpdir(), 'CreativeSubs', 'asr_' + Date.now());
+      try { fs.mkdirSync(path.dirname(outBase), { recursive: true }); } catch (e) { /* exists */ }
+      var log = opts.onLog || function () {};
+
+      function attempt(gpu) {
+        return new Promise(function (resolve, reject) {
+          var args, outFile = outBase + '.json', stderr = '';
+          try { fs.unlinkSync(outFile); } catch (e0) { /* none */ }
+          if (p.kind === 'cli') {
+            args = ['-m', opts.model, '-f', opts.wav, '-l', opts.language || 'ar', '-ojf', '-of', outBase, '-pp',
+              '-t', String(threads()), '-bs', '5', '-bo', '5', '-sns', '-nfa'];
+            if (opts.dtw && opts.dtw.cli) args.push('--dtw', opts.dtw.cli);
+            if (!gpu) args.push('-ng');
+          } else {
+            var job = { model: opts.model, wav: opts.wav, out: outFile, language: opts.language || 'ar', threads: threads(),
+              gpu: gpu, dtw: opts.dtw ? opts.dtw.node : null, addons: p.addons };
+            var jobFile = outBase + '.job.json';
+            fs.writeFileSync(jobFile, JSON.stringify(job));
+            args = [p.worker, jobFile];
+          }
+          log('engine: ' + path.basename(p.exe) + ' ' + args.map(function (a) { return /\s/.test(a) ? '"' + a + '"' : a; }).join(' '));
+          try {
+            child = cp.spawn(p.exe, args, { cwd: p.dir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+          } catch (e1) { reject(err('ENGINE_START', e1.message)); return; }
+          var buf = '';
+          function onData(d) {
+            var s = String(d);
+            stderr += s; if (stderr.length > 20000) stderr = stderr.slice(-20000);
+            buf += s;
+            var lines = buf.split(/\r?\n/); buf = lines.pop();
+            lines.forEach(function (line) {
+              var m = /progress\s*=\s*(\d+(?:\.\d+)?)\s*%/.exec(line);
+              if (m && opts.onProgress) opts.onProgress(Math.min(1, parseFloat(m[1]) / 100));
+              if (/^(cm|error|warn)/i.test(line) || /failed|unable|error/i.test(line)) log(line.slice(0, 300));
+            });
+          }
+          child.stdout.on('data', onData);
+          child.stderr.on('data', onData);
+          child.on('error', function (e2) { reject(err(e2.code === 'EACCES' ? 'ENGINE_BLOCKED' : 'ENGINE_START', e2.message)); });
+          child.on('close', function (code, signal) {
+            child = null;
+            if (cancelled) { reject(err('CANCELLED', 'cancelled')); return; }
+            var json = null;
+            try { json = JSON.parse(fs.readFileSync(outFile, 'utf8')); } catch (e3) { json = null; }
+            try { fs.unlinkSync(outFile); } catch (e4) { /* */ }
+            try { fs.unlinkSync(outBase + '.job.json'); } catch (e5) { /* */ }
+            if (code === 0 && json) { resolve(json); return; }
+            var tail = stderr.slice(-600);
+            var e = err(/cm: MODEL_BAD|failed to (load|read) model|invalid model|bad magic|not a valid/i.test(tail) ? 'MODEL_BAD'
+              : /cm: ENGINE_LOAD/.test(tail) ? 'ENGINE_LOAD'
+              : /cm: AUDIO/.test(tail) ? 'AUDIO'
+              : /out of memory|ErrorOutOfDeviceMemory|bad_alloc/i.test(tail) ? 'OUT_OF_MEMORY'
+              : signal === 'SIGKILL' && isMac ? 'ENGINE_BLOCKED' : 'ENGINE_CRASH', 'exit ' + code + (signal ? ' ' + signal : '') + ': ' + tail);
+            e.gpu = gpu;
+            reject(e);
+          });
+        });
+      }
+
+      var promise = attempt(opts.gpu !== false).catch(function (e) {
+        if (cancelled || e.code === 'CANCELLED' || e.code === 'MODEL_BAD' || e.code === 'AUDIO' || e.code === 'ENGINE_START' || e.code === 'ENGINE_BLOCKED' || !e.gpu) throw e;
+        log('engine: GPU run failed (' + e.code + '), retrying on the CPU');
+        if (opts.onProgress) opts.onProgress(0);
+        return attempt(false);
+      });
+      return {
+        promise: promise,
+        cancel: function () { cancelled = true; if (child) { try { child.kill(); } catch (e) { /* gone */ } } }
+      };
+    }
+
+    function err(code, msg) { var e = new Error(msg); e.code = code; return e; }
+
+    /**
+     * Writes the 16 kHz mono 16-bit WAV handed to the recogniser: only the planned speech chunks,
+     * read in 30 s pieces so long renders never sit in memory.
+     */
+    function writeSpeechWav(WAV, reader, info, plan, outPath) {
+      var SR = 16000, GAP = 0.4, total = 0, i;
+      plan.chunks.forEach(function (c, k) { total += Math.round((c.e - c.s) * SR) + (k ? Math.round(GAP * SR) : 0); });
+      var fd = fs.openSync(outPath, 'w'), pos = 44;
+      var head = new Uint8Array(44), dv = new DataView(head.buffer);
+      function str(o, s) { for (var q = 0; q < 4; q++) head[o + q] = s.charCodeAt(q); }
+      str(0, 'RIFF'); dv.setUint32(4, 36 + total * 2, true); str(8, 'WAVE'); str(12, 'fmt '); dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, SR, true); dv.setUint32(28, SR * 2, true);
+      dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, total * 2, true);
+      fs.writeSync(fd, head, 0, 44, 0);
+      var written = 0;
+      function writeSamples(f32) {
+        var b = new Uint8Array(f32.length * 2), v = new DataView(b.buffer);
+        for (var j = 0; j < f32.length; j++) { var s = Math.max(-1, Math.min(1, f32[j])); v.setInt16(j * 2, s < 0 ? s * 32768 : s * 32767, true); }
+        fs.writeSync(fd, b, 0, b.length, pos); pos += b.length; written += f32.length;
+      }
+      var chain = Promise.resolve();
+      plan.chunks.forEach(function (c, k) {
+        chain = chain.then(function () {
+          if (k) writeSamples(new Float32Array(Math.round(GAP * SR)));
+          var want = Math.round((c.e - c.s) * SR), got = 0, t = c.s;
+          function piece() {
+            if (got >= want) return Promise.resolve();
+            var t1 = Math.min(c.e, t + 30);
+            return WAV.readMono(reader, info, t, t1, SR).then(function (f32) {
+              var n = Math.min(f32.length, want - got);
+              if (n <= 0) { got = want; return; }
+              writeSamples(n === f32.length ? f32 : f32.subarray(0, n));
+              got += n; t = t1;
+              if (t >= c.e) { if (got < want) writeSamples(new Float32Array(want - got)); got = want; }
+              return piece();
+            });
+          }
+          return piece();
+        });
+      });
+      return chain.then(function () {
+        if (written !== total) {                 // keep the header honest whatever rounding did
+          var fix = new Uint8Array(8), fv = new DataView(fix.buffer);
+          fv.setUint32(0, 36 + written * 2, true); fs.writeSync(fd, fix, 0, 4, 4);
+          fv.setUint32(4, written * 2, true); fs.writeSync(fd, fix, 4, 4, 40);
+        }
+        fs.closeSync(fd);
+        return { path: outPath, seconds: written / SR };
+      }, function (e) { try { fs.closeSync(fd); } catch (x) { /* */ } throw e; });
+    }
+
+    return { paths: paths, check: check, transcribe: transcribe, writeSpeechWav: writeSpeechWav, threads: threads };
+  }
+
+  var api = { create: create };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.runner = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

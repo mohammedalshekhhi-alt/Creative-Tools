@@ -1,0 +1,322 @@
+'use strict';
+/*
+ * CreativeSync — the whole sync flow, independent of the UI.
+ * host.call(name, args...) must return a Promise of the parsed JSON a host.jsx function returns.
+ */
+var fs = require('fs');
+var path = require('path');
+var audio = require('./engine/audio.js');
+var sync = require('./engine/sync.js');
+var layout = require('./engine/layout.js');
+
+var STEPS = {
+  read: 'Reading the sequence',
+  engine: 'Preparing the audio engine',
+  decode: 'Checking every clip',
+  features: 'Listening to the audio',
+  match: 'Matching waveforms',
+  local: 'Lining up every take',
+  build: 'Building the synced sequence'
+};
+
+/* ------------------------------------------------------------ storage
+ * Every sync is a history entry: sessions/<id>.json holds the full session, and
+ * history.json holds a small summary per entry so the History list opens instantly.
+ */
+var MAX_HISTORY = 50;
+
+function sessionsDir() {
+  var d = path.join(audio.dataDir(), 'sessions');
+  try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ }
+  return d;
+}
+function safeName(id) { return String(id).replace(/[^A-Za-z0-9_-]/g, '_'); }
+function sessionFile(id) { return path.join(sessionsDir(), safeName(id) + '.json'); }
+function indexFile() { return path.join(audio.dataDir(), 'history.json'); }
+
+function newSessionId() {
+  return 's' + Date.now().toString(36) + Math.floor(Math.random() * 1679616).toString(36);
+}
+
+function summarize(s) {
+  return {
+    id: s.id,
+    createdAt: s.createdAt || 0,
+    updatedAt: s.updatedAt || s.createdAt || 0,
+    project: s.project || null,
+    original: s.original || null,
+    synced: s.synced || null,
+    stats: s.analysis ? { synced: s.analysis.stats.synced, failed: s.analysis.stats.failed + (s.skipped ? s.skipped.length : 0) } : null,
+    timeTaken: s.timeTaken == null ? null : s.timeTaken,
+    clips: s.clips ? s.clips.length : 0
+  };
+}
+
+function writeJsonAtomic(file, data) {
+  var tmp = file + '.tmp';
+  fs.writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data));
+  fs.renameSync(tmp, file);
+}
+
+/** Rebuilds the index from the session files (first run, or a damaged index). */
+function rebuildIndex() {
+  var list = [];
+  try {
+    fs.readdirSync(sessionsDir()).forEach(function (f) {
+      if (!/\.json$/.test(f)) return;
+      try {
+        var s = JSON.parse(fs.readFileSync(path.join(sessionsDir(), f), 'utf8'));
+        if (!s || !s.original) return;
+        s.id = f.replace(/\.json$/, '');
+        list.push(summarize(s));
+      } catch (e) { /* skip unreadable file */ }
+    });
+  } catch (e2) { /* no folder yet */ }
+  list.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+  try { writeJsonAtomic(indexFile(), list); } catch (e3) { /* read-only */ }
+  return list;
+}
+
+function listHistory() {
+  try {
+    var list = JSON.parse(fs.readFileSync(indexFile(), 'utf8'));
+    if (Object.prototype.toString.call(list) === '[object Array]') return list;
+  } catch (e) { /* missing or damaged */ }
+  return rebuildIndex();
+}
+
+function saveSession(session) {
+  if (!session.id) session.id = newSessionId();
+  writeJsonAtomic(sessionFile(session.id), session);
+  var list = listHistory().filter(function (e) { return e.id !== session.id; });
+  list.unshift(summarize(session));
+  list.sort(function (a, b) { return b.updatedAt - a.updatedAt; });
+  var drop = list.slice(MAX_HISTORY);
+  list = list.slice(0, MAX_HISTORY);
+  drop.forEach(function (e) { try { fs.unlinkSync(sessionFile(e.id)); } catch (err) { /* gone */ } });
+  writeJsonAtomic(indexFile(), list);
+}
+
+function loadSession(id) {
+  try {
+    var s = JSON.parse(fs.readFileSync(sessionFile(id), 'utf8'));
+    s.id = s.id || id;
+    return s;
+  } catch (e) { return null; }
+}
+function loadLastSession() {
+  var list = listHistory();
+  return list.length ? loadSession(list[0].id) : null;
+}
+function hasHistory() { return listHistory().length > 0; }
+/** Newest earlier sync of the same original sequence (to carry over colours, nudges, order). */
+function loadSessionFor(originalId) {
+  var list = listHistory();
+  for (var i = 0; i < list.length; i++) {
+    if (list[i].original && list[i].original.id === originalId) return loadSession(list[i].id);
+  }
+  return null;
+}
+function deleteSession(id) {
+  try { fs.unlinkSync(sessionFile(id)); } catch (e) { /* gone */ }
+  writeJsonAtomic(indexFile(), listHistory().filter(function (e) { return e.id !== id; }));
+}
+function clearHistory() {
+  try {
+    fs.readdirSync(sessionsDir()).forEach(function (f) {
+      if (/\.json(\.tmp)?$/.test(f)) { try { fs.unlinkSync(path.join(sessionsDir(), f)); } catch (err) { /* gone */ } }
+    });
+  } catch (e) { /* no folder */ }
+  try { fs.unlinkSync(path.join(audio.dataDir(), 'last-session.json')); } catch (e2) { /* old file, may not exist */ }
+  writeJsonAtomic(indexFile(), []);
+}
+
+/* ------------------------------------------------------------ preferences */
+function prefsPath() { return path.join(audio.dataDir(), 'preferences.json'); }
+function loadPrefs() {
+  try { return JSON.parse(fs.readFileSync(prefsPath(), 'utf8')) || {}; } catch (e) { return {}; }
+}
+function savePrefs(p) { try { writeJsonAtomic(prefsPath(), JSON.stringify(p, null, 1)); } catch (e) { /* read-only */ } }
+function validSetting(key, val) {
+  var opts = layout.SETTING_OPTIONS[key] || [];
+  for (var i = 0; i < opts.length; i++) if (opts[i][0] === val) return true;
+  return false;
+}
+function loadDefaults() {
+  var s = {}, saved = loadPrefs().settings || {};
+  for (var k in layout.DEFAULT_SETTINGS) s[k] = layout.DEFAULT_SETTINGS[k];
+  for (var j in saved) if (s.hasOwnProperty(j) && validSetting(j, saved[j])) s[j] = saved[j];
+  return s;
+}
+function saveDefaults(settings) { var p = loadPrefs(); p.settings = settings; savePrefs(p); }
+function rememberDefaults() { return !!loadPrefs().remember; }
+function getUiLanguage() { var l = loadPrefs().lang; return l === 'ar' || l === 'en' ? l : null; }
+function setUiLanguage(l) { var p = loadPrefs(); p.lang = l === 'ar' ? 'ar' : 'en'; savePrefs(p); }
+function setRememberDefaults(on, settings) {
+  var p = loadPrefs(); p.remember = !!on;
+  if (on && settings) p.settings = settings;
+  savePrefs(p);
+}
+
+function logLine(text) {
+  try {
+    var line = new Date().toISOString() + '  ' + text + '\n';
+    var p = path.join(audio.dataDir(), 'sync.log');
+    try { if (fs.statSync(p).size > 2000000) fs.writeFileSync(p, ''); } catch (e) { /* new */ }
+    fs.appendFileSync(p, line);
+  } catch (e2) { /* ignore */ }
+}
+function readLog() {
+  try { return fs.readFileSync(path.join(audio.dataDir(), 'sync.log'), 'utf8').split('\n').slice(-400).join('\n'); } catch (e) { return ''; }
+}
+
+/* ------------------------------------------------------------ plan + build */
+
+function syncedName(originalName) { return String(originalName).replace(/( \(Synced\)( \d+)?)+$/, '') + ' (Synced)'; }
+
+function makePlan(session) {
+  return layout.buildPlan({
+    seq: session.seq,
+    clips: session.clips,
+    analysis: session.analysis,
+    settings: session.settings,
+    overrides: session.overrides
+  });
+}
+
+function buildPayload(session, plan) {
+  return {
+    originalId: session.original.id,
+    syncedId: session.synced ? session.synced.id : null,
+    name: session.synced ? session.synced.name : syncedName(session.original.name),
+    needV: plan.needV, needA: plan.needA,
+    items: plan.items, muteTracks: plan.muteTracks, deleteCamAudio: plan.deleteCamAudio,
+    unlinkItems: plan.unlinkItems, links: plan.links, labels: plan.labels, markers: plan.markers,
+    outAdjust: session.build ? session.build.outAdjust : 0,
+    outAdjustChecked: !!(session.build && session.build.outAdjustChecked)
+  };
+}
+
+function applyBuild(host, session, plan) {
+  return host.call('build', JSON.stringify(buildPayload(session, plan))).then(function (res) {
+    if (!res.ok) throw new Error(res.error || 'Premiere could not build the sequence.');
+    session.synced = { id: res.syncedId, name: res.syncedName };
+    session.build = {
+      outAdjust: res.outAdjust, outAdjustChecked: res.outAdjustChecked, ioMode: res.ioMode,
+      placed: res.placed, failures: res.failures || [], warnings: res.warnings || [], tracks: res.tracks
+    };
+    session.plan = { lanes: plan.lanes, order: plan.order, counts: plan.counts };
+    session.updatedAt = Date.now();
+    logLine('build ' + session.synced.name + ': placed ' + res.placed + ', failures ' + (res.failures || []).length +
+      ', io ' + res.ioMode + ', outAdjust ' + res.outAdjust + (res.warnings && res.warnings.length ? ', warnings: ' + res.warnings.join(' | ') : ''));
+    saveSession(session);
+    return session;
+  });
+}
+
+/** Re-plans and rebuilds after a change in the report (settings, order, colour, nudge, link). */
+function rebuild(host, session) {
+  var plan = makePlan(session);
+  // keep the user's order stable from now on
+  session.overrides = session.overrides || {};
+  session.overrides.order = plan.order;
+  return applyBuild(host, session, plan);
+}
+
+/** Parallel ffmpeg decodes: leave cores free for Premiere on small machines. */
+function decodeConcurrency() {
+  var cpu = 2;
+  try { cpu = require('os').cpus().length || 2; } catch (e) { /* default */ }
+  if (cpu <= 2) return 1;
+  if (cpu <= 4) return 2;
+  return 3;
+}
+
+/* ------------------------------------------------------------ full run */
+
+/**
+ * opts: { host, onStep(stepKey, label, fraction), isCancelled() }
+ */
+function runSync(opts) {
+  var host = opts.host;
+  var onStep = opts.onStep || function () {};
+  var isCancelled = opts.isCancelled || function () { return false; };
+  var t0 = Date.now();
+  var session = null;
+  function step(key, frac) { onStep(key, STEPS[key], frac == null ? null : frac); }
+  function checkCancel() { if (isCancelled()) throw new Error('cancelled'); }
+
+  step('read', 0);
+  return host.call('readSequence').then(function (read) {
+    if (!read.ok) throw new Error(read.error);
+    checkCancel();
+    if (!read.clips.length) {
+      var why = read.skipped && read.skipped.length ? ' (' + read.skipped.length + ' skipped: ' + read.skipped[0].reason + ')' : '';
+      throw new Error('No clips with media found in "' + read.sequence.name + '"' + why + '.');
+    }
+    var previous = loadSessionFor(read.sequence.id);
+    session = {
+      version: 2,
+      id: newSessionId(),
+      createdAt: Date.now(),
+      project: read.project || null,
+      original: { id: read.sequence.id, name: read.sequence.name },
+      synced: null, // a new press always makes a new synced sequence, so nothing you edited is overwritten
+      seq: { ticksPerFrame: read.sequence.ticksPerFrame },
+      clips: read.clips,
+      skipped: read.skipped || [],
+      usedSelection: read.usedSelection,
+      settings: loadDefaults(),
+      overrides: previous && previous.overrides ? { devices: previous.overrides.devices || {} } : {},
+      build: previous && previous.build ? { outAdjust: previous.build.outAdjust, outAdjustChecked: previous.build.outAdjustChecked } : null
+    };
+    logLine('sync start: "' + read.sequence.name + '", ' + read.clips.length + ' clips' + (read.usedSelection ? ' (selection)' : ''));
+    step('engine', 0);
+    return audio.ensureFfmpeg(function (f) { step('engine', f); });
+  }).then(function (ffmpeg) {
+    checkCancel();
+    var clips = session.clips.map(function (c) {
+      return {
+        key: c.key, name: c.name, path: c.path, kind: c.kind,
+        inSec: Number(c.inTicks) / layout.TPS, outSec: Number(c.outTicks) / layout.TPS
+      };
+    });
+    return sync.analyze(clips, {
+      ffmpeg: ffmpeg,
+      isCancelled: isCancelled,
+      concurrency: decodeConcurrency(),
+      log: logLine
+    }, function (p) { step(p.step, p.total ? p.done / p.total : null); });
+  }).then(function (analysis) {
+    checkCancel();
+    session.analysis = analysis;
+    analysis.clips.forEach(function (c) {
+      if (!c.synced) logLine('  not synced: ' + c.name + ' (' + c.reason + (c.error ? ': ' + c.error : '') + ')');
+    });
+    if (!analysis.stats.synced) {
+      throw new Error('None of the clips could be matched by their audio. Make sure the cameras recorded sound.');
+    }
+    step('build', 0);
+    var plan = makePlan(session);
+    session.overrides.order = plan.order;
+    return applyBuild(host, session, plan);
+  }).then(function (s) {
+    s.timeTaken = (Date.now() - t0) / 1000;
+    saveSession(s);
+    try { audio.pruneCache(2e9, 30); } catch (e) { /* housekeeping only */ }
+    logLine('sync done in ' + s.timeTaken.toFixed(1) + 's: ' + s.analysis.stats.synced + ' synced, ' + s.analysis.stats.failed + ' not synced');
+    return s;
+  }, function (err) {
+    logLine('sync failed: ' + (err && err.message));
+    throw err;
+  });
+}
+
+module.exports = {
+  STEPS: STEPS, runSync: runSync, rebuild: rebuild, makePlan: makePlan,
+  listHistory: listHistory, loadSession: loadSession, loadLastSession: loadLastSession, hasHistory: hasHistory,
+  deleteSession: deleteSession, clearHistory: clearHistory, saveSession: saveSession,
+  loadDefaults: loadDefaults, saveDefaults: saveDefaults, rememberDefaults: rememberDefaults, setRememberDefaults: setRememberDefaults,
+  getUiLanguage: getUiLanguage, setUiLanguage: setUiLanguage,
+  readLog: readLog, logLine: logLine, layout: layout, audio: audio
+};

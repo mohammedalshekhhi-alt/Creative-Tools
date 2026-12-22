@@ -1,0 +1,131 @@
+/*
+ * CreativeCut — bridge to Premiere (CSInterface) and to the local disk (Node, CEP mixed context).
+ * A browser preview can replace window.CC.bridge before app.js runs.
+ */
+(function (root) {
+  'use strict';
+  root.CC = root.CC || {};
+  if (root.CC.bridge) return;                      // preview/test bridge already installed
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var nodeRequire = (typeof root.require === 'function') ? root.require
+    : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var fs = null, path = null, os = null, BufferCtor = null;
+  try {
+    if (nodeRequire) { fs = nodeRequire('fs'); path = nodeRequire('path'); os = nodeRequire('os'); BufferCtor = nodeRequire('buffer').Buffer; }
+  } catch (e) { fs = null; }
+
+  var log = [];
+  function note(line) {
+    log.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+    if (log.length > 300) log.shift();
+  }
+
+  // Safe ExtendScript literal: JSON plus escaped line/paragraph separators (illegal in ES3 strings)
+  function literal(v) {
+    return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  }
+
+  function evalRaw(src) {
+    return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); });
+  }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var src = fn + '(' + (arg === undefined ? '' : literal(arg)) + ')';
+    var t0 = Date.now();
+    return evalRaw(src).then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); }
+      catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/cut/
+  function extPath() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/cut' : '.'; }
+
+  /** Loads host.jsx if Premiere did not (e.g. after a panel reload). */
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof cc_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extPath() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof cc_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  function dataDir() {
+    if (!fs) return null;
+    var base = cs ? cs.getSystemPath(SystemPath.USER_DATA) : os.homedir();
+    var dir = path.join(base, 'CreativeCut');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ }
+    return dir;
+  }
+
+  var store = {
+    read: function (name, fallback) {
+      try {
+        if (fs) {
+          var f = path.join(dataDir(), name + '.json');
+          if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, 'utf8'));
+          return fallback;
+        }
+        var v = root.localStorage.getItem('cc.' + name);
+        return v ? JSON.parse(v) : fallback;
+      } catch (e) { note('store read ' + name + ': ' + e.message); return fallback; }
+    },
+    write: function (name, value) {
+      try {
+        var s = JSON.stringify(value);
+        if (fs) {
+          var f = path.join(dataDir(), name + '.json'), tmp = f + '.tmp';
+          fs.writeFileSync(tmp, s, 'utf8');
+          fs.renameSync(tmp, f);                    // atomic: never a half-written file
+          return true;
+        }
+        root.localStorage.setItem('cc.' + name, s);
+        return true;
+      } catch (e) { note('store write ' + name + ': ' + e.message); return false; }
+    }
+  };
+
+  function tempWavPath() {
+    var dir = path.join(os.tmpdir(), 'CreativeCut');
+    try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ }
+    // clear renders left behind by a crash (older than a day)
+    try {
+      var now = Date.now();
+      fs.readdirSync(dir).forEach(function (n) {
+        var p = path.join(dir, n);
+        try { if (now - fs.statSync(p).mtimeMs > 864e5) fs.unlinkSync(p); } catch (e2) { /* in use */ }
+      });
+    } catch (e3) { /* ignore */ }
+    return path.join(dir, 'render_' + Date.now() + '.wav');
+  }
+
+  function openReader(file) { return root.CC.wav.nodeFileReader(fs, file, BufferCtor); }
+  function removeFile(file) { try { if (file && fs) fs.unlinkSync(file); } catch (e) { /* gone */ } }
+  function presetPaths() { return [path.join(extPath(), 'presets', 'cc_wav_mono_16k.epr')]; }
+
+  /** file:// URL of a rendered WAV, for the waveform preview player. */
+  function audioUrl(file) {
+    if (!file) return null;
+    var parts = String(file).replace(/\\/g, '/').split('/');
+    var enc = parts.map(function (seg, i) { return (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg); }).join('/');
+    return 'file://' + (enc.charAt(0) === '/' ? '' : '/') + enc;
+  }
+
+  root.CC.bridge = {
+    inCEP: inCEP, hasNode: !!fs, call: call, ensureHost: ensureHost, store: store, note: note,
+    getLog: function () { return log.slice(); },
+    tempWavPath: tempWavPath, openReader: openReader, removeFile: removeFile, presetPaths: presetPaths,
+    onUnload: function (fn) { root.addEventListener('beforeunload', fn); },
+    audioUrl: audioUrl,
+    hostLocale: function () { try { return cs ? cs.hostEnvironment.appUILocale : navigator.language; } catch (e) { return 'en_US'; } }
+  };
+})(this);

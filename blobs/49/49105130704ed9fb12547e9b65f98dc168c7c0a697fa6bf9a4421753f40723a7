@@ -1,0 +1,136 @@
+/*
+ * CreativeSubs — speech models: catalog, download (resumable, redirects, mirror), checks.
+ * Models are whisper.cpp ggml files, downloaded once from Hugging Face (free, no account).
+ */
+(function (root) {
+  'use strict';
+
+  var BASE = ['https://huggingface.co/ggerganov/whisper.cpp/resolve/main/', 'https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/'];
+  var CATALOG = [
+    { id: 'turbo', file: 'ggml-large-v3-turbo-q5_0.bin', mb: 547, dtwCli: 'large.v3.turbo', dtwNode: 'large-v3-turbo', recommended: true },
+    { id: 'small', file: 'ggml-small-q5_1.bin', mb: 181, dtwCli: 'small', dtwNode: 'small' },
+    { id: 'large', file: 'ggml-large-v3-q5_0.bin', mb: 1031, dtwCli: 'large.v3', dtwNode: 'large-v3' }
+  ];
+
+  function create(node, dir, opts) {
+    var fs = node.fs, path = node.path, https = node.https, http = node.http, WORDS = node.words;
+    var bases = (opts && opts.bases) || BASE;
+
+    function ensureDir() { try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { /* exists */ } return dir; }
+    function fileOf(m) { return path.join(dir, m.file); }
+    function byId(id) { for (var i = 0; i < CATALOG.length; i++) if (CATALOG[i].id === id) return CATALOG[i]; return null; }
+
+    /** Reads a model header; null when it is not a whisper.cpp model. */
+    function inspect(file) {
+      try {
+        var fd = fs.openSync(file, 'r'), b = new Uint8Array(64);
+        fs.readSync(fd, b, 0, 64, 0); fs.closeSync(fd);
+        var info = WORDS.ggmlInfo(b);
+        if (info) info.bytes = fs.statSync(file).size;
+        return info;
+      } catch (e) { return null; }
+    }
+
+    /** Installed catalog models + a model file the user picked. */
+    function list(custom) {
+      var out = CATALOG.map(function (m) {
+        var f = fileOf(m), ok = false, size = 0;
+        try { var st = fs.statSync(f); size = st.size; ok = st.size > m.mb * 0.9 * 1048576 && !!inspect(f); } catch (e) { ok = false; }
+        var part = 0;
+        try { part = fs.statSync(f + '.part').size; } catch (e2) { part = 0; }
+        return { id: m.id, file: f, mb: m.mb, installed: ok, partial: part, recommended: !!m.recommended, dtw: { cli: m.dtwCli, node: m.dtwNode } };
+      });
+      if (custom) {
+        var info = inspect(custom);
+        out.push({ id: 'custom', file: custom, mb: info ? Math.round(info.bytes / 1048576) : 0, installed: !!info, custom: true,
+          kind: info ? info.kind : null, dtw: info && info.dtwCli ? { cli: info.dtwCli, node: info.dtwNode } : null });
+      }
+      return out;
+    }
+
+    function request(url, headers, hops) {
+      return new Promise(function (resolve, reject) {
+        if (hops > 8) { reject(code('DOWNLOAD_REDIRECTS', 'too many redirects')); return; }
+        var lib = /^https:/.test(url) ? https : http;
+        var req = lib.get(url, { headers: headers }, function (res) {
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+            res.resume();
+            var next = res.headers.location;
+            if (!/^https?:/.test(next)) { var u = new URL(url); next = u.origin + (next.charAt(0) === '/' ? '' : '/') + next; }
+            resolve(request(next, headers, hops + 1));
+            return;
+          }
+          resolve({ res: res, req: req });
+        });
+        req.setTimeout(30000, function () { req.destroy(code('DOWNLOAD_TIMEOUT', 'no answer in 30 s')); });
+        req.on('error', reject);
+      });
+    }
+
+    /**
+     * Downloads a catalog model. onProgress(doneBytes, totalBytes). Returns {promise, cancel}.
+     * Resumes a previous .part file; tries the mirror when the main site fails.
+     */
+    function download(id, onProgress) {
+      var m = byId(id), cancelled = false, active = null;
+      if (!m) return { promise: Promise.reject(code('UNKNOWN_MODEL', id)), cancel: function () {} };
+      ensureDir();
+      var dest = fileOf(m), part = dest + '.part';
+      function attempt(k) {
+        var have = 0;
+        try { have = fs.statSync(part).size; } catch (e) { have = 0; }
+        var headers = { 'User-Agent': 'CreativeSubs/1.0' };
+        if (have > 0) headers.Range = 'bytes=' + have + '-';
+        return request(bases[k] + m.file, headers, 0).then(function (r) {
+          var res = r.res; active = r.req;
+          if (res.statusCode === 416) { res.resume(); have = 0; try { fs.unlinkSync(part); } catch (e1) { /* */ } return attempt(k); }
+          if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); throw code('DOWNLOAD_HTTP', 'HTTP ' + res.statusCode); }
+          if (res.statusCode === 200) have = 0;                // server ignored the range: start over
+          var len = parseInt(res.headers['content-length'] || '0', 10), total = len ? len + have : 0;
+          return new Promise(function (resolve, reject) {
+            var out = fs.createWriteStream(part, { flags: have ? 'a' : 'w' }), done = have, lastTick = 0;
+            res.on('data', function (chunk) {
+              done += chunk.length;
+              var now = Date.now();
+              if (onProgress && now - lastTick > 200) { lastTick = now; onProgress(done, total); }
+            });
+            res.on('error', reject);
+            res.pipe(out);
+            out.on('error', reject);
+            out.on('finish', function () {
+              if (cancelled) { reject(code('CANCELLED', 'cancelled')); return; }
+              if (total && done < total) { reject(code('DOWNLOAD_SHORT', 'connection closed early')); return; }
+              if (onProgress) onProgress(done, total || done);
+              resolve();
+            });
+            res.on('aborted', function () { reject(code(cancelled ? 'CANCELLED' : 'DOWNLOAD_SHORT', 'aborted')); });
+          });
+        });
+      }
+      var promise = attempt(0).catch(function (e) {
+        if (cancelled || e.code === 'CANCELLED' || bases.length < 2) throw e;
+        return attempt(1);                                       // mirror
+      }).then(function () {
+        if (!inspect(part)) { try { fs.unlinkSync(part); } catch (e) { /* */ } throw code('MODEL_BAD', 'downloaded file is not a whisper model'); }
+        try { fs.unlinkSync(dest); } catch (e2) { /* none */ }
+        fs.renameSync(part, dest);
+        return { file: dest };
+      });
+      return {
+        promise: promise,
+        cancel: function () { cancelled = true; if (active) { try { active.destroy(code('CANCELLED', 'cancelled')); } catch (e) { /* */ } } }
+      };
+    }
+
+    function remove(id) { var m = byId(id); if (!m) return; try { fs.unlinkSync(fileOf(m)); } catch (e) { /* */ } try { fs.unlinkSync(fileOf(m) + '.part'); } catch (e2) { /* */ } }
+
+    function code(c, msg) { var e = new Error(msg); e.code = c; return e; }
+
+    return { list: list, download: download, inspect: inspect, remove: remove, dir: dir, urlOf: function (id) { var m = byId(id); return m ? bases[0] + m.file : ''; } };
+  }
+
+  var api = { create: create, CATALOG: CATALOG, BASE: BASE };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.models = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

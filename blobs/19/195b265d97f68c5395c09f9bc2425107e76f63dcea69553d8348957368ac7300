@@ -1,0 +1,109 @@
+/*
+ * CreativeCut — cut pipeline orchestration (panel side).
+ * `host.call(fn, arg)` must return a Promise of the parsed JSON reply from host.jsx.
+ * The same code runs in the CEP panel and in the Node test harness.
+ */
+(function (root, factory) {
+  var api = factory();
+  // Always publish on the global object: CEP's Node "mixed context" also defines `module`,
+  // so a module-first wrapper would hide the API from the panel.
+  if (root) { root.CC = root.CC || {}; root.CC.pipeline = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this), function () {
+  'use strict';
+
+  var BATCH = { razor: 40, apply: 60, compact: 80, relink: 50 };
+  // progress weights per phase (sum = 1)
+  var W = { begin: 0.05, razor: 0.45, apply: 0.12, compact: 0.28, relink: 0.07, verify: 0.03 };
+
+  function HostError(reply, stage) {
+    var e = new Error((reply && reply.msg) || 'Host error');
+    e.code = (reply && reply.code) || 'HOST';
+    e.stage = stage;
+    e.reply = reply;
+    return e;
+  }
+
+  function must(reply, stage) {
+    if (!reply || reply.ok !== true) throw HostError(reply, stage);
+    return reply;
+  }
+
+  /** Runs a batched host phase until it reports finished. */
+  function loop(host, fn, batch, stage, onProgress, isCancelled) {
+    function next() {
+      if (isCancelled && isCancelled()) {
+        var e = new Error('Cancelled'); e.code = 'CANCELLED'; e.stage = stage; return Promise.reject(e);
+      }
+      return host.call(fn, batch).then(function (r) {
+        must(r, stage);
+        if (onProgress) onProgress(stage, r.total ? r.done / r.total : 1, r);
+        return r.finished ? r : next();
+      });
+    }
+    return next();
+  }
+
+  /**
+   * plan: {seqId, regions:[[sf,ef],...], mode, backup, backupLabel}
+   * hooks: {onProgress(fraction, stage, detail), isCancelled()}
+   */
+  function cut(host, plan, hooks) {
+    hooks = hooks || {};
+    var report = { begin: null, end: null, verify: null, backup: null, mode: plan.mode };
+    function progress(stage, frac, detail) {
+      var before = 0, keys = ['begin', 'razor', 'apply', 'compact', 'relink', 'verify'];
+      for (var i = 0; i < keys.length && keys[i] !== stage; i++) before += W[keys[i]];
+      if (hooks.onProgress) hooks.onProgress(Math.min(1, before + W[stage] * frac), stage, detail);
+    }
+    var cancelled = hooks.isCancelled;
+    // once clips start being removed we never stop half-way (would leave gaps)
+    var allowCancel = function () { return cancelled ? cancelled() : false; };
+
+    return host.call('cc_cutBegin', plan).then(function (r) {
+      must(r, 'begin');
+      report.begin = r;
+      report.backup = r.backup || null;
+      progress('begin', 1, r);
+      return loop(host, 'cc_cutRazor', BATCH.razor, 'razor', progress, allowCancel);
+    }).then(function () {
+      return loop(host, 'cc_cutApply', BATCH.apply, 'apply', progress, null);
+    }).then(function () {
+      if (plan.mode !== 'remove') { progress('compact', 1); return null; }
+      return loop(host, 'cc_cutCompact', BATCH.compact, 'compact', progress, null);
+    }).then(function () {
+      return loop(host, 'cc_cutRelink', BATCH.relink, 'relink', progress, null);
+    }).then(function () {
+      return host.call('cc_cutVerify');
+    }).then(function (v) {
+      must(v, 'verify');
+      report.verify = v;
+      progress('verify', 1, v);
+      return host.call('cc_cutEnd');
+    }).then(function (end) {
+      report.end = end;
+      return report;
+    }).catch(function (err) {
+      // always clear host state; keep the backup info for the UI
+      return host.call('cc_cutEnd').then(function () { throw err; }, function () { throw err; });
+    }).catch(function (err) {
+      err.backup = report.backup;
+      err.report = report;
+      throw err;
+    });
+  }
+
+  /** Frame ranges -> host plan. */
+  function buildPlan(seqId, frameRanges, mode, opts) {
+    opts = opts || {};
+    return {
+      seqId: seqId,
+      regions: frameRanges.map(function (r) { return [r.sf, r.ef]; }),
+      mode: mode,
+      backup: opts.backup !== false,
+      backupLabel: opts.backupLabel || ''
+    };
+  }
+
+  return { cut: cut, buildPlan: buildPlan, BATCH: BATCH };
+});

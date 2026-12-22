@@ -1,0 +1,117 @@
+/*
+ * CreativeLook — camera log curves and gamuts, from the makers' published formulas.
+ * decode(x): x is the value Premiere hands a LUT (0–1); returns scene-linear light with 18% grey = 0.18.
+ */
+(function (root) {
+  'use strict';
+
+  var P10 = function (v) { return Math.pow(10, v); };
+
+  // Camera files are video range: Premiere maps code 64…940 (10-bit) to 0…1. The formulas use code/1023.
+  function legal(x) { return (64 + 876 * x) / 1023; }
+
+  var G = {
+    sgamut3cine: { primaries: [[0.766, 0.275], [0.225, 0.8], [0.089, -0.087]], white: [0.3127, 0.329] },
+    sgamut3: { primaries: [[0.73, 0.28], [0.14, 0.855], [0.1, -0.05]], white: [0.3127, 0.329] },
+    vgamut: { primaries: [[0.73, 0.28], [0.165, 0.84], [0.1, -0.03]], white: [0.3127, 0.329] },
+    cinema: { primaries: [[0.74, 0.27], [0.17, 1.14], [0.08, -0.1]], white: [0.3127, 0.329] },
+    rec2020: { primaries: [[0.708, 0.292], [0.17, 0.797], [0.131, 0.046]], white: [0.3127, 0.329] },
+    rec709: { primaries: [[0.64, 0.33], [0.3, 0.6], [0.15, 0.06]], white: [0.3127, 0.329] },
+    awg3: { primaries: [[0.684, 0.313], [0.221, 0.848], [0.0861, -0.102]], white: [0.3127, 0.329] },
+    awg4: { primaries: [[0.7347, 0.2653], [0.1424, 0.8576], [0.0991, -0.0308]], white: [0.3127, 0.329] },
+    rwg: { primaries: [[0.780308, 0.304253], [0.121595, 1.493994], [0.095612, -0.084589]], white: [0.3127, 0.329] },
+    bmdwg: { primaries: [[0.7177215, 0.3171181], [0.228041, 0.861569], [0.1005841, -0.0820452]], white: [0.312717, 0.3290312] },
+    dgamut: { primaries: [[0.71, 0.31], [0.21, 0.88], [0.09, -0.08]], white: [0.3127, 0.329] }
+  };
+
+  // ---------------- curves (t = code/1023 unless noted)
+  function slog3(t) {
+    return t >= 171.2102946929 / 1023 ? P10((t * 1023 - 420) / 261.5) * 0.19 - 0.01 : (t * 1023 - 95) * 0.01125 / (171.2102946929 - 95);
+  }
+  function slog1(x) {          // S-Log: the formula works on the 0–1 video value itself
+    var v = x >= 0.030001222851889303 ? P10((x - 0.616596 - 0.03) / 0.432699) - 0.037584 : (x - 0.030001222851889303) / 5;
+    return v * 0.9;
+  }
+  function slog2(x) { return 219 * slog1(x) / 155; }
+  function vlog(t) { return t < 0.181 ? (t - 0.125) / 5.6 : P10((t - 0.598206) / 0.241514) - 0.00873; }
+  function clog(t) {
+    var v = t < 0.12512248 ? -(P10((0.12512248 - t) / 0.45310179) - 1) / 10.1596 : (P10((t - 0.12512248) / 0.45310179) - 1) / 10.1596;
+    return v * 0.9;
+  }
+  function clog2(t) {
+    var v = t < 0.092864125 ? -(P10((0.092864125 - t) / 0.24136077) - 1) / 87.09937546 : (P10((t - 0.092864125) / 0.24136077) - 1) / 87.09937546;
+    return v * 0.9;
+  }
+  function clog3(t) {
+    var v;
+    if (t < 0.097465473) v = -(P10((0.12783901 - t) / 0.36726845) - 1) / 14.98325;
+    else if (t <= 0.15277891) v = (t - 0.12512219) / 1.9754798;
+    else v = (P10((t - 0.12240537) / 0.36726845) - 1) / 14.98325;
+    return v * 0.9;
+  }
+  function flogWith(k) { return function (t) { return t < k.cut2 ? (t - k.f) / k.e : P10((t - k.d) / k.c) / k.a - k.b / k.a; }; }
+  var flog = flogWith({ cut2: 0.100537775223865, a: 0.555556, b: 0.009468, c: 0.344676, d: 0.790453, e: 8.735631, f: 0.092864 });
+  var flog2 = flogWith({ cut2: 0.100686685370811, a: 5.555556, b: 0.064829, c: 0.245281, d: 0.384316, e: 8.799461, f: 0.092864 });
+  function nlog(t) {
+    var a = 0.635386119257087, b = 0.0075, c = 0.1466275659824047, d = 0.6050830889540567, cut2 = 0.4418377321603128;
+    return t < cut2 ? Math.pow(t / a, 3) - b : Math.exp((t - d) / c);
+  }
+  function logc3(t) {        // ALEXA LogC3, EI 800
+    var cut = 0.010591, a = 5.555556, b = 0.052272, c = 0.24719, d = 0.385537, e = 5.367655, f = 0.092809;
+    return t > e * cut + f ? (P10((t - d) / c) - b) / a : (t - f) / e;
+  }
+  function logc4(t) {
+    var a = 2231.8263090676883, b = 0.9071358748778103, c = 0.09286412512218964, s = 0.1135972086105891, tt = -0.01805699611991131;
+    return t >= 0 ? (Math.pow(2, 14 * (t - c) / b + 6) - 64) / a : t * s + tt;
+  }
+  function log3g10(y) {
+    var a = 0.224282, b = 155.975327, c = 0.01, g = 15.1927;
+    return y < 0 ? y / g - c : (P10(y / a) - 1) / b - c;
+  }
+  function bmdfilm5(y) {
+    var A = 0.08692876065491224, B = 0.005494072432257808, C = 0.5300133392291939, D = 8.283605932402494, E = 0.09246575342465753, LIN_CUT = 0.005;
+    return y < D * LIN_CUT + E ? (y - E) / D : Math.exp((y - C) / A) - B;
+  }
+  function dlog(y) { return y <= 0.14 ? (y - 0.0929) / 6.025 : (P10(3.89616 * y - 2.27752) - 0.0108) / 0.9892; }
+  function applelog(P) {
+    var R0 = -0.05641088, Rt = 0.01, sigma = 47.28711236, beta = 0.00964052, gamma = 0.08550479, delta = 0.69336945, Pt = sigma * (Rt - R0) * (Rt - R0);
+    if (P >= Pt) return Math.pow(2, (P - delta) / gamma) - beta;
+    if (P >= 0) return Math.sqrt(P / sigma) + R0;
+    return R0;
+  }
+
+  // in: 'code' → the curve works on code/1023 (convert from video range); 'video' → on the 0–1 video value itself
+  var PROFILES = [
+    { id: 'slog3-sg3c', brand: 'Sony', name: 'S-Log3 / S-Gamut3.Cine', curve: slog3, gamut: G.sgamut3cine, in: 'code' },
+    { id: 'slog3-sg3', brand: 'Sony', name: 'S-Log3 / S-Gamut3', curve: slog3, gamut: G.sgamut3, in: 'code' },
+    { id: 'slog2-sg', brand: 'Sony', name: 'S-Log2 / S-Gamut', curve: slog2, gamut: G.sgamut3, in: 'video' },
+    { id: 'clog3', brand: 'Canon', name: 'Canon Log 3 / Cinema Gamut', curve: clog3, gamut: G.cinema, in: 'code' },
+    { id: 'clog2', brand: 'Canon', name: 'Canon Log 2 / Cinema Gamut', curve: clog2, gamut: G.cinema, in: 'code' },
+    { id: 'clog', brand: 'Canon', name: 'Canon Log / Rec.709', curve: clog, gamut: G.rec709, in: 'code' },
+    { id: 'vlog', brand: 'Panasonic', name: 'V-Log / V-Gamut', curve: vlog, gamut: G.vgamut, in: 'code' },
+    { id: 'flog2', brand: 'Fujifilm', name: 'F-Log2 / F-Gamut', curve: flog2, gamut: G.rec2020, in: 'code' },
+    { id: 'flog', brand: 'Fujifilm', name: 'F-Log / F-Gamut', curve: flog, gamut: G.rec2020, in: 'code' },
+    { id: 'nlog', brand: 'Nikon', name: 'N-Log / N-Gamut', curve: nlog, gamut: G.rec2020, in: 'code' },
+    { id: 'applelog', brand: 'Apple', name: 'Apple Log (iPhone)', curve: applelog, gamut: G.rec2020, in: 'code' },
+    { id: 'dlog', brand: 'DJI', name: 'D-Log / D-Gamut', curve: dlog, gamut: G.dgamut, in: 'code' },
+    { id: 'bmdfilm5', brand: 'Blackmagic', name: 'Blackmagic Film Gen 5', curve: bmdfilm5, gamut: G.bmdwg, in: 'code' },
+    { id: 'logc4', brand: 'ARRI', name: 'LogC4 / AWG4', curve: logc4, gamut: G.awg4, in: 'code' },
+    { id: 'logc3', brand: 'ARRI', name: 'LogC3 / AWG3 (EI 800)', curve: logc3, gamut: G.awg3, in: 'code' },
+    { id: 'log3g10', brand: 'RED', name: 'Log3G10 / REDWideGamutRGB', curve: log3g10, gamut: G.rwg, in: 'code' },
+    { id: 'rec709', brand: '', name: 'Rec.709', curve: null, gamut: G.rec709, in: 'display' },
+    { id: 'custom', brand: '', name: 'Camera LUT', curve: null, gamut: G.rec709, in: 'lut' }
+  ];
+
+  function byId(id) { for (var i = 0; i < PROFILES.length; i++) if (PROFILES[i].id === id) return PROFILES[i]; return null; }
+
+  /** Scene-linear light (0.18 = mid grey) for a value Premiere hands the LUT. full: the footage is full range (RAW). */
+  function decode(p, x, full) {
+    if (p.in === 'video') return p.curve(full ? (x * 1023 - 64) / 876 : x);
+    return p.curve(full ? x : legal(x));
+  }
+
+  var api = { PROFILES: PROFILES, GAMUTS: G, byId: byId, decode: decode, legal: legal };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CL = root.CL || {}; root.CL.logs = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

@@ -1,0 +1,508 @@
+'use strict';
+/*
+ * CreativeSync — audio matching.
+ *
+ * 1. decode every clip's used audio to 8 kHz mono PCM (cached)
+ * 2. onset features at 100 frames/s
+ * 3. grow "islands": the longest clip is the anchor; every other clip is matched
+ *    against the island's composite feature track (normalised cross-correlation).
+ *    Confident matches are refined to sub-millisecond precision with GCC-PHAT
+ *    against the best overlapping clip, then added to the composite.
+ * 4. per camera/audio pair, a local offset is measured on the overlap so audio
+ *    cut under each take stays in phase even when device clocks drift.
+ */
+var fft = require('./fft.js');
+var audio = require('./audio.js');
+
+var SR = audio.SR, FPS = audio.FPS;
+
+var CFG = {
+  minClipSec: 1.5,
+  minOverlapSec: 2.0,
+  minOverlapFrac: 0.35,
+  acceptZ: 7.5,
+  acceptRatio: 1.18,
+  acceptNcc: 0.08,
+  refineMaxLagSec: 0.06,
+  refineWinSec: 20,
+  localMaxLagSec: 0.15,
+  localWinSec: 20,
+  gccMinPsr: 8,
+  gccBeta: 0.8,
+  localFeatLagSec: 0.25
+};
+
+/* ------------------------------------------------------------ helpers */
+
+function median(arr) {
+  var a = Array.prototype.slice.call(arr).sort(function (x, y) { return x - y; });
+  var m = a.length >> 1;
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function prefixSq(arr) {
+  var p = new Float64Array(arr.length + 1);
+  for (var i = 0; i < arr.length; i++) p[i + 1] = p[i] + arr[i] * arr[i];
+  return p;
+}
+
+/* ------------------------------------------------------------ islands */
+
+function Island(id) {
+  this.id = id;
+  this.lo = 0; this.hi = 0;          // covered frame range (island frames)
+  this.cap = 0; this.base = 0;       // array index = frame - base
+  this.sum = new Float64Array(0);
+  this.cnt = new Uint16Array(0);
+  this.members = [];
+}
+
+Island.prototype.ensure = function (lo, hi) {
+  if (this.cap && lo >= this.base && hi <= this.base + this.cap) return;
+  var newLo = Math.min(lo, this.members.length ? this.lo : lo);
+  var newHi = Math.max(hi, this.members.length ? this.hi : hi);
+  var pad = Math.max(6000, Math.floor((newHi - newLo) * 0.25));
+  var base = newLo - pad, cap = (newHi - newLo) + 2 * pad;
+  var sum = new Float64Array(cap), cnt = new Uint16Array(cap);
+  if (this.cap) {
+    for (var f = this.lo; f < this.hi; f++) {
+      sum[f - base] = this.sum[f - this.base];
+      cnt[f - base] = this.cnt[f - this.base];
+    }
+  }
+  this.sum = sum; this.cnt = cnt; this.base = base; this.cap = cap;
+};
+
+Island.prototype.add = function (clip, posSec, info) {
+  var startF = Math.round(posSec * FPS);
+  var feat = clip.feat, n = feat.length;
+  this.ensure(startF, startF + n);
+  for (var i = 0; i < n; i++) {
+    var idx = startF + i - this.base;
+    this.sum[idx] += feat[i];
+    this.cnt[idx] += 1;
+  }
+  if (!this.members.length) { this.lo = startF; this.hi = startF + n; }
+  else { this.lo = Math.min(this.lo, startF); this.hi = Math.max(this.hi, startF + n); }
+  clip.island = this.id;
+  clip.pos = posSec;
+  clip.match = info || { method: 'anchor' };
+  this.members.push(clip);
+};
+
+/** Coarse match of a clip against the island composite (async: yields during the big transforms). */
+Island.prototype.match = function (clip) {
+  var c = clip.feat, Nc = c.length;
+  var Lm = this.hi - this.lo;
+  var minOv = Math.min(Nc, Math.max(Math.round(CFG.minOverlapSec * FPS), Math.round(Nc * CFG.minOverlapFrac)));
+  var P = Nc - minOv;
+  var La = Lm + 2 * P;
+  var a = new Float64Array(La);
+  var cov = new Uint8Array(Lm);
+  for (var i = 0; i < Lm; i++) {
+    var idx = this.lo + i - this.base, k = this.cnt[idx];
+    if (k > 0) { a[P + i] = this.sum[idx] / Math.sqrt(k); cov[i] = 1; }
+  }
+  var self = this;
+  return fft.crossCorrelateAsync(a, c).then(function (corr) {
+    return sleep0().then(function () { return self._score(corr, a, cov, c, P, Lm, minOv); });
+  });
+};
+
+Island.prototype._score = function (corr, a, cov, c, P, Lm, minOv) {
+  var Nc = c.length, La = a.length, i;
+  var m = a.subarray(P, P + Lm);
+  var Em = prefixSq(m), Ec = prefixSq(c);
+  var Cv = new Float64Array(Lm + 1);
+  for (i = 0; i < Lm; i++) Cv[i + 1] = Cv[i] + cov[i];
+
+  var maxJ = La - minOv; // last start index with >= minOv overlap
+  var ncc = new Float32Array(maxJ + 1);
+  var valid = new Uint8Array(maxJ + 1);
+  var best = -1, bestV = -Infinity;
+  for (var j = 0; j <= maxJ; j++) {
+    var kk = j - P;                       // clip start in master index
+    var s = Math.max(0, kk), e = Math.min(Lm, kk + Nc);
+    if (e - s < minOv) continue;
+    if (Cv[e] - Cv[s] < minOv) continue;
+    var em = Em[e] - Em[s], ec = Ec[e - kk] - Ec[s - kk];
+    if (em <= 1e-9 || ec <= 1e-9) continue;
+    var v = corr[j] / Math.sqrt(em * ec);
+    ncc[j] = v; valid[j] = 1;
+    if (v > bestV) { bestV = v; best = j; }
+  }
+  if (best < 0) return { ok: false, reason: 'no-overlap' };
+
+  // robust spread (sampled) and second peak outside +-0.3 s
+  var excl = Math.round(0.3 * FPS), second = -Infinity, sample = [], stride = Math.max(1, Math.floor((maxJ + 1) / 40000));
+  for (j = 0; j <= maxJ; j++) {
+    if (!valid[j]) continue;
+    if (j % stride === 0) sample.push(ncc[j]);
+    if (Math.abs(j - best) > excl && ncc[j] > second) second = ncc[j];
+  }
+  var med = median(sample);
+  var dev = sample.map(function (x) { return Math.abs(x - med); });
+  var mad = median(dev) * 1.4826 + 1e-6;
+  var z = (bestV - med) / mad;
+  var ratio = second > 0 ? bestV / second : 99;
+  var ok = z >= CFG.acceptZ && ratio >= CFG.acceptRatio && bestV >= CFG.acceptNcc;
+  // sub-frame parabolic peak
+  var frac = 0;
+  if (best > 0 && best < maxJ && valid[best - 1] && valid[best + 1]) {
+    var y0 = ncc[best - 1], y1 = ncc[best], y2 = ncc[best + 1];
+    var den = y0 - 2 * y1 + y2;
+    if (Math.abs(den) > 1e-12) frac = Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / den));
+  }
+  var posF = this.lo + (best - P) + frac;
+  return { ok: ok, posSec: posF / FPS, ncc: bestV, z: z, ratio: ratio, reason: ok ? null : 'no-match' };
+};
+
+/* ------------------------------------------------------------ GCC-PHAT */
+
+function highpass(x) {
+  var a = 1 / (1 + 2 * Math.PI * 120 / SR), y = 0, xp = 0;
+  for (var i = 0; i < x.length; i++) { var v = x[i]; y = a * (y + v - xp); xp = v; x[i] = y; }
+  return x;
+}
+
+/**
+ * Finds L (samples, fractional) so that sig[sigStart + n] ~ ref[refStart + n + L], |L| <= maxLag.
+ */
+function estimateLag(ref, refStart, sig, sigStart, W, maxLag) {
+  var r = highpass(audio.readWindow(ref.pcmPath, ref.samples, refStart - maxLag, W + 2 * maxLag));
+  var s = highpass(audio.readWindow(sig.pcmPath, sig.samples, sigStart, W));
+  // taper the short window
+  var taper = Math.min(Math.floor(W * 0.1), SR);
+  for (var i = 0; i < taper; i++) {
+    var w = 0.5 - 0.5 * Math.cos(Math.PI * i / taper);
+    s[i] *= w; s[W - 1 - i] *= w;
+  }
+  var N = fft.nextPow2(W + 2 * maxLag + 1);
+  // c[k] = sum_n r[n + k] * s[n], whitened (GCC-PHAT); one packed transform each way
+  var xr = fft.correlate(r, s, N, CFG.gccBeta);
+  var span = 2 * maxLag, best = 0, bestV = -Infinity;
+  for (var k = 0; k <= span; k++) if (xr[k] > bestV) { bestV = xr[k]; best = k; }
+  // peak-to-sidelobe ratio
+  var sum = 0, sq = 0, cnt = 0;
+  for (k = 0; k <= span; k++) {
+    if (Math.abs(k - best) <= 8) continue;
+    sum += xr[k]; sq += xr[k] * xr[k]; cnt++;
+  }
+  var mean = cnt ? sum / cnt : 0;
+  var sd = cnt ? Math.sqrt(Math.max(1e-30, sq / cnt - mean * mean)) : 1;
+  var psr = (bestV - mean) / sd;
+  var frac = 0;
+  if (best > 0 && best < span) {
+    var y0 = xr[best - 1], y1 = xr[best], y2 = xr[best + 1], den = y0 - 2 * y1 + y2;
+    if (Math.abs(den) > 1e-12) frac = Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / den));
+  }
+  return { lag: best + frac - maxLag, psr: psr, edge: best === 0 || best === span };
+}
+
+/** Overlap (island seconds) between two placed clips. */
+function overlap(a, b) {
+  var s = Math.max(a.pos, b.pos), e = Math.min(a.pos + a.dur, b.pos + b.dur);
+  return { start: s, end: e, len: e - s };
+}
+
+/**
+ * Precise relative alignment of clip (coarse position clip.pos) against placed clip ref.
+ * Returns the correction in seconds (to add to clip.pos), or null when unreliable.
+ */
+function preciseCorrection(clip, ref, maxLagSec, winSec) {
+  var ov = overlap(clip, ref);
+  if (ov.len < 1.0) return null;
+  var win = Math.min(ov.len, winSec);
+  var t0 = ov.start + (ov.len - win) / 2;
+  var W = Math.floor(win * SR), maxLag = Math.round(maxLagSec * SR);
+  var sc = Math.round((t0 - clip.pos) * SR);
+  var sr = Math.round((t0 - ref.pos) * SR);
+  var res = estimateLag(ref.audio, sr, clip.audio, sc, W, maxLag);
+  if (res.edge || !(res.psr >= CFG.gccMinPsr)) return { ok: false, psr: res.psr };
+  // account for the rounding of sc/sr
+  var exact = (sr - (t0 - ref.pos) * SR) - (sc - (t0 - clip.pos) * SR);
+  return { ok: true, corr: (res.lag + exact) / SR, psr: res.psr };
+}
+
+/**
+ * Local envelope alignment of audio clip a against video clip v over their overlap.
+ * Returns { delta (seconds to add to a.pos), ncc } or null.
+ */
+function featureLag(a, v, maxLagSec) {
+  var L = Math.round(maxLagSec * FPS);
+  var offset = (v.pos - a.pos) * FPS, offI = Math.round(offset), rem = offset - offI;
+  var fv = v.feat, fa = a.feat, Nv = fv.length, Na = fa.length;
+  var scores = new Float64Array(2 * L + 1), best = -1, bestV = -Infinity;
+  for (var l = -L; l <= L; l++) {
+    var i0 = Math.max(0, -(offI + l)), i1 = Math.min(Nv, Na - (offI + l));
+    if (i1 - i0 < CFG.minOverlapSec * FPS) { scores[l + L] = -Infinity; continue; }
+    var sxy = 0, sxx = 0, syy = 0;
+    for (var i = i0; i < i1; i++) {
+      var x = fv[i], y = fa[i + offI + l];
+      sxy += x * y; sxx += x * x; syy += y * y;
+    }
+    var vcc = sxy / Math.sqrt(sxx * syy + 1e-12);
+    scores[l + L] = vcc;
+    if (vcc > bestV) { bestV = vcc; best = l; }
+  }
+  if (best === -1 || best === -L || best === L || !(bestV > CFG.acceptNcc)) return null;
+  var y0 = scores[best - 1 + L], y1 = scores[best + L], y2 = scores[best + 1 + L], frac = 0, den = y0 - 2 * y1 + y2;
+  if (isFinite(y0) && isFinite(y2) && Math.abs(den) > 1e-12) frac = Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / den));
+  return { delta: (rem - (best + frac)) / FPS, ncc: bestV };
+}
+
+function round6(x) { return Math.round(x * 1e6) / 1e6; }
+function overlap2clip(span) { return { pos: span.pos, dur: span.dur }; }
+
+/** Like preciseCorrection, but measured inside a given island-time window ov {start, len}. */
+function preciseCorrectionIn(clip, ref, ov, maxLagSec, winSec) {
+  var win = Math.min(ov.len, winSec);
+  var t0 = ov.start + (ov.len - win) / 2;
+  var W = Math.floor(win * SR), maxLag = Math.round(maxLagSec * SR);
+  var sc = Math.round((t0 - clip.pos) * SR);
+  var sr = Math.round((t0 - ref.pos) * SR);
+  var res = estimateLag(ref.audio, sr, clip.audio, sc, W, maxLag);
+  if (res.edge || !(res.psr >= CFG.gccMinPsr)) return { ok: false, psr: res.psr };
+  var exact = (sr - (t0 - ref.pos) * SR) - (sc - (t0 - clip.pos) * SR);
+  return { ok: true, corr: (res.lag + exact) / SR, psr: res.psr };
+}
+
+/* ------------------------------------------------------------ main */
+
+function runPool(items, limit, worker, isCancelled) {
+  return new Promise(function (resolve, reject) {
+    var next = 0, active = 0, failed = false;
+    if (!items.length) { resolve(); return; }
+    function launch() {
+      if (failed) return;
+      if (isCancelled && isCancelled()) { failed = true; reject(new Error('cancelled')); return; }
+      while (active < limit && next < items.length) {
+        (function (item) {
+          active++;
+          Promise.resolve().then(function () { return worker(item); }).then(function () {
+            active--;
+            if (next >= items.length && active === 0) resolve(); else launch();
+          }, function (e) { failed = true; reject(e); });
+        })(items[next++]);
+      }
+    }
+    launch();
+  });
+}
+
+function sleep0() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+/**
+ * clips: [{ key, name, path, inSec, outSec, kind: 'video'|'audio' }]
+ * opts:  { ffmpeg, isCancelled, concurrency, log }
+ * progress({ step, done, total })
+ */
+function analyze(clipsIn, opts, progress) {
+  // big work buffers are freed as soon as the analysis ends, whatever the outcome
+  return analyzeInner(clipsIn, opts, progress).then(function (r) { fft.release(); return r; },
+    function (e) { fft.release(); throw e; });
+}
+
+function analyzeInner(clipsIn, opts, progress) {
+  opts = opts || {};
+  progress = progress || function () {};
+  var log = opts.log || function () {};
+  var isCancelled = opts.isCancelled || function () { return false; };
+  var t0 = Date.now();
+  var clips = clipsIn.map(function (c) {
+    return {
+      key: c.key, name: c.name, path: c.path, kind: c.kind,
+      inSec: c.inSec, outSec: c.outSec, dur: Math.max(0, c.outSec - c.inSec),
+      island: -1, pos: null, reason: null, match: null
+    };
+  });
+
+  // 1. decode (unique sources share one decode)
+  var uniq = {}, jobs = [];
+  clips.forEach(function (c) {
+    var id = c.path + '|' + c.inSec.toFixed(4) + '|' + c.outSec.toFixed(4);
+    if (!uniq[id]) { uniq[id] = { src: { path: c.path, inSec: c.inSec, outSec: c.outSec }, clips: [] }; jobs.push(uniq[id]); }
+    uniq[id].clips.push(c);
+  });
+  var done = 0;
+  progress({ step: 'decode', done: 0, total: jobs.length });
+  return runPool(jobs, opts.concurrency || 3, function (job) {
+    return audio.decodeToCache(opts.ffmpeg, job.src, isCancelled).then(function (res) {
+      job.clips.forEach(function (c) { c.audio = res; });
+    }, function (err) {
+      if (/cancelled/.test(err.message)) throw err;
+      log('decode error: ' + err.message);
+      job.clips.forEach(function (c) { c.reason = /offline/i.test(err.message) ? 'offline' : 'decode-error'; c.error = err.message; });
+    }).then(function () {
+      done++;
+      progress({ step: 'decode', done: done, total: jobs.length });
+    });
+  }, isCancelled).then(function () {
+    // 2. features
+    var usable = [];
+    var i = 0;
+    progress({ step: 'features', done: 0, total: clips.length });
+    function nextFeature() {
+      if (isCancelled()) return Promise.reject(new Error('cancelled'));
+      if (i >= clips.length) return Promise.resolve();
+      var c = clips[i++];
+      if (!c.reason) {
+        if (!c.audio || c.audio.samples < SR * 0.2) c.reason = 'no-audio';
+        else {
+          return audio.computeFeaturesAsync(c.audio.pcmPath, c.audio.samples).then(function (f) {
+          c.feat = f.feat;
+          if (!(f.std >= 1e-6) || f.peakDb < -65) c.reason = 'silent';
+          else if (c.feat.length < CFG.minClipSec * FPS) c.reason = 'too-short';
+          else usable.push(c);
+          c.dur = c.audio.samples / SR; // the decoded length is the truth
+          progress({ step: 'features', done: i, total: clips.length });
+          return sleep0().then(nextFeature);
+          });
+        }
+      }
+      progress({ step: 'features', done: i, total: clips.length });
+      return sleep0().then(nextFeature);
+    }
+    return nextFeature().then(function () { return usable; });
+  }).then(function (usable) {
+    // 3. islands
+    usable.sort(function (a, b) { return b.dur - a.dur; });
+    var pending = usable.slice(), islands = [];
+    var matched = 0, total = usable.length;
+    progress({ step: 'match', done: 0, total: total });
+    function growIsland() {
+      if (!pending.length) return Promise.resolve();
+      var isl = new Island(islands.length);
+      islands.push(isl);
+      isl.add(pending.shift(), 0, { method: 'anchor' });
+      matched++;
+      progress({ step: 'match', done: matched, total: total });
+      function pass() {
+        var progressMade = false, idx = 0;
+        function step() {
+          if (isCancelled()) return Promise.reject(new Error('cancelled'));
+          if (idx >= pending.length) return Promise.resolve(progressMade);
+          var c = pending[idx];
+          return isl.match(c).then(function (r) {
+          if (r.ok) {
+            c.pos = r.posSec;
+            // fine alignment against the best overlapping member
+            // (waveform refinement is only reliable between close mics; cameras keep the envelope match)
+            var ref = null, bestOv = 0;
+            isl.members.forEach(function (m) {
+              if (m.kind !== 'audio') return;
+              var o = overlap(c, m).len; if (o > bestOv) { bestOv = o; ref = m; }
+            });
+            var info = { method: 'coarse', ncc: r.ncc, z: r.z, ratio: r.ratio, ref: ref ? ref.key : null };
+            if (ref && c.kind === 'audio') {
+              var pc = preciseCorrection(c, ref, CFG.refineMaxLagSec, CFG.refineWinSec);
+              if (pc && pc.ok) { c.pos += pc.corr; info.method = 'precise'; info.psr = pc.psr; info.corr = pc.corr; }
+              else if (pc) info.psr = pc.psr;
+            }
+            isl.add(c, c.pos, info);
+            pending.splice(idx, 1);
+            matched++;
+            progressMade = true;
+            progress({ step: 'match', done: matched, total: total });
+          } else {
+            c.lastTry = r;
+            idx++;
+          }
+          return sleep0().then(step);
+          });
+        }
+        return step().then(function (made) { return made ? pass() : null; });
+      }
+      return pass().then(growIsland);
+    }
+    return growIsland().then(function () { return islands; });
+  }).then(function (islands) {
+    // single-member islands are not synced to anything
+    islands.forEach(function (isl) {
+      if (isl.members.length === 1) {
+        var c = isl.members[0];
+        c.reason = 'no-match';
+        c.island = -1;
+        c.match = null;
+      }
+    });
+    var live = islands.filter(function (isl) { return isl.members.length > 1; });
+    // renumber islands, normalise each so its earliest clip starts at 0
+    live.forEach(function (isl, n) {
+      var minPos = Infinity;
+      isl.members.forEach(function (c) { minPos = Math.min(minPos, c.pos); });
+      isl.members.forEach(function (c) { c.island = n; c.pos -= minPos; });
+    });
+    // 4. local offsets: for every video clip, how far each overlapping audio clip must move
+    //    so it lines up *locally* (absorbs clock drift between devices).
+    //    primary audio (best envelope match) -> envelope alignment to the video (lip sync);
+    //    other audio clips -> waveform alignment to the primary (phase-accurate between mics).
+    var jobsLocal = [];
+    live.forEach(function (isl) {
+      var vids = isl.members.filter(function (c) { return c.kind === 'video'; });
+      var auds = isl.members.filter(function (c) { return c.kind === 'audio'; });
+      vids.forEach(function (v) {
+        var ov = auds.filter(function (a) { return overlap(v, a).len >= 3; });
+        if (ov.length) jobsLocal.push({ v: v, auds: ov });
+      });
+    });
+    var local = {}, pi = 0;
+    progress({ step: 'local', done: 0, total: jobsLocal.length });
+    function nextPair() {
+      if (isCancelled()) return Promise.reject(new Error('cancelled'));
+      if (pi >= jobsLocal.length) return Promise.resolve();
+      var job = jobsLocal[pi++], v = job.v;
+      var res = job.auds.map(function (a) { return { a: a, fl: featureLag(a, v, CFG.localFeatLagSec) }; });
+      var primary = null;
+      res.forEach(function (r) { if (r.fl && (!primary || r.fl.ncc > primary.fl.ncc)) primary = r; });
+      if (primary) {
+        local[v.key + '|' + primary.a.key] = round6(primary.fl.delta);
+        var pShift = { audio: primary.a.audio, pos: primary.a.pos + primary.fl.delta, dur: primary.a.dur };
+        // restrict the waveform comparison to the video's span
+        res.forEach(function (r) {
+          if (r === primary) return;
+          var b = r.a;
+          var span = { pos: Math.max(v.pos, b.pos), dur: 0 };
+          span.dur = Math.min(v.pos + v.dur, b.pos + b.dur) - span.pos;
+          var bView = { audio: b.audio, pos: b.pos, dur: b.dur };
+          var refView = { audio: pShift.audio, pos: pShift.pos, dur: pShift.dur };
+          var ov = overlap(overlap2clip(span), refView);
+          var pc = ov.len >= 2 ? preciseCorrectionIn(bView, refView, ov, CFG.localMaxLagSec, CFG.localWinSec) : null;
+          if (pc && pc.ok) local[v.key + '|' + b.key] = round6(pc.corr);
+          else if (r.fl) local[v.key + '|' + b.key] = round6(r.fl.delta);
+        });
+      } else {
+        res.forEach(function (r) { if (r.fl) local[v.key + '|' + r.a.key] = round6(r.fl.delta); });
+      }
+      progress({ step: 'local', done: pi, total: jobsLocal.length });
+      return sleep0().then(nextPair);
+    }
+    return nextPair().then(function () {
+      var out = clips.map(function (c) {
+        return {
+          key: c.key, name: c.name, kind: c.kind,
+          synced: c.island >= 0, island: c.island,
+          pos: c.island >= 0 ? Math.round(c.pos * 1e6) / 1e6 : null,
+          dur: c.dur,
+          reason: c.island >= 0 ? null : (c.reason || 'no-match'),
+          error: c.error || null,
+          match: c.match ? {
+            method: c.match.method, ref: c.match.ref || null,
+            ncc: c.match.ncc ? +c.match.ncc.toFixed(3) : null,
+            z: c.match.z ? +c.match.z.toFixed(1) : null,
+            psr: c.match.psr ? +c.match.psr.toFixed(1) : null
+          } : (c.lastTry ? { method: 'failed', ncc: +(c.lastTry.ncc || 0).toFixed(3), z: +(c.lastTry.z || 0).toFixed(1) } : null)
+        };
+      });
+      var syncedCount = out.filter(function (c) { return c.synced; }).length;
+      return {
+        clips: out,
+        local: local,
+        islands: live.length,
+        stats: { synced: syncedCount, failed: out.length - syncedCount, seconds: (Date.now() - t0) / 1000 }
+      };
+    });
+  });
+}
+
+module.exports = { analyze: analyze, CFG: CFG, estimateLag: estimateLag };

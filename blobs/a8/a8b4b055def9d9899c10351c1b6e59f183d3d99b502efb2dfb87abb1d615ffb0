@@ -1,0 +1,626 @@
+/*
+ * CreativeSync — Premiere Pro host script (ExtendScript / ES3).
+ * Reads the active sequence and builds the synced sequence from a placement plan.
+ * Every public function returns a JSON string: { ok: true, ... } or { ok: false, error }.
+ */
+var CREATIVESYNC = (function () {
+    var VERSION = '1.2.0';
+    var TPS = 254016000000;
+
+    /* ------------------------------------------------------------ JSON */
+    function quote(s) {
+        s = String(s);
+        var out = '"';
+        for (var i = 0; i < s.length; i++) {
+            var ch = s.charAt(i), code = s.charCodeAt(i);
+            if (ch === '"') out += '\\"';
+            else if (ch === '\\') out += '\\\\';
+            else if (ch === '\n') out += '\\n';
+            else if (ch === '\r') out += '\\r';
+            else if (ch === '\t') out += '\\t';
+            else if (code < 32) out += '\\u' + ('0000' + code.toString(16)).slice(-4);
+            else out += ch;
+        }
+        return out + '"';
+    }
+    function stringify(v) {
+        if (v === null || v === undefined) return 'null';
+        var t = typeof v;
+        if (t === 'number') return isFinite(v) ? String(v) : 'null';
+        if (t === 'boolean') return v ? 'true' : 'false';
+        if (t === 'string') return quote(v);
+        if (v instanceof Array) {
+            var parts = [];
+            for (var i = 0; i < v.length; i++) parts.push(stringify(v[i]));
+            return '[' + parts.join(',') + ']';
+        }
+        var props = [];
+        for (var k in v) {
+            if (v.hasOwnProperty(k) && typeof v[k] !== 'function') props.push(quote(k) + ':' + stringify(v[k]));
+        }
+        return '{' + props.join(',') + '}';
+    }
+    function parse(s) { return eval('(' + s + ')'); }
+
+    function ok(data) { data = data || {}; data.ok = true; return stringify(data); }
+    function fail(msg, extra) {
+        var d = extra || {};
+        d.ok = false; d.error = String(msg);
+        return stringify(d);
+    }
+    function errText(e) {
+        var s = String(e && e.message ? e.message : e);
+        if (e && e.line) s += ' (line ' + e.line + ')';
+        return s;
+    }
+
+    /* ------------------------------------------------------------ helpers */
+    function num(ticks) { return Number(ticks); }
+    function abs(x) { return x < 0 ? -x : x; }
+    function contains(arr, x) { for (var i = 0; i < arr.length; i++) if (arr[i] === x) return true; return false; }
+
+    function findSequenceById(id) {
+        if (!id) return null;
+        var seqs = app.project.sequences;
+        for (var i = 0; i < seqs.numSequences; i++) if (seqs[i].sequenceID === id) return seqs[i];
+        return null;
+    }
+    function sequenceIdSet() {
+        var set = {}, seqs = app.project.sequences;
+        for (var i = 0; i < seqs.numSequences; i++) set[seqs[i].sequenceID] = true;
+        return set;
+    }
+    function newSequenceSince(before) {
+        var seqs = app.project.sequences;
+        for (var i = seqs.numSequences - 1; i >= 0; i--) if (!before[seqs[i].sequenceID]) return seqs[i];
+        return null;
+    }
+    function uniqueName(base) {
+        var names = {}, seqs = app.project.sequences;
+        for (var i = 0; i < seqs.numSequences; i++) names[seqs[i].name] = true;
+        if (!names[base]) return base;
+        for (var n = 2; n < 1000; n++) if (!names[base + ' ' + n]) return base + ' ' + n;
+        return base;
+    }
+    function cloneSequence(src, name) {
+        var wanted = name ? uniqueName(name) : null;
+        var before = sequenceIdSet();
+        src.clone();
+        var seq = newSequenceSince(before);
+        if (!seq) throw new Error('Could not duplicate the sequence "' + src.name + '".');
+        if (wanted) seq.name = wanted;
+        return seq;
+    }
+    function activate(seq) {
+        app.project.openSequence(seq.sequenceID);
+        var act = app.project.activeSequence;
+        if (act && act.sequenceID === seq.sequenceID) return act;
+        return seq;
+    }
+
+    var piIndex = null;
+    function indexProjectItems() {
+        piIndex = {};
+        function walk(item, depth) {
+            if (!item || depth > 40) return;
+            var kids = item.children;
+            if (!kids) return;
+            for (var i = 0; i < kids.numItems; i++) {
+                var c = kids[i];
+                if (!c) continue;
+                piIndex[c.nodeId] = c;
+                if (c.type === ProjectItemType.BIN) walk(c, depth + 1);
+            }
+        }
+        walk(app.project.rootItem, 0);
+    }
+    function itemByNodeId(nodeId) {
+        if (!piIndex || !piIndex[nodeId]) indexProjectItems();
+        return piIndex[nodeId] || null;
+    }
+
+    function mediaPath(pi) { try { return pi.getMediaPath() || ''; } catch (e) { return ''; } }
+    function safeLabel(pi) { try { return pi.getColorLabel(); } catch (e) { return null; } }
+
+    function unsupportedReason(pi) {
+        if (!pi) return 'not a clip';
+        try { if (pi.isSequence && pi.isSequence()) return 'nested sequence'; } catch (e1) { /* older */ }
+        try { if (pi.isMulticamClip && pi.isMulticamClip()) return 'multicam clip'; } catch (e2) { /* older */ }
+        try { if (pi.isMergedClip && pi.isMergedClip()) return 'merged clip'; } catch (e3) { /* older */ }
+        try { if (pi.isOffline && pi.isOffline()) return 'media offline'; } catch (e4) { /* older */ }
+        if (!mediaPath(pi)) return 'no media file';
+        return null;
+    }
+    function trackItemReason(ti) {
+        try { if (ti.getSpeed && Math.abs(ti.getSpeed() - 1) > 0.0001) return 'speed changed'; } catch (e) { /* older */ }
+        try { if (ti.isSpeedReversed && ti.isSpeedReversed()) return 'reversed'; } catch (e2) { /* older */ }
+        return null;
+    }
+
+    function forEachClip(seq, kind, fn) {
+        var tracks = kind === 'video' ? seq.videoTracks : seq.audioTracks;
+        for (var t = 0; t < tracks.numTracks; t++) {
+            var clips = tracks[t].clips;
+            for (var i = 0; i < clips.numItems; i++) fn(clips[i], t);
+        }
+    }
+
+    /* ------------------------------------------------------------ read */
+    function readSequence() {
+        try {
+            var seq = app.project.activeSequence;
+            if (!seq) return fail('Open the sequence with your clips first.');
+            var tpf = num(seq.timebase);
+            var sel = seq.getSelection(), selected = {}, useSel = false;
+            if (sel && sel.length) {
+                for (var s = 0; s < sel.length; s++) { if (sel[s] && sel[s].nodeId) { selected[sel[s].nodeId] = true; useSel = true; } }
+            }
+            // index audio items so linked camera audio can be paired with its video
+            var audioItems = [];
+            forEachClip(seq, 'audio', function (ti, t) {
+                var pi = ti.projectItem;
+                audioItems.push({ ti: ti, track: t, pid: pi ? pi.nodeId : null, start: num(ti.start.ticks), inT: num(ti.inPoint.ticks), used: false });
+            });
+            var byPid = {};
+            for (var ai = 0; ai < audioItems.length; ai++) {
+                var key = audioItems[ai].pid || '-';
+                (byPid[key] = byPid[key] || []).push(audioItems[ai]);
+            }
+            function partners(pid, start, inT) {
+                var list = [], cands = byPid[pid || '-'] || [];
+                for (var i = 0; i < cands.length; i++) {
+                    var a = cands[i];
+                    if (a.used) continue;
+                    if (abs(a.start - start) <= tpf / 2 && abs(a.inT - inT) <= tpf / 2) list.push(a);
+                }
+                return list;
+            }
+
+            var clips = [], skipped = [];
+            forEachClip(seq, 'video', function (ti, t) {
+                if (useSel && !selected[ti.nodeId]) return;
+                var pi = ti.projectItem;
+                var why = unsupportedReason(pi) || trackItemReason(ti);
+                var p = partners(pi ? pi.nodeId : null, num(ti.start.ticks), num(ti.inPoint.ticks));
+                for (var k = 0; k < p.length; k++) p[k].used = true;
+                if (why) { skipped.push({ name: ti.name, reason: why }); return; }
+                clips.push({
+                    key: ti.nodeId, nodeId: pi.nodeId, name: pi.name, path: mediaPath(pi), kind: 'video',
+                    inTicks: ti.inPoint.ticks, outTicks: ti.outPoint.ticks, origStartTicks: ti.start.ticks,
+                    track: t, footprint: p.length, label: safeLabel(pi)
+                });
+            });
+            for (var i = 0; i < audioItems.length; i++) {
+                var a = audioItems[i];
+                if (a.used) continue;
+                if (useSel && !selected[a.ti.nodeId]) continue;
+                a.used = true;
+                var pi = a.ti.projectItem;
+                var why = unsupportedReason(pi) || trackItemReason(a.ti);
+                var p = partners(a.pid, a.start, a.inT);
+                for (var k = 0; k < p.length; k++) p[k].used = true;
+                if (why) { skipped.push({ name: a.ti.name, reason: why }); continue; }
+                clips.push({
+                    key: a.ti.nodeId, nodeId: pi.nodeId, name: pi.name, path: mediaPath(pi), kind: 'audio',
+                    inTicks: a.ti.inPoint.ticks, outTicks: a.ti.outPoint.ticks, origStartTicks: a.ti.start.ticks,
+                    track: a.track, footprint: 1 + p.length, label: safeLabel(pi)
+                });
+            }
+            return ok({
+                version: VERSION,
+                project: projectInfo(),
+                sequence: {
+                    id: seq.sequenceID, name: seq.name, ticksPerFrame: String(tpf),
+                    videoTracks: seq.videoTracks.numTracks, audioTracks: seq.audioTracks.numTracks
+                },
+                usedSelection: useSel, clips: clips, skipped: skipped
+            });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    function activeInfo() {
+        try {
+            var seq = app.project.activeSequence;
+            if (!seq) return ok({ sequence: null });
+            var sel = seq.getSelection(), n = 0;
+            if (sel) n = sel.length;
+            return ok({ sequence: { id: seq.sequenceID, name: seq.name }, selected: n });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    /* ------------------------------------------------------------ build */
+    function clearSequence(seq) {
+        var guard = 0, t, tracks;
+        for (var pass = 0; pass < 2; pass++) {
+            tracks = pass === 0 ? seq.videoTracks : seq.audioTracks;
+            for (t = 0; t < tracks.numTracks; t++) {
+                var track = tracks[t];
+                while (guard < 50000) {
+                    var cl = track.clips, n = cl.numItems;
+                    if (!n) break;
+                    cl[n - 1].remove(false, false);
+                    guard++;
+                }
+            }
+        }
+        for (t = 0; t < seq.audioTracks.numTracks; t++) { try { seq.audioTracks[t].setMute(0); } catch (e) { /* ignore */ } }
+        try {
+            var ms = seq.markers, m = ms.getFirstMarker(), safety = 0;
+            while (m && safety < 5000) {
+                var next = ms.getNextMarker(m);
+                ms.deleteMarker(m);
+                m = next; safety++;
+            }
+        } catch (e2) { /* no markers */ }
+    }
+
+    var tracksAdded = false;
+    function ensureTracks(seq, needV, needA) {
+        var curV = seq.videoTracks.numTracks, curA = seq.audioTracks.numTracks;
+        if (curV >= needV && curA >= needA) return seq;
+        tracksAdded = true;
+        app.enableQE();
+        var qs = qe.project.getActiveSequence();
+        var addV = needV > curV ? needV - curV : 0, addA = needA > curA ? needA - curA : 0;
+        try { qs.addTracks(addV, curV, addA, 1, curA, 0, 0, 0); } catch (e) { /* try the short form below */ }
+        seq = app.project.activeSequence;
+        var guard = 0;
+        while ((seq.videoTracks.numTracks < needV || seq.audioTracks.numTracks < needA) && guard < 64) {
+            guard++;
+            try {
+                if (seq.videoTracks.numTracks < needV) qs.addTracks(1); // adds one video (+ one audio) track
+                else qs.addTracks(0);                                   // adds one audio track
+            } catch (e2) { break; }
+            seq = app.project.activeSequence;
+        }
+        if (seq.videoTracks.numTracks < needV || seq.audioTracks.numTracks < needA) {
+            throw new Error('This sequence needs ' + needV + ' video and ' + needA + ' audio tracks. Add tracks (right-click the track headers > Add Tracks) and press Sync again.');
+        }
+        return seq;
+    }
+
+    // how projectItem in/out points are passed (the docs disagree): measured once per session
+    var IO_MODES = [['ticks', 'ticks'], ['seconds', 'seconds'], ['ticks', 'seconds'], ['seconds', 'ticks'], ['time', 'time']];
+    function ioValue(ticks, kind) {
+        if (kind === 'ticks') return String(Math.round(num(ticks)));
+        if (kind === 'seconds') return num(ticks) / TPS;
+        var t = new Time(); t.ticks = String(Math.round(num(ticks))); return t;
+    }
+    function setIO(pi, inTicks, outTicks, mode) {
+        pi.setInPoint(ioValue(inTicks, mode[0]), 4);
+        pi.setOutPoint(ioValue(outTicks, mode[1]), 4);
+    }
+    function readIO(pi) {
+        try { return { inT: pi.getInPoint().ticks, outT: pi.getOutPoint().ticks }; } catch (e) { return null; }
+    }
+    var calibratedMode = null;
+    function calibrate(pi) {
+        if (calibratedMode) return calibratedMode;
+        var prev = readIO(pi);
+        if (!prev) return null;
+        var testIn = TPS / 2, testOut = TPS + TPS / 2, tol = TPS / 5, found = null;
+        for (var m = 0; m < IO_MODES.length && !found; m++) {
+            try {
+                setIO(pi, testIn, testOut, IO_MODES[m]);
+                var r = readIO(pi);
+                if (r && abs(num(r.inT) - testIn) < tol && abs(num(r.outT) - testOut) < tol) found = IO_MODES[m];
+            } catch (e) { /* try the next form */ }
+        }
+        try { setIO(pi, prev.inT, prev.outT, found || IO_MODES[0]); } catch (e2) { /* ignore */ }
+        calibratedMode = found;
+        return found;
+    }
+
+    // Clips are placed in time order, so a new clip is at (or near) the end of its track:
+    // scan backwards and stop as soon as we are earlier than the target.
+    function findOnTrack(track, nodeId, target, tol) {
+        if (!track) return null;
+        var clips = track.clips, best = null, bestD = tol;
+        for (var i = clips.numItems - 1; i >= 0; i--) {
+            var ti = clips[i];
+            var st = num(ti.start.ticks);
+            if (st < target - tol) break;
+            var d = abs(st - target);
+            if (d < bestD && ti.projectItem && ti.projectItem.nodeId === nodeId) { bestD = d; best = ti; }
+        }
+        return best;
+    }
+    function findPlaced(seq, it, tpf) {
+        var track = it.kind === 'video' ? seq.videoTracks[it.vIdx] : seq.audioTracks[it.aIdx];
+        return findOnTrack(track, it.nodeId, num(it.startTicks), tpf);
+    }
+
+    // audio clips that came in with a placed item (camera audio, or extra mono channels)
+    function partnersOf(seq, it, ti, tpf) {
+        var list = [];
+        var from = it.aIdx, to = it.aIdx + (it.footprint > 1 ? it.footprint : 1) - 1;
+        if (it.kind === 'audio') from = it.aIdx + 1;
+        if (it.kind === 'video' && !(it.footprint > 0)) return list;
+        var start = num(ti.start.ticks), atracks = seq.audioTracks;
+        for (var a = from; a <= to && a < atracks.numTracks; a++) {
+            if (a < 0) continue;
+            var c = findOnTrack(atracks[a], it.nodeId, start, tpf / 2 + 1);
+            if (c) list.push(c);
+        }
+        return list;
+    }
+
+    function deselectAll(seq) {
+        var pass, t, i, tracks;
+        for (pass = 0; pass < 2; pass++) {
+            tracks = pass === 0 ? seq.videoTracks : seq.audioTracks;
+            for (t = 0; t < tracks.numTracks; t++) {
+                var clips = tracks[t].clips;
+                for (i = 0; i < clips.numItems; i++) { try { if (clips[i].isSelected()) clips[i].setSelected(false, false); } catch (e) { /* ignore */ } }
+            }
+        }
+    }
+
+    function selectAll(list, state) {
+        for (var i = 0; i < list.length; i++) { try { list[i].setSelected(state, false); } catch (e) { /* removed */ } }
+    }
+
+    function removeWithPartners(seq, it, ti, tpf) {
+        var ps = partnersOf(seq, it, ti, tpf);
+        try { ti.remove(false, false); } catch (e) { /* gone */ }
+        for (var i = 0; i < ps.length; i++) { try { ps[i].remove(false, false); } catch (e2) { /* removed with link */ } }
+    }
+
+    function placeOne(seq, it, mode, outAdjust) {
+        var pi = itemByNodeId(it.nodeId);
+        if (!pi) return { error: 'project item not found' };
+        var prev = readIO(pi);
+        var outT = num(it.outTicks) + (outAdjust || 0);
+        try {
+            setIO(pi, it.inTicks, outT, mode);
+            var t = num(it.startTicks) / TPS;
+            if (it.kind === 'video') seq.videoTracks[it.vIdx].overwriteClip(pi, t);
+            else seq.audioTracks[it.aIdx].overwriteClip(pi, t);
+        } catch (e) {
+            if (prev) { try { setIO(pi, prev.inT, prev.outT, mode); } catch (e3) { /* ignore */ } }
+            return { error: errText(e) };
+        }
+        if (prev) { try { setIO(pi, prev.inT, prev.outT, mode); } catch (e2) { try { pi.clearInPoint(); pi.clearOutPoint(); } catch (e4) { /* ignore */ } } }
+        return { pi: pi };
+    }
+
+    function build(planJson) {
+        var report = { placed: 0, failures: [], warnings: [] };
+        tracksAdded = false;
+        try {
+            var plan = parse(planJson);
+            var orig = findSequenceById(plan.originalId);
+            if (!orig) return fail('The original sequence is gone. Open it and press Sync again.');
+            var seq = findSequenceById(plan.syncedId);
+            var created = false;
+            if (!seq) { seq = cloneSequence(orig, plan.name); created = true; }
+            seq = activate(seq);
+            clearSequence(seq);
+            seq = ensureTracks(seq, plan.needV, plan.needA);
+            var tpf = num(seq.timebase);
+            indexProjectItems();
+
+            // labels chosen in the report (new clips take their project item's label)
+            for (var nid in plan.labels) {
+                if (!plan.labels.hasOwnProperty(nid)) continue;
+                var lp = itemByNodeId(nid);
+                if (lp) { try { lp.setColorLabel(plan.labels[nid]); } catch (eL) { /* ignore */ } }
+            }
+
+            var placed = {}, partnersMap = {}, outAdjust = plan.outAdjust || 0, durChecked = !!plan.outAdjustChecked;
+            var items = plan.items, vids = [], auds = [], i;
+            for (i = 0; i < items.length; i++) (items[i].kind === 'video' ? vids : auds).push(items[i]);
+            // place in time order so each new clip sits at the end of its track (fast to find)
+            function byStart(a, b) {
+                var d = num(a.startTicks) - num(b.startTicks);
+                if (d !== 0) return d < 0 ? -1 : 1;
+                return (a.vIdx - b.vIdx) || (a.aIdx - b.aIdx);
+            }
+            vids.sort(byStart); auds.sort(byStart);
+            var order = vids.concat(auds), videoCount = vids.length;
+
+            // measure how this Premiere version takes source in/out points
+            var mode = null;
+            for (i = 0; i < order.length && !mode; i++) {
+                var cp = itemByNodeId(order[i].nodeId);
+                if (cp) mode = calibrate(cp);
+            }
+            if (!mode) { mode = IO_MODES[0]; report.warnings.push('Could not measure in/out point units; assumed ticks.'); }
+
+            var camAudioWarned = false;
+            for (i = 0; i < order.length; i++) {
+                var it = order[i];
+                // camera audio is removed before any audio-only clip goes in
+                if (i === videoCount && plan.deleteCamAudio) deleteCameraAudio(seq, vids, placed, partnersMap, report);
+                var ti = null;
+                var res = placeOne(seq, it, mode, outAdjust);
+                if (!res.error) ti = findPlaced(seq, it, tpf);
+                if (ti && !durChecked) {
+                    // some versions treat the out point as inclusive: check once, fix and redo this clip
+                    durChecked = true;
+                    var wantDur = num(it.outTicks) - num(it.inTicks), gotDur = num(ti.end.ticks) - num(ti.start.ticks);
+                    var diff = wantDur - gotDur;
+                    if (abs(diff) > tpf / 2 && abs(diff) <= tpf * 1.5) {
+                        outAdjust = diff > 0 ? tpf : -tpf;
+                        removeWithPartners(seq, it, ti, tpf);
+                        res = placeOne(seq, it, mode, outAdjust);
+                        ti = res.error ? null : findPlaced(seq, it, tpf);
+                    }
+                }
+                if (ti) {
+                    placed[it.id] = ti;
+                    partnersMap[it.id] = partnersOf(seq, it, ti, tpf);
+                    report.placed++;
+                    if (it.kind === 'video' && it.footprint > 0 && !camAudioWarned && partnersMap[it.id].length < it.footprint) {
+                        camAudioWarned = true;
+                        report.warnings.push('Camera audio for ' + it.name + ' did not land on A' + (it.aIdx + 1) + '.');
+                    }
+                } else report.failures.push({ name: it.name, reason: (res && res.error) || 'not placed' });
+            }
+            if (videoCount === order.length && plan.deleteCamAudio) deleteCameraAudio(seq, vids, placed, partnersMap, report);
+
+            // newer Premiere versions can label timeline clips directly
+            for (i = 0; i < order.length; i++) {
+                var lab = plan.labels[order[i].nodeId];
+                var pti = placed[order[i].id];
+                if (lab != null && pti && typeof pti.setColorLabel === 'function') { try { pti.setColorLabel(lab); } catch (eC) { /* ignore */ } }
+            }
+
+            // mute camera audio tracks
+            for (i = 0; i < plan.muteTracks.length; i++) {
+                var tr = seq.audioTracks[plan.muteTracks[i]];
+                if (tr) { try { tr.setMute(1); } catch (eM) { /* ignore */ } }
+            }
+
+            var byId = {}, unlinkSet = {};
+            for (i = 0; i < order.length; i++) byId[order[i].id] = order[i];
+            for (i = 0; i < plan.unlinkItems.length; i++) unlinkSet[plan.unlinkItems[i]] = true;
+
+            // cameras whose audio should not stay linked to the picture
+            if (plan.unlinkItems.length && !plan.deleteCamAudio) {
+                deselectAll(seq);
+                var usel = [];
+                for (i = 0; i < plan.unlinkItems.length; i++) {
+                    var uid = plan.unlinkItems[i], uit = byId[uid], uti = placed[uid];
+                    if (!uit || !uti || uit.kind !== 'video') continue;
+                    usel.push(uti);
+                    var ups = partnersMap[uid] || [];
+                    for (var u = 0; u < ups.length; u++) usel.push(ups[u]);
+                }
+                if (usel.length) {
+                    selectAll(usel, true);
+                    try { seq.unlinkSelection(); } catch (eU) { report.warnings.push('Could not unlink camera audio.'); }
+                    selectAll(usel, false);
+                }
+            }
+
+            // link each take: main camera + the audio cut under it
+            if (plan.links.length) {
+                deselectAll(seq);
+                for (i = 0; i < plan.links.length; i++) {
+                    var grp = plan.links[i], gsel = [], n = 0;
+                    for (var g = 0; g < grp.length; g++) {
+                        var git = byId[grp[g]], gti = placed[grp[g]];
+                        if (!git || !gti) continue;
+                        gsel.push(gti); n++;
+                        var keepPartners = git.kind === 'audio' || (!plan.deleteCamAudio && !unlinkSet[git.id]);
+                        if (keepPartners) {
+                            var gps = partnersMap[git.id] || [];
+                            for (var q = 0; q < gps.length; q++) gsel.push(gps[q]);
+                        }
+                    }
+                    if (n > 1) {
+                        selectAll(gsel, true);
+                        try { seq.linkSelection(); } catch (eLk) { report.warnings.push('Could not link take ' + (i + 1)); }
+                        selectAll(gsel, false);
+                    }
+                }
+            }
+            deselectAll(seq);
+
+            for (i = 0; i < plan.markers.length; i++) {
+                try {
+                    var mk = seq.markers.createMarker(num(plan.markers[i].startTicks) / TPS);
+                    mk.name = plan.markers[i].name;
+                    mk.comments = plan.markers[i].comment;
+                } catch (eMk) { /* ignore */ }
+            }
+            try { seq.setPlayerPosition('0'); } catch (eP) { /* ignore */ }
+            if (report.failures.length && tracksAdded) {
+                report.warnings.push('Some clips could not go on the tracks CreativeSync added. Add Standard audio tracks yourself (right-click the track headers > Add Tracks) and press Sync again.');
+            }
+
+            return ok({
+                syncedId: seq.sequenceID, syncedName: seq.name, created: created,
+                ioMode: mode.join('/'), outAdjust: outAdjust, outAdjustChecked: durChecked,
+                placed: report.placed, failures: report.failures, warnings: report.warnings,
+                tracks: { video: seq.videoTracks.numTracks, audio: seq.audioTracks.numTracks }
+            });
+        } catch (e) {
+            return fail(errText(e), { placed: report.placed, failures: report.failures });
+        }
+    }
+
+    function deleteCameraAudio(seq, vids, placed, partnersMap, report) {
+        var sel = [], victims = [], i, k;
+        for (i = 0; i < vids.length; i++) {
+            var ti = placed[vids[i].id], ps = partnersMap[vids[i].id] || [];
+            if (!ti || !ps.length) continue;
+            sel.push(ti);
+            for (k = 0; k < ps.length; k++) { sel.push(ps[k]); victims.push(ps[k]); }
+        }
+        if (!victims.length) return;
+        deselectAll(seq);
+        selectAll(sel, true);
+        try { seq.unlinkSelection(); } catch (e) { report.warnings.push('Could not unlink camera audio'); }
+        selectAll(sel, false);
+        for (i = 0; i < victims.length; i++) { try { victims[i].remove(false, false); } catch (e2) { /* already gone */ } }
+        for (i = 0; i < vids.length; i++) partnersMap[vids[i].id] = [];
+    }
+
+    /* ------------------------------------------------------------ report actions */
+    function openSequence(id) {
+        try {
+            var seq = findSequenceById(id);
+            if (!seq) return fail('Sequence not found.');
+            app.project.openSequence(id);
+            return ok({ id: id, name: seq.name });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    function duplicate(id) {
+        try {
+            var seq = findSequenceById(id);
+            if (!seq) return fail('Sequence not found.');
+            var copy = cloneSequence(seq, seq.name + ' copy');
+            return ok({ id: copy.sequenceID, name: copy.name });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    function createMulticam(id, baseName) {
+        try {
+            var syn = findSequenceById(id);
+            if (!syn) return fail('Synced sequence not found.');
+            if (!syn.projectItem) return fail('This sequence cannot be nested.');
+            var edit = cloneSequence(syn, (baseName || syn.name) + ' (Multicam)');
+            edit = activate(edit);
+            clearSequence(edit);
+            edit.videoTracks[0].overwriteClip(syn.projectItem, 0);
+            var v1 = edit.videoTracks[0].clips, nested = false;
+            if (v1.numItems > 0 && v1[0].projectItem) {
+                try { nested = v1[0].projectItem.isSequence(); } catch (e2) { nested = false; }
+            }
+            if (v1.numItems > 0) { try { v1[0].setSelected(true, true); } catch (e3) { /* ignore */ } }
+            return ok({ id: edit.sequenceID, name: edit.name, nested: nested });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    function exists(id) {
+        try { return ok({ exists: !!findSequenceById(id) }); } catch (e) { return fail(errText(e)); }
+    }
+
+    function projectInfo() {
+        var p = { name: '', path: '' };
+        try { p.name = app.project.name || ''; p.path = app.project.path || ''; } catch (e) { /* no project */ }
+        return p;
+    }
+
+    // what a History entry can still do in the open project
+    function checkSession(originalId, syncedId) {
+        try {
+            return ok({ project: projectInfo(), original: !!findSequenceById(originalId), synced: !!findSequenceById(syncedId) });
+        } catch (e) { return fail(errText(e)); }
+    }
+
+    return {
+        version: function () { return ok({ version: VERSION, app: app.version }); },
+        readSequence: readSequence,
+        activeInfo: activeInfo,
+        build: build,
+        openSequence: openSequence,
+        duplicate: duplicate,
+        createMulticam: createMulticam,
+        exists: exists,
+        checkSession: checkSession
+    };
+}());

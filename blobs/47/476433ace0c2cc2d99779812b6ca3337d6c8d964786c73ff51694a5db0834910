@@ -1,0 +1,55 @@
+/*
+ * CreativeSubs — small synthesized sound effects (no samples shipped), written as 48 kHz mono WAV.
+ */
+(function (root) {
+  'use strict';
+  var RATE = 48000;
+  var SOUNDS = ['pop', 'whoosh', 'click', 'bubble'];
+
+  function rng(seed) { var s = seed >>> 0; return function () { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296 * 2 - 1; }; }
+
+  function synth(name) {
+    var len, out, i, t, ph = 0, r = rng(7);
+    if (name === 'pop') {
+      len = Math.round(RATE * 0.11); out = new Float32Array(len);
+      for (i = 0; i < len; i++) { t = i / RATE; var f = 280 + 820 * Math.exp(-t * 38); ph += 2 * Math.PI * f / RATE; out[i] = Math.sin(ph) * Math.exp(-t * 30) * Math.min(1, t * 900); }
+    } else if (name === 'whoosh') {
+      len = Math.round(RATE * 0.32); out = new Float32Array(len);
+      var lp = 0, bp = 0;
+      for (i = 0; i < len; i++) {
+        t = i / len; var env = Math.sin(Math.PI * Math.pow(t, 0.7)), cut = 0.02 + 0.18 * Math.sin(Math.PI * t);
+        lp += cut * (r() - lp); bp += cut * (lp - bp);
+        out[i] = (lp - bp) * env * 3.2;
+      }
+    } else if (name === 'click') {
+      len = Math.round(RATE * 0.035); out = new Float32Array(len);
+      for (i = 0; i < len; i++) { t = i / RATE; out[i] = (Math.sin(2 * Math.PI * 2100 * t) * 0.7 + r() * 0.3) * Math.exp(-t * 180); }
+    } else { // bubble
+      len = Math.round(RATE * 0.12); out = new Float32Array(len);
+      for (i = 0; i < len; i++) { t = i / RATE; var fb = 320 + 1100 * (1 - Math.exp(-t * 26)); ph += 2 * Math.PI * fb / RATE; out[i] = Math.sin(ph) * Math.exp(-t * 26) * Math.min(1, t * 600); }
+    }
+    var peak = 0; for (i = 0; i < len; i++) peak = Math.max(peak, Math.abs(out[i]));
+    if (peak > 0) for (i = 0; i < len; i++) out[i] /= peak;
+    // short fade out so no click at the end
+    var fade = Math.min(len, Math.round(RATE * 0.004));
+    for (i = 0; i < fade; i++) out[len - 1 - i] *= i / fade;
+    return out;
+  }
+
+  /** WAV bytes (16-bit) at volume 0..100 (100 ≈ −6 dBFS peak). */
+  function wav(name, volume) {
+    var s = synth(name), g = Math.max(0, Math.min(100, volume === undefined ? 70 : volume)) / 100 * 0.5;
+    var n = s.length, buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), i;
+    function str(o, x) { for (var k = 0; k < 4; k++) v.setUint8(o + k, x.charCodeAt(k)); }
+    str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, RATE, true);
+    v.setUint32(28, RATE * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+    for (i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-32767, Math.min(32767, Math.round(s[i] * g * 32767))), true);
+    return { bytes: new Uint8Array(buf), seconds: n / RATE };
+  }
+
+  var api = { SOUNDS: SOUNDS, wav: wav, RATE: RATE };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.sfx = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

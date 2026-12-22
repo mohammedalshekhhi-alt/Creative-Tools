@@ -1,0 +1,172 @@
+/*
+ * CreativeSubs — bridge to Premiere (CSInterface) and to the computer (Node, CEP mixed context).
+ * A browser preview can install its own window.CM.bridge before this file runs.
+ */
+(function (root) {
+  'use strict';
+  root.CM = root.CM || {};
+  if (root.CM.bridge) return;
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var node = null;
+  try {
+    if (req) {
+      var proc = root.process || req('process');
+      node = {
+        fs: req('fs'), path: req('path'), os: req('os'), cp: req('child_process'), https: req('https'), http: req('http'),
+        Buffer: req('buffer').Buffer, platform: proc.platform, arch: proc.arch, execPath: proc.execPath, env: proc.env
+      };
+      node.home = node.os.homedir();
+    }
+  } catch (e) { node = null; }
+  var fs = node && node.fs, path = node && node.path;
+
+  var log = [];
+  function note(line) {
+    log.push(new Date().toISOString().slice(11, 19) + ' ' + line);
+    if (log.length > 400) log.shift();
+  }
+
+  // JSON is an ExtendScript literal once line/paragraph separators are escaped
+  function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+  function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var t0 = Date.now();
+    return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/subs/
+  function extDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/subs' : '.'; }
+
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof cm_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extDir() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof cm_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  function mkdir(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } return d; }
+  function dataDir() {
+    if (!fs) return null;
+    var base = cs ? cs.getSystemPath(SystemPath.USER_DATA) : node.home;
+    var dir = path.join(base, 'CreativeSubs');
+    // this tool was called CreativeMktub: its history, settings and downloaded speech models move over once
+    try { var old = path.join(base, 'CreativeMktub'); if (!fs.existsSync(dir) && fs.existsSync(old)) fs.renameSync(old, dir); } catch (e) { note('move old data: ' + e.message); }
+    return mkdir(dir);
+  }
+  function tempDir() { return mkdir(path.join(node.os.tmpdir(), 'CreativeSubs')); }
+
+  /** Where caption movies and sounds go: next to the project, else in the user data folder. */
+  function captionsDir(projectPath) {
+    var tries = [];
+    if (projectPath) tries.push(path.join(path.dirname(projectPath), 'CreativeSubs Captions'));
+    tries.push(path.join(dataDir(), 'Captions'));
+    for (var i = 0; i < tries.length; i++) {
+      try {
+        mkdir(tries[i]);
+        var probe = path.join(tries[i], '.write-test');
+        fs.writeFileSync(probe, 'x'); fs.unlinkSync(probe);
+        return tries[i];
+      } catch (e) { note('captions folder ' + tries[i] + ': ' + e.message); }
+    }
+    return tempDir();
+  }
+
+  var store = {
+    read: function (name, fallback) {
+      try {
+        if (fs) {
+          var f = path.join(dataDir(), name + '.json');
+          return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : fallback;
+        }
+        var v = root.localStorage.getItem('cm.' + name);
+        return v ? JSON.parse(v) : fallback;
+      } catch (e) { note('store read ' + name + ': ' + e.message); return fallback; }
+    },
+    write: function (name, value) {
+      try {
+        var s = JSON.stringify(value);
+        if (fs) {
+          var f = path.join(dataDir(), name + '.json'), tmp = f + '.tmp';
+          fs.writeFileSync(tmp, s, 'utf8');
+          fs.renameSync(tmp, f);
+          return true;
+        }
+        root.localStorage.setItem('cm.' + name, s);
+        return true;
+      } catch (e) { note('store write ' + name + ': ' + e.message); return false; }
+    },
+    remove: function (name) {
+      try {
+        if (fs) { var f = path.join(dataDir(), name + '.json'); if (fs.existsSync(f)) fs.unlinkSync(f); }
+        else root.localStorage.removeItem('cm.' + name);
+      } catch (e) { note('store remove ' + name + ': ' + e.message); }
+    }
+  };
+
+  /** Removes our temporary files older than a day (left behind by a crash). */
+  function sweepTemp() {
+    try {
+      var d = tempDir(), now = Date.now();
+      fs.readdirSync(d).forEach(function (n) {
+        var p = path.join(d, n);
+        try { if (now - fs.statSync(p).mtimeMs > 864e5) fs.unlinkSync(p); } catch (e) { /* in use */ }
+      });
+    } catch (e2) { /* ignore */ }
+  }
+
+  function tempFile(prefix, ext) { return path.join(tempDir(), prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + ext); }
+  function removeFile(f) { try { if (f && fs) fs.unlinkSync(f); } catch (e) { /* gone */ } }
+  function exists(f) { try { return !!f && fs.existsSync(f); } catch (e) { return false; } }
+  function writeFile(f, bytes) { fs.writeFileSync(f, node.Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length)); }
+
+  /** A file name that is safe on Windows and macOS. */
+  function safeName(s) { return String(s || 'Sequence').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Sequence'; }
+
+  function fileUrl(f) {
+    var parts = String(f).replace(/\\/g, '/').split('/');
+    var enc = parts.map(function (seg, i) { return (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg); }).join('/');
+    return 'file://' + (enc.charAt(0) === '/' ? '' : '/') + enc;
+  }
+
+  /** Native open dialog. exts: ['bin'] etc. → path or null */
+  function pickFile(title, exts) {
+    try {
+      var api = root.cep && root.cep.fs;
+      if (!api) return null;
+      var r = api.showOpenDialogEx ? api.showOpenDialogEx(false, false, title, '', exts) : api.showOpenDialog(false, false, title, '', exts);
+      return r && r.data && r.data.length ? r.data[0] : null;
+    } catch (e) { note('open dialog: ' + e.message); return null; }
+  }
+
+  function openURL(url) { try { if (cs) cs.openURLInDefaultBrowser(url); else root.open(url, '_blank'); } catch (e) { /* */ } }
+
+  var runner = null, models = null;
+  function getRunner() { if (!runner && node) runner = root.CM.runner.create(node, extDir()); return runner; }
+  function getModels() { if (!models && node) models = root.CM.models.create({ fs: fs, path: path, https: node.https, http: node.http, words: root.CM.words }, path.join(dataDir(), 'models')); return models; }
+
+  root.CM.bridge = {
+    inCEP: inCEP, hasNode: !!node, node: node, call: call, ensureHost: ensureHost, store: store, note: note,
+    getLog: function () { return log.slice(); },
+    extDir: extDir, dataDir: dataDir, tempDir: tempDir, captionsDir: captionsDir, sweepTemp: sweepTemp,
+    tempFile: tempFile, removeFile: removeFile, exists: exists, writeFile: writeFile, safeName: safeName, fileUrl: fileUrl,
+    presetPaths: function () { return [path.join(extDir(), 'presets', 'cc_wav_mono_16k.epr')]; },
+    runner: getRunner, models: getModels, pickFile: pickFile, openURL: openURL,
+    onUnload: function (fn) { root.addEventListener('beforeunload', fn); },
+    hostLocale: function () { try { return cs ? cs.hostEnvironment.appUILocale : navigator.language; } catch (e) { return 'en_US'; } },
+    hostSkin: function () { try { return cs ? cs.hostEnvironment.appSkinInfo : null; } catch (e) { return null; } }
+  };
+})(this);

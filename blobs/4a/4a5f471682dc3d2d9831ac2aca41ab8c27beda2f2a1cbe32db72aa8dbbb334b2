@@ -1,0 +1,211 @@
+/*
+ * CreativeSubs — speech timing helpers (pure, no I/O):
+ *   - speech regions from the loudness envelope (energy VAD) and the "speech only" audio plan
+ *   - whisper.cpp JSON (whisper-cli -ojf, or the Windows worker's identical output) → words
+ *   - word edges snapped to the audio so captions start and stop with the voice
+ */
+(function (root) {
+  'use strict';
+
+  var EOT = 50257;                     // first special token id of multilingual Whisper models
+
+  /** Noise floor / speech level split of a dB envelope (Otsu), threshold 30% up from the floor. */
+  function autoThreshold(env) {
+    var lo = -90, hi = 0, bins = 90, hist = new Float64Array(bins), n = 0, i, v;
+    for (i = 0; i < env.length; i++) {
+      v = env[i];
+      if (v <= lo + 0.5) continue;                       // digital silence
+      var b = Math.min(bins - 1, Math.max(0, Math.floor(v - lo)));
+      hist[b]++; n++;
+    }
+    if (n < 10) return { threshold: -45, noise: -90, speech: -20 };
+    var sum = 0; for (i = 0; i < bins; i++) sum += i * hist[i];
+    var wB = 0, sumB = 0, best = -1, cut = 45;
+    for (i = 0; i < bins; i++) {
+      wB += hist[i]; if (!wB) continue;
+      var wF = n - wB; if (!wF) break;
+      sumB += i * hist[i];
+      var mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; cut = i; }
+    }
+    var noise = 0, nn = 0, speech = 0, ns = 0;
+    for (i = 0; i < bins; i++) { if (i <= cut) { noise += i * hist[i]; nn += hist[i]; } else { speech += i * hist[i]; ns += hist[i]; } }
+    noise = nn ? noise / nn + lo : lo; speech = ns ? speech / ns + lo : -20;
+    return { threshold: Math.round(noise + 0.3 * (speech - noise)), noise: Math.round(noise), speech: Math.round(speech) };
+  }
+
+  /** Speech regions [[s,e]] (seconds) of an envelope {env, hop, duration}. Generous on purpose. */
+  function speechRegions(envObj, opts) {
+    opts = opts || {};
+    var env = envObj.env, hop = envObj.hop, thr = (opts.threshold !== undefined ? opts.threshold : autoThreshold(env).threshold) - 3;
+    var runs = [], i = 0, n = env.length;
+    while (i < n) {
+      if (env[i] > thr) { var a = i; while (i < n && env[i] > thr) i++; runs.push([a * hop, i * hop]); } else i++;
+    }
+    var merged = [];
+    runs.forEach(function (r) {
+      var last = merged[merged.length - 1];
+      if (last && r[0] - last[1] < (opts.bridge || 0.6)) last[1] = r[1]; else merged.push([r[0], r[1]]);
+    });
+    var pad = opts.pad !== undefined ? opts.pad : 0.3, out = [];
+    merged.forEach(function (r) {
+      if (r[1] - r[0] < 0.12) return;
+      var s = Math.max(0, r[0] - pad), e = Math.min(envObj.duration, r[1] + pad), last = out[out.length - 1];
+      if (last && s <= last[1]) last[1] = Math.max(last[1], e); else out.push([s, e]);
+    });
+    return out;
+  }
+
+  /**
+   * Plan for the audio handed to the recogniser: only speech, 0.4 s of silence between regions.
+   * Returns {chunks:[{s,e,d}], whole} — whole:true means "use the file as is".
+   */
+  function speechPlan(regions, duration) {
+    var GAP = 0.4, total = 0;
+    regions.forEach(function (r) { total += r[1] - r[0]; });
+    if (!regions.length) return { chunks: [], whole: false, speech: 0 };
+    if (total > duration * 0.85 || duration < 20) return { chunks: [{ s: 0, e: duration, d: 0 }], whole: true, speech: total };
+    var d = 0, chunks = [];
+    regions.forEach(function (r) { chunks.push({ s: r[0], e: r[1], d: d }); d += (r[1] - r[0]) + GAP; });
+    return { chunks: chunks, whole: false, speech: total };
+  }
+
+  /** Time in the recogniser's audio → time in the original audio (a time in a gap snaps to the nearer edge). */
+  function mapTime(t, plan) {
+    var cs = plan.chunks;
+    if (!cs.length) return t;
+    if (t <= cs[0].d) return cs[0].s;
+    for (var i = 0; i < cs.length; i++) {
+      var c = cs[i], endD = c.d + (c.e - c.s);
+      if (t <= endD) return c.s + (t - c.d);
+      var nx = cs[i + 1];
+      if (!nx) return c.e;
+      if (t < nx.d) return (t - endD) < (nx.d - t) ? c.e : nx.s;
+    }
+    return cs[cs.length - 1].e;
+  }
+
+  /** whisper.cpp full JSON → [{t0,t1,text,tokens:[{text,t0,t1,dtw,id,p}]}] in seconds. */
+  function parseSegments(json) {
+    var list = (json && (json.transcription || json.segments)) || [], out = [];
+    list.forEach(function (sg) {
+      var t0 = sg.offsets ? sg.offsets.from / 1000 : +sg.t0 / 1000, t1 = sg.offsets ? sg.offsets.to / 1000 : +sg.t1 / 1000;
+      var toks = [];
+      (sg.tokens || []).forEach(function (tk) {
+        var txt = String(tk.text || '');
+        if (tk.id !== undefined && tk.id >= EOT) return;
+        if (/^\[_|^<\|/.test(txt)) return;
+        var a = tk.offsets ? tk.offsets.from / 1000 : (tk.t0 >= 0 ? tk.t0 / 1000 : null);
+        var b = tk.offsets ? tk.offsets.to / 1000 : (tk.t1 >= 0 ? tk.t1 / 1000 : null);
+        var dtw = tk.t_dtw !== undefined ? (tk.t_dtw >= 0 ? tk.t_dtw / 100 : null) : (tk.tDtw >= 0 ? tk.tDtw / 1000 : null);
+        toks.push({ text: txt, t0: a, t1: b, dtw: dtw, id: tk.id, p: tk.p === undefined ? 1 : +tk.p });
+      });
+      out.push({ t0: t0, t1: t1, text: String(sg.text || ''), tokens: toks });
+    });
+    return out;
+  }
+
+  /** Tokens → words: a token that starts with a space starts a new word. Times in seconds. */
+  function wordsFromSegments(segs) {
+    var words = [];
+    segs.forEach(function (sg) {
+      var cur = null, list = [];
+      sg.tokens.forEach(function (tk) {
+        var txt = tk.text;
+        if (!txt) { if (cur && tk.t1 !== null) cur.last = tk.t1; return; }   // part of a split character
+        var startT = tk.dtw !== null ? tk.dtw : tk.t0;
+        if (!cur || /^\s/.test(txt)) {
+          cur = { t: txt.replace(/^\s+/, ''), s: startT, last: tk.t1, p: tk.p };
+          list.push(cur);
+        } else {
+          cur.t += txt;
+          if (tk.t1 !== null) cur.last = tk.t1;
+          cur.p = Math.min(cur.p, tk.p);
+        }
+      });
+      // a word with no usable start time takes the segment's
+      for (var i = 0; i < list.length; i++) {
+        var w = list[i];
+        if (w.s === null || !isFinite(w.s)) w.s = i ? list[i - 1].s + 0.05 : sg.t0;
+        if (w.s < sg.t0 - 0.2) w.s = sg.t0;
+      }
+      for (var k = 0; k < list.length; k++) {
+        var x = list[k], next = list[k + 1];
+        var e = next ? next.s : Math.max(sg.t1, x.s + 0.1);
+        if (x.last !== null && x.last !== undefined && x.last > x.s && x.last < e) e = Math.min(e, Math.max(x.last, x.s + 0.08));
+        if (!x.t.replace(/\s/g, '')) continue;
+        words.push({ t: x.t.replace(/\s+$/, ''), s: x.s, e: e, p: x.p });
+      }
+    });
+    words.sort(function (a, b) { return a.s - b.s; });
+    for (var j = 1; j < words.length; j++) {
+      if (words[j].s < words[j - 1].s + 0.01) words[j].s = words[j - 1].s + 0.01;
+      if (words[j - 1].e > words[j].s) words[j - 1].e = words[j].s;
+    }
+    words.forEach(function (w) { if (w.e < w.s + 0.04) w.e = w.s + 0.04; });
+    return words;
+  }
+
+  /**
+   * Snaps word edges to the voice (envelope of the original audio):
+   *  - a word that starts in silence moves to where the sound starts (within 0.5 s)
+   *  - a word that runs on into a pause ends 0.12 s after the sound stops
+   */
+  function snapToVoice(words, envObj, threshold) {
+    var env = envObj.env, hop = envObj.hop, n = env.length;
+    function loud(t) { var i = Math.floor(t / hop); return i >= 0 && i < n && env[i] > threshold; }
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i], next = words[i + 1];
+      // start
+      if (!loud(w.s) && !loud(w.s + 0.05)) {
+        for (var t = w.s; t < Math.min(w.e, w.s + 0.5); t += hop) {
+          if (loud(t) && loud(t + hop)) { w.s = Math.max(i ? words[i - 1].e : 0, t - 0.04); break; }
+        }
+      }
+      // end
+      var limit = Math.min(w.e, next ? next.s : w.e), lastLoud = -1;
+      for (var u = w.s; u < limit; u += hop) if (loud(u)) lastLoud = u;
+      if (lastLoud >= 0 && limit - lastLoud > 0.25) w.e = Math.max(w.s + 0.12, lastLoud + 0.12);
+      if (w.e <= w.s) w.e = w.s + 0.08;
+    }
+    return words;
+  }
+
+  /** Words whose span has no voice at all (recogniser hallucinations in silence) are dropped. */
+  function dropSilent(words, envObj, threshold) {
+    var env = envObj.env, hop = envObj.hop, n = env.length;
+    return words.filter(function (w) {
+      var a = Math.max(0, Math.floor((w.s - 0.1) / hop)), b = Math.min(n, Math.ceil((w.e + 0.1) / hop));
+      for (var i = a; i < b; i++) if (env[i] > threshold - 6) return true;
+      return false;
+    });
+  }
+
+  /** Number of whisper "windows" for progress estimates. */
+  function ggmlInfo(head) {
+    // head: first 48+ bytes of a ggml model file
+    var dv = new DataView(head.buffer || head, head.byteOffset || 0);
+    if (dv.getUint32(0, true) !== 0x67676d6c) return null;
+    var h = [];
+    for (var i = 0; i < 11; i++) h.push(dv.getInt32(4 + i * 4, true));
+    var info = { nVocab: h[0], audioCtx: h[1], audioState: h[2], audioHead: h[3], audioLayers: h[4], textCtx: h[5], textState: h[6], textHead: h[7], textLayers: h[8], mels: h[9], ftype: h[10] };
+    var en = info.nVocab === 51864, v3 = info.nVocab >= 51866;
+    var name = { 4: 'tiny', 6: 'base', 12: 'small', 24: 'medium', 32: 'large' }[info.audioLayers] || null;
+    if (name === 'large' && info.textLayers === 4) name = 'turbo';
+    info.kind = name;
+    if (name === 'turbo') { info.dtwCli = 'large.v3.turbo'; info.dtwNode = 'large-v3-turbo'; }
+    else if (name === 'large') { info.dtwCli = v3 ? 'large.v3' : 'large.v2'; info.dtwNode = v3 ? 'large-v3' : 'large-v2'; }
+    else if (name) { info.dtwCli = name + (en ? '.en' : ''); info.dtwNode = name + (en ? '.en' : ''); }
+    info.multilingual = !en;
+    return info;
+  }
+
+  var api = {
+    autoThreshold: autoThreshold, speechRegions: speechRegions, speechPlan: speechPlan, mapTime: mapTime,
+    parseSegments: parseSegments, wordsFromSegments: wordsFromSegments, snapToVoice: snapToVoice,
+    dropSilent: dropSilent, ggmlInfo: ggmlInfo, EOT: EOT
+  };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.words = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

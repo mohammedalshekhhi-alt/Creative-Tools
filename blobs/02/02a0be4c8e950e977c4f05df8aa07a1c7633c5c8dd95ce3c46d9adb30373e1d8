@@ -1,0 +1,318 @@
+/*
+ * CreativeSubs — QuickTime "Animation" (RLE, 32-bit ARGB with alpha) movie writer.
+ *
+ * Premiere Pro decodes this codec natively on Windows and macOS, keeps the alpha channel,
+ * and it compresses captions extremely well: frames that do not change cost 7 bytes and a
+ * changing frame only stores the rows (and pixel runs) that changed.
+ *
+ * The writer streams to a sink: write(Uint8Array) appends, writeAt(Uint8Array, pos) patches.
+ */
+(function (root) {
+  'use strict';
+
+  function u32(b, o, v) { b[o] = (v >>> 24) & 255; b[o + 1] = (v >>> 16) & 255; b[o + 2] = (v >>> 8) & 255; b[o + 3] = v & 255; }
+  function u16(b, o, v) { b[o] = (v >>> 8) & 255; b[o + 1] = v & 255; }
+
+  /** Growable byte buffer. */
+  function Bytes(cap) { this.b = new Uint8Array(cap || 65536); this.n = 0; }
+  Bytes.prototype.need = function (k) {
+    if (this.n + k <= this.b.length) return;
+    var c = this.b.length * 2; while (c < this.n + k) c *= 2;
+    var nb = new Uint8Array(c); nb.set(this.b.subarray(0, this.n)); this.b = nb;
+  };
+  Bytes.prototype.byte = function (v) { this.need(1); this.b[this.n++] = v & 255; };
+  Bytes.prototype.px = function (v) {
+    this.need(4); var b = this.b, n = this.n;
+    b[n] = (v >>> 24) & 255; b[n + 1] = (v >>> 16) & 255; b[n + 2] = (v >>> 8) & 255; b[n + 3] = v & 255; this.n = n + 4;
+  };
+  Bytes.prototype.u16 = function (v) { this.need(2); u16(this.b, this.n, v); this.n += 2; };
+  Bytes.prototype.u32 = function (v) { this.need(4); u32(this.b, this.n, v); this.n += 4; };
+  Bytes.prototype.view = function () { return this.b.subarray(0, this.n); };
+
+  // ---------------------------------------------------------------------- RLE line coding
+  /** Literal / repeat runs for pixels [a, b) of row r (offset base). */
+  function emitPixels(out, row, base, a, b) {
+    var i = a;
+    while (i < b) {
+      var v = row[base + i], j = i + 1;
+      while (j < b && j - i < 128 && row[base + j] === v) j++;
+      if (j - i >= 3 || (j - i === 2 && j === b)) {          // repeat run
+        out.byte(-(j - i) & 255); out.px(v); i = j;
+        continue;
+      }
+      // literal run until a repeat of 3 starts (or 127 pixels)
+      var k = i, end = i;
+      while (end < b && end - i < 127) {
+        var w = row[base + end];
+        if (end + 2 < b && row[base + end + 1] === w && row[base + end + 2] === w) break;
+        end++;
+      }
+      if (end === i) end = i + 1;
+      out.byte(end - i);
+      for (k = i; k < end; k++) out.px(row[base + k]);
+      i = end;
+    }
+  }
+  function emitSkip(out, n) {
+    while (n > 0) { var s = n > 254 ? 254 : n; out.byte(0); out.byte(s + 1); n -= s; }
+  }
+
+  /** Full row (keyframe): every pixel written. */
+  function lineFull(out, cur, base, w) { out.byte(1); emitPixels(out, cur, base, 0, w); out.byte(255); }
+
+  /** Changed row (delta): unchanged stretches are skipped. Columns outside [x0,x1) are known equal. */
+  function lineDelta(out, cur, prev, base, w, x0, x1) {
+    var i = x0;
+    while (i < x1 && cur[base + i] === prev[base + i]) i++;
+    var lead = i, first = lead > 254 ? 254 : lead;
+    out.byte(first + 1);
+    if (lead > first) emitSkip(out, lead - first);
+    while (i < x1) {
+      // changed run: extend until 2+ equal pixels in a row (a skip is cheaper from there)
+      var j = i;
+      while (j < x1) {
+        if (cur[base + j] === prev[base + j]) {
+          var k = j; while (k < x1 && cur[base + k] === prev[base + k] && k - j < 2) k++;
+          if (k - j >= 2 || k === x1) break;
+          j = k; continue;
+        }
+        j++;
+      }
+      emitPixels(out, cur, base, i, j);
+      i = j;
+      var s = i; while (i < x1 && cur[base + i] === prev[base + i]) i++;
+      if (i < x1 && i > s) emitSkip(out, i - s);
+    }
+    out.byte(255);
+  }
+
+  // ---------------------------------------------------------------------- atoms
+  function atom(type, parts) {
+    var len = 8, i;
+    for (i = 0; i < parts.length; i++) len += parts[i].length;
+    var b = new Uint8Array(len);
+    u32(b, 0, len); for (i = 0; i < 4; i++) b[4 + i] = type.charCodeAt(i);
+    var o = 8; for (i = 0; i < parts.length; i++) { b.set(parts[i], o); o += parts[i].length; }
+    return b;
+  }
+  function raw(arr) { return Uint8Array.from(arr); }
+  function be32s(list) { var b = new Uint8Array(list.length * 4); for (var i = 0; i < list.length; i++) u32(b, i * 4, list[i]); return b; }
+  function str4(s) { return raw([s.charCodeAt(0), s.charCodeAt(1), s.charCodeAt(2), s.charCodeAt(3)]); }
+  var MATRIX = be32s([0x00010000, 0, 0, 0, 0x00010000, 0, 0, 0, 0x40000000]);
+  function pstr(s, size) { var b = new Uint8Array(size); b[0] = s.length; for (var i = 0; i < s.length; i++) b[1 + i] = s.charCodeAt(i); return b; }
+
+  function moovAtom(o) {
+    var W = o.width, H = o.height, ts = o.timescale, n = o.sizes.length, dur = n * o.delta;
+    var mvDur = Math.round(dur / ts * 1000);
+    var mvhd = atom('mvhd', [be32s([0, 0, 0, 1000, mvDur, 0x00010000]), raw([1, 0]), new Uint8Array(10), MATRIX, new Uint8Array(24), be32s([2])]);
+    var tkhd = atom('tkhd', [be32s([0x00000003, 0, 0, 1, 0, mvDur, 0, 0]), raw([0, 0, 0, 0, 0, 0, 0, 0]), MATRIX, be32s([W * 65536, H * 65536])]);
+    var elst = atom('elst', [be32s([0, 1, mvDur, 0, 0x00010000])]);
+    var edts = atom('edts', [elst]);
+    var mdhd = atom('mdhd', [be32s([0, 0, 0, ts, dur]), raw([0x7f, 0xff, 0, 0])]);
+    var hdlr1 = atom('hdlr', [be32s([0]), str4('mhlr'), str4('vide'), new Uint8Array(12), pstr('VideoHandler', 13)]);
+    var vmhd = atom('vmhd', [be32s([1, 0, 0])]);
+    var hdlr2 = atom('hdlr', [be32s([0]), str4('dhlr'), str4('alis'), new Uint8Array(12), pstr('DataHandler', 12)]);
+    var dref = atom('dref', [be32s([0, 1]), atom('alis', [be32s([1])])]);
+    var dinf = atom('dinf', [dref]);
+    var desc = new Uint8Array(78);
+    // reserved(6) dataRefIndex(2) version(2) revision(2) vendor(4) temporal(4) spatial(4) w(2) h(2) hres(4) vres(4) dataSize(4) frameCount(2) name(32) depth(2) ctab(2)
+    u16(desc, 6, 1); desc.set(str4('CMKT'), 12); u32(desc, 16, 512); u32(desc, 20, 512);
+    u16(desc, 24, W); u16(desc, 26, H); u32(desc, 28, 0x00480000); u32(desc, 32, 0x00480000); u16(desc, 40, 1);
+    desc.set(pstr('Animation', 32), 42); u16(desc, 74, 32); u16(desc, 76, 0xffff);
+    var fiel = atom('fiel', [raw([1, 0])]);
+    var pasp = atom('pasp', [be32s([1, 1])]);
+    var rle = atom('rle ', [desc, fiel, pasp]);
+    var stsd = atom('stsd', [be32s([0, 1]), rle]);
+    var stts = atom('stts', [be32s([0, 1, n, o.delta])]);
+    var stss = atom('stss', [be32s([0, o.keys.length]), be32s(o.keys)]);
+    var stsc = atom('stsc', [be32s([0, 1, 1, 1, 1])]);
+    var stsz = atom('stsz', [be32s([0, 0, n]), be32s(o.sizes)]);
+    var big = o.offsets.length && o.offsets[o.offsets.length - 1] > 0xffffffff;
+    var stco;
+    if (big) {
+      var cb = new Uint8Array(8 + o.offsets.length * 8); u32(cb, 4, o.offsets.length);
+      for (var i = 0; i < o.offsets.length; i++) { var v = o.offsets[i]; u32(cb, 8 + i * 8, Math.floor(v / 4294967296)); u32(cb, 12 + i * 8, v >>> 0); }
+      stco = atom('co64', [cb]);
+    } else stco = atom('stco', [be32s([0, o.offsets.length]), be32s(o.offsets)]);
+    var stbl = atom('stbl', [stsd, stts, stss, stsc, stsz, stco]);
+    var minf = atom('minf', [vmhd, hdlr2, dinf, stbl]);
+    var mdia = atom('mdia', [mdhd, hdlr1, minf]);
+    var trak = atom('trak', [tkhd, edts, mdia]);
+    return atom('moov', [mvhd, trak]);
+  }
+
+  /** Frame rate → QuickTime timescale + per-frame delta (exact for NTSC rates). */
+  function timing(fps) {
+    var ntsc = [[23.976, 24000], [29.97, 30000], [59.94, 60000], [47.952, 48000], [119.88, 120000]];
+    for (var i = 0; i < ntsc.length; i++) if (Math.abs(fps - ntsc[i][0]) < 0.01) return { timescale: ntsc[i][1], delta: 1001 };
+    var r = Math.round(fps);
+    if (Math.abs(fps - r) < 1e-3) return { timescale: r * 100, delta: 100 };
+    return { timescale: Math.round(fps * 1000), delta: 1000 };
+  }
+
+  /**
+   * Writer. opts: {width, height, fps, keyInterval?, sink:{write(u8), writeAt(u8,pos), close()}}
+   * frame(rgba, rx, ry, rw, rh): the whole image is transparent except this region (straight RGBA bytes).
+   * repeat(): the previous image again.
+   */
+  function Writer(opts) {
+    this.W = opts.width | 0; this.H = opts.height | 0;
+    if (!(this.W > 0 && this.H > 0 && this.W <= 16384 && this.H <= 16384)) throw new Error('BAD_SIZE');
+    var t = timing(opts.fps);
+    this.timescale = t.timescale; this.delta = t.delta;
+    this.keyInterval = Math.max(1, opts.keyInterval || Math.round(opts.fps * 2));
+    this.sink = opts.sink;
+    this.prev = new Uint32Array(this.W * this.H);
+    this.cur = new Uint32Array(this.W * this.H);
+    this.box = null;                           // bounding box of non-transparent pixels in prev
+    this.sizes = []; this.offsets = []; this.keys = [];
+    this.out = new Bytes(1 << 20);
+    this.pos = 0; this.sinceKey = 0;
+    // header: ftyp + wide + mdat (32-bit size, upgraded to 64-bit through "wide" if needed)
+    var ftyp = atom('ftyp', [str4('qt  '), be32s([0x20050300]), str4('qt  ')]);
+    this._write(ftyp);
+    this.mdatAt = this.pos;
+    this._write(atom('wide', []));
+    this._write(raw([0, 0, 0, 0, 0x6d, 0x64, 0x61, 0x74]));
+    // a transparent full row, reused by keyframes
+    var tr = new Bytes(64), w = this.W;
+    tr.byte(1);
+    for (var x = 0; x < w;) { var n = Math.min(128, w - x); if (n >= 2) { tr.byte(-n & 255); tr.px(0); } else { tr.byte(1); tr.px(0); } x += n; }
+    tr.byte(255);
+    this.clearRow = tr.view().slice();
+  }
+  Writer.prototype._write = function (u8) { this.sink.write(u8); this.pos += u8.length; };
+
+  Writer.prototype._emit = function (bytes, key) {
+    this.offsets.push(this.pos);
+    this.sizes.push(bytes.length);
+    if (key) this.keys.push(this.sizes.length);
+    this._write(bytes);
+  };
+
+  /** Copies the region (RGBA) into cur, clears the rest of the old content. Returns dirty box. */
+  Writer.prototype._compose = function (rgba, rx, ry, rw, rh) {
+    var W = this.W, H = this.H, cur = this.cur, prev = this.prev, box = this.box;
+    // start from prev, then clear old content box, then paint region
+    var x0 = W, y0 = H, x1 = 0, y1 = 0, x, y;
+    if (box) { x0 = box.x0; y0 = box.y0; x1 = box.x1; y1 = box.y1; }
+    var cx0 = Math.max(0, rx), cy0 = Math.max(0, ry), cx1 = Math.min(W, rx + rw), cy1 = Math.min(H, ry + rh);
+    var has = rgba && cx1 > cx0 && cy1 > cy0;
+    if (has) { x0 = Math.min(x0, cx0); y0 = Math.min(y0, cy0); x1 = Math.max(x1, cx1); y1 = Math.max(y1, cy1); }
+    if (x1 <= x0 || y1 <= y0) return null;               // nothing before, nothing now
+    for (y = y0; y < y1; y++) { var o = y * W; for (x = x0; x < x1; x++) cur[o + x] = 0; }
+    var nb = null;
+    if (has) {
+      var bx0 = W, by0 = H, bx1 = 0, by1 = 0;
+      for (y = cy0; y < cy1; y++) {
+        var src = ((y - ry) * rw + (cx0 - rx)) * 4, dst = y * W + cx0, rowHas = false;
+        for (x = cx0; x < cx1; x++, src += 4, dst++) {
+          var a = rgba[src + 3];
+          if (a === 0) continue;
+          cur[dst] = ((a << 24) | (rgba[src] << 16) | (rgba[src + 1] << 8) | rgba[src + 2]) >>> 0;
+          rowHas = true;
+          if (x < bx0) bx0 = x; if (x >= bx1) bx1 = x + 1;
+        }
+        if (rowHas) { if (y < by0) by0 = y; by1 = y + 1; }
+      }
+      if (bx1 > bx0) nb = { x0: bx0, y0: by0, x1: bx1, y1: by1 };
+    }
+    return { x0: x0, y0: y0, x1: x1, y1: y1, box: nb };
+  };
+
+  Writer.prototype.frame = function (rgba, rx, ry, rw, rh) {
+    var d = this._compose(rgba, rx, ry, rw, rh);
+    var key = this.sinceKey === 0 || this.sizes.length === 0;
+    var W = this.W, H = this.H, cur = this.cur, prev = this.prev, out = this.out, y;
+    out.n = 0;
+    if (key) {
+      out.u32(0); out.u16(0);
+      var bx = d ? d.box : null;
+      for (y = 0; y < H; y++) {
+        if (!bx || y < bx.y0 || y >= bx.y1) { out.need(this.clearRow.length); out.b.set(this.clearRow, out.n); out.n += this.clearRow.length; }
+        else lineFull(out, cur, y * W, W);
+      }
+      out.byte(0);
+    } else {
+      var sy = -1, ey = -1;
+      if (d) {
+        for (y = d.y0; y < d.y1; y++) {
+          var o = y * W, same = true;
+          for (var x = d.x0; x < d.x1; x++) if (cur[o + x] !== prev[o + x]) { same = false; break; }
+          if (!same) { if (sy < 0) sy = y; ey = y + 1; }
+        }
+      }
+      out.u32(0);
+      if (sy < 0) out.u16(0);
+      else {
+        out.u16(8); out.u16(sy); out.u16(0); out.u16(ey - sy); out.u16(0);
+        for (y = sy; y < ey; y++) lineDelta(out, cur, prev, y * W, W, d.x0, d.x1);
+      }
+      out.byte(0);
+    }
+    u32(out.b, 0, out.n);
+    this._emit(out.view(), key);
+    // cur becomes prev (only the touched box needs copying)
+    if (d) {
+      for (y = d.y0; y < d.y1; y++) { var b = y * W; prev.set(cur.subarray(b + d.x0, b + d.x1), b + d.x0); }
+      this.box = d.box;
+    }
+    this.sinceKey = (this.sinceKey + 1) % this.keyInterval;
+  };
+
+  /** The next frame (or repeat) is written as a keyframe, so a clip can start there without decoding earlier frames. */
+  Writer.prototype.key = function () { this.sinceKey = 0; };
+
+  Writer.prototype.repeat = function () {
+    if (!this.sizes.length || this.sinceKey === 0) {
+      // a keyframe is due: re-encode the current image in full
+      var box = this.box, W = this.W;
+      if (!box) { this.frame(null, 0, 0, 0, 0); return; }
+      var rw = box.x1 - box.x0, rh = box.y1 - box.y0, rgba = new Uint8ClampedArray(rw * rh * 4), i = 0;
+      for (var y = box.y0; y < box.y1; y++) for (var x = box.x0; x < box.x1; x++, i += 4) {
+        var v = this.prev[y * W + x]; rgba[i] = (v >>> 16) & 255; rgba[i + 1] = (v >>> 8) & 255; rgba[i + 2] = v & 255; rgba[i + 3] = v >>> 24;
+      }
+      this.frame(rgba, box.x0, box.y0, rw, rh);
+      return;
+    }
+    this._emit(EMPTY, false);
+    this.sinceKey = (this.sinceKey + 1) % this.keyInterval;
+  };
+  var EMPTY = raw([0, 0, 0, 7, 0, 0, 0]);
+
+  Writer.prototype.close = function () {
+    var mdatSize = this.pos - (this.mdatAt + 8);          // the mdat atom starts right after "wide"
+    if (mdatSize > 0xffffffff) {
+      var big = this.pos - this.mdatAt;                  // 16-byte header takes over the "wide" slot
+      var h = new Uint8Array(16); u32(h, 0, 1); h.set(str4('mdat'), 4);
+      u32(h, 8, Math.floor(big / 4294967296)); u32(h, 12, big >>> 0);
+      this.sink.writeAt(h, this.mdatAt);
+    } else {
+      var h2 = new Uint8Array(4); u32(h2, 0, mdatSize); this.sink.writeAt(h2, this.mdatAt + 8);
+    }
+    var moov = moovAtom({ width: this.W, height: this.H, timescale: this.timescale, delta: this.delta, sizes: this.sizes, offsets: this.offsets, keys: this.keys });
+    this._write(moov);
+    if (this.sink.close) this.sink.close();
+    return { frames: this.sizes.length, bytes: this.pos, keyframes: this.keys.length };
+  };
+
+  /** Node file sink with a write buffer. */
+  function fileSink(fs, path) {
+    var fd = fs.openSync(path, 'w'), buf = new Uint8Array(4 << 20), n = 0, written = 0;
+    function flush() { if (n) { fs.writeSync(fd, buf, 0, n, written); written += n; n = 0; } }
+    return {
+      write: function (u8) {
+        if (u8.length > buf.length) { flush(); fs.writeSync(fd, u8, 0, u8.length, written); written += u8.length; return; }
+        if (n + u8.length > buf.length) flush();
+        buf.set(u8, n); n += u8.length;
+      },
+      writeAt: function (u8, pos) { flush(); fs.writeSync(fd, u8, 0, u8.length, pos); },
+      close: function () { flush(); fs.closeSync(fd); }
+    };
+  }
+
+  var api = { Writer: Writer, fileSink: fileSink, timing: timing };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.mov = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

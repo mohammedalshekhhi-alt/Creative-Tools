@@ -1,0 +1,118 @@
+/* CreativeSubs — History: every caption job, with its state on the timeline; open, take off the timeline, delete. */
+(function (root) {
+  'use strict';
+  var CM = root.CM, A = CM.app, B = CM.bridge, I = CM.i18n, doc = root.document, $ = A.$, t = A.t;
+  var H = CM.history = {};
+  var status = {};          // record id → 'on' | 'off' | 'gone'
+
+  function open() {
+    render();
+    A.show('scrHistory');
+    check();
+  }
+  H.open = open;
+
+  /** Asks Premiere which entries still have their captions on the timeline. */
+  function check() {
+    var list = A.index().filter(function (x) { return x.placed && sameProject(x); }).slice(0, 15);
+    var ids = list.map(function (x) { return x.seqId; });
+    if (!ids.length) return;
+    B.call('cm_seqsExist', ids).then(function (r) {
+      var jobs = list.map(function (x) {
+        if (r.ok && r.exists && r.exists[x.seqId] === false) { status[x.id] = 'gone'; return Promise.resolve(); }
+        var rec = A.loadRecord(x.id);
+        if (!rec || !rec.placed) { status[x.id] = 'off'; return Promise.resolve(); }
+        return B.call('cm_countClips', { seqId: rec.seqId, kind: 'V', trackIndex: rec.placed.trackIndex, paths: [rec.placed.mov] }).then(function (c) {
+          status[x.id] = c.ok && c.count > 0 ? 'on' : (c.gone ? 'gone' : 'off');
+        });
+      });
+      return Promise.all(jobs);
+    }).then(function () { if (A.state.screen === 'scrHistory') render(); });
+  }
+
+  function sameProject(x) { var p = A.state.ctx && A.state.ctx.projectPath; return !p || !x.projectPath || x.projectPath === p; }
+
+  function when(ts) {
+    var d = new Date(ts), now = new Date();
+    var loc = I.get() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB';
+    try {
+      var sameDay = d.toDateString() === now.toDateString();
+      return sameDay ? d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString(loc, { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(loc, { hour: '2-digit', minute: '2-digit' });
+    } catch (e) { return d.toISOString().slice(0, 16).replace('T', ' '); }
+  }
+
+  function render() {
+    var box = $('histList'), list = A.index();
+    box.innerHTML = '';
+    if (!list.length) { var e = doc.createElement('div'); e.className = 'empty'; e.textContent = t('hEmpty'); box.appendChild(e); return; }
+    list.forEach(function (x) {
+      var el = doc.createElement('div'); el.className = 'hitem';
+      var st = !sameProject(x) ? 'other' : status[x.id] || (x.placed ? 'on?' : 'none');
+      var stText = st === 'other' ? t('hOtherProject') : st === 'gone' ? t('hSeqGone') : st === 'off' ? t('hRemoved') : st === 'none' ? t('hNotSent') : t('hOnTimeline');
+      el.innerHTML = '<div class="r1"><span class="nm"></span><span class="dt"></span></div><div class="snip" dir="auto"></div>' +
+        '<div class="r2"><span class="sum"></span><span class="st' + (st === 'on' || st === 'on?' ? ' on' : '') + '"></span></div><div class="r3"></div>';
+      el.querySelector('.nm').textContent = x.seqName;
+      el.querySelector('.dt').textContent = when(x.updated || x.created);
+      el.querySelector('.snip').textContent = x.snippet || '';
+      el.querySelector('.sum').textContent = t('hSummary', { n: x.count, style: x.style ? t('styles.' + x.style) : '—' });
+      el.querySelector('.st').textContent = stText;
+      var acts = el.querySelector('.r3');
+      if (st !== 'other' && st !== 'gone') acts.appendChild(btn('pencil', t('hOpen'), function () { openEntry(x); }));
+      if (x.placed && st !== 'other' && st !== 'gone' && st !== 'off') acts.appendChild(btn('x', t('hRemove'), function () { removeEntry(x); }));
+      acts.appendChild(btn('trash-2', t('hDelete'), function () { deleteEntry(x); }));
+      box.appendChild(el);
+    });
+  }
+  function btn(icon, label, fn) {
+    var b = doc.createElement('button'); b.type = 'button'; b.className = 'ghost';
+    b.innerHTML = CM.icon(icon, 13) + '<span></span>'; b.querySelector('span').textContent = label; b.onclick = fn; return b;
+  }
+
+  function openEntry(x) {
+    var rec = A.loadRecord(x.id);
+    if (!rec) { A.deleteRecord(x.id); render(); return; }
+    var s = A.seq();
+    var go = s && s.id === rec.seqId ? Promise.resolve() : B.call('cm_openSequence', rec.seqId).then(function (r) {
+      if (!r.ok) throw A.codeErr(r.code);
+      return A.refreshContext();
+    });
+    go.then(function () { A.state.record = rec; CM.edit.open(rec); }, function (e) { A.toast(A.errText(e), true); });
+  }
+
+  function removeEntry(x) {
+    A.confirm(t('hConfirmRemove'), t('hYesRemove'), t('hKeep')).then(function (yes) {
+      if (!yes) return;
+      var rec = A.loadRecord(x.id); if (!rec || !rec.placed) return;
+      var calls = [B.call('cm_removeClips', { seqId: rec.seqId, kind: 'V', trackIndex: rec.placed.trackIndex, paths: [rec.placed.mov] })];
+      if (rec.sfx) calls.push(B.call('cm_removeClips', { seqId: rec.seqId, kind: 'A', trackIndex: rec.sfx.trackIndex, paths: [rec.sfx.path] }));
+      Promise.all(calls).then(function (rs) {
+        if (!rs[0].ok) { A.toast(A.errText(rs[0]), true); return; }
+        var mov = rec.placed.mov;
+        rec.placed = null; rec.sfx = null; A.saveRecord(rec, true);
+        status[x.id] = 'off';
+        CM.design.retire([mov]);
+        A.toast(t('hRemovedToast'));
+        render(); A.renderMain();
+      });
+    });
+  }
+
+  function deleteEntry(x) {
+    var ask = x.placed && status[x.id] !== 'off' && status[x.id] !== 'gone' ? A.confirm(t('hConfirmDelete'), t('hYesDelete'), t('hKeep')) : Promise.resolve(true);
+    ask.then(function (yes) {
+      if (!yes) return;
+      A.deleteRecord(x.id);
+      // the preview frames kept for this entry
+      if (B.hasNode) {
+        try {
+          var dir = B.node.path.join(B.dataDir(), 'frames');
+          B.node.fs.readdirSync(dir).forEach(function (n) { if (n.indexOf(x.id + '_') === 0) B.removeFile(B.node.path.join(dir, n)); });
+        } catch (e) { /* none */ }
+      }
+      render(); A.renderMain();
+    });
+  }
+
+  $('historyClose').onclick = function () { A.show(A.state.backFromHistory || 'scrMain'); if (A.state.screen === 'scrMain') A.renderMain(); };
+  A.onLang.push(function () { if (A.state.screen === 'scrHistory') render(); });
+})(this);

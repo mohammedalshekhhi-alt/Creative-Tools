@@ -1,0 +1,175 @@
+'use strict';
+/*
+ * CreativeSync — FFT and correlation helpers.
+ * Iterative radix-2 complex FFT on Float64Array pairs. Two real signals are packed into one
+ * complex transform and the cross spectrum is formed in place, so a correlation needs one
+ * forward and one inverse transform and only two work arrays, which are reused between calls.
+ */
+
+var tableCache = {}, tableOrder = [];
+var MAX_TABLES = 3;
+
+function nextPow2(n) {
+  var p = 1;
+  while (p < n) p <<= 1;
+  return p;
+}
+
+function getTables(n) {
+  var t = tableCache[n];
+  if (t) return t;
+  var bits = 0;
+  while ((1 << bits) < n) bits++;
+  var rev = new Uint32Array(n);
+  for (var i = 0; i < n; i++) {
+    var r = 0, x = i;
+    for (var b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; }
+    rev[i] = r;
+  }
+  var half = n >> 1;
+  var cos = new Float64Array(half), sin = new Float64Array(half);
+  for (var k = 0; k < half; k++) {
+    cos[k] = Math.cos(2 * Math.PI * k / n);
+    sin[k] = Math.sin(2 * Math.PI * k / n);
+  }
+  t = { rev: rev, cos: cos, sin: sin };
+  tableCache[n] = t;
+  tableOrder.push(n);
+  while (tableOrder.length > MAX_TABLES) delete tableCache[tableOrder.shift()];
+  return t;
+}
+
+function bitReverse(re, im, rev) {
+  var n = re.length, tmp;
+  for (var i = 0; i < n; i++) {
+    var j = rev[i];
+    if (j > i) {
+      tmp = re[i]; re[i] = re[j]; re[j] = tmp;
+      tmp = im[i]; im[i] = im[j]; im[j] = tmp;
+    }
+  }
+}
+
+function stage(re, im, n, size, sign, cos, sin) {
+  var halfSize = size >> 1, step = n / size;
+  for (var i = 0; i < n; i += size) {
+    for (var j = 0, k = 0; j < halfSize; j++, k += step) {
+      var wr = cos[k], wi = sign * sin[k];
+      var a = i + j, b = a + halfSize;
+      var xr = re[b] * wr - im[b] * wi;
+      var xi = re[b] * wi + im[b] * wr;
+      re[b] = re[a] - xr; im[b] = im[a] - xi;
+      re[a] += xr; im[a] += xi;
+    }
+  }
+}
+
+/** In-place FFT. inverse=true computes the unscaled inverse. */
+function fft(re, im, inverse) {
+  var n = re.length;
+  var t = getTables(n);
+  bitReverse(re, im, t.rev);
+  var sign = inverse ? 1 : -1;
+  for (var size = 2; size <= n; size <<= 1) stage(re, im, n, size, sign, t.cos, t.sin);
+}
+
+/** Same transform, but gives the event loop a turn every ~30 ms so the panel stays responsive. */
+function fftAsync(re, im, inverse) {
+  var n = re.length;
+  if (n < 65536) { fft(re, im, inverse); return Promise.resolve(); }
+  var t = getTables(n);
+  bitReverse(re, im, t.rev);
+  var sign = inverse ? 1 : -1, size = 2;
+  return new Promise(function (resolve) {
+    function run() {
+      var t0 = Date.now();
+      while (size <= n) {
+        stage(re, im, n, size, sign, t.cos, t.sin);
+        size <<= 1;
+        if (size <= n && Date.now() - t0 > 30) { setTimeout(run, 0); return; }
+      }
+      resolve();
+    }
+    run();
+  });
+}
+
+/* ------------------------------------------------------------ reusable work arrays */
+var work = { n: 0, re: null, im: null };
+function getWork(n) {
+  if (work.n !== n) work = { n: n, re: new Float64Array(n), im: new Float64Array(n) };
+  else { work.re.fill(0); work.im.fill(0); }
+  return work;
+}
+/** Frees the big buffers and tables (call after an analysis). */
+function release() {
+  work = { n: 0, re: null, im: null };
+  tableCache = {}; tableOrder = [];
+}
+
+/*
+ * Packs a (real part) and b (imaginary part), transforms once, and turns the spectrum into the
+ * cross spectrum A * conj(B) in place. For real inputs the result is Hermitian, so each pair
+ * (q, n - q) is handled together. beta > 0 applies PHAT-style whitening |X|^-beta.
+ */
+function crossSpectrum(re, im, n, beta) {
+  var half = n >> 1;
+  for (var q = 0; q <= half; q++) {
+    var p = q === 0 ? 0 : n - q;
+    var zr = re[q], zi = im[q], wr = re[p], wi = im[p];
+    var Ar = (zr + wr) / 2, Ai = (zi - wi) / 2;       // (Z[q] + conj Z[p]) / 2
+    var dr = zr - wr, di = zi + wi;                   //  Z[q] - conj Z[p]
+    var Br = di / 2, Bi = -dr / 2;                    //  ... / 2i
+    var Rr = Ar * Br + Ai * Bi, Ri = Ai * Br - Ar * Bi; // A * conj(B)
+    if (beta > 0) {
+      var mag = Math.pow(Rr * Rr + Ri * Ri, 0.5 * beta) + 1e-12;
+      Rr /= mag; Ri /= mag;
+    }
+    re[q] = Rr; im[q] = Ri;
+    if (p !== q) { re[p] = Rr; im[p] = -Ri; }
+  }
+}
+
+/**
+ * Circular cross-correlation of real arrays a and b in a transform of size n (n >= la + lb for
+ * a linear result). Returns the shared work array: out[k] = sum_t a[t + k] * b[t] for k < la.
+ * The returned array is overwritten by the next call.
+ */
+function correlate(a, b, n, beta) {
+  var w = getWork(n);
+  w.re.set(a); w.im.set(b);
+  fft(w.re, w.im, false);
+  crossSpectrum(w.re, w.im, n, beta || 0);
+  fft(w.re, w.im, true);
+  return w.re;
+}
+
+/** Linear cross-correlation (async, responsive). Resolves out[k] = sum_t a[t + k] * b[t], length a.length. */
+function crossCorrelateAsync(a, b) {
+  var la = a.length, n = nextPow2(la + b.length);
+  var w = getWork(n);
+  w.re.set(a); w.im.set(b);
+  return fftAsync(w.re, w.im, false).then(function () {
+    crossSpectrum(w.re, w.im, n, 0);
+    return fftAsync(w.re, w.im, true);
+  }).then(function () {
+    var out = new Float64Array(la), inv = 1 / n, re = w.re;
+    for (var i = 0; i < la; i++) out[i] = re[i] * inv;
+    return out;
+  });
+}
+
+/** Synchronous linear cross-correlation (kept for tests and small inputs). */
+function crossCorrelate(a, b) {
+  var la = a.length, n = nextPow2(la + b.length);
+  var re = correlate(a, b, n, 0);
+  var out = new Float64Array(la), inv = 1 / n;
+  for (var i = 0; i < la; i++) out[i] = re[i] * inv;
+  return out;
+}
+
+module.exports = {
+  fft: fft, fftAsync: fftAsync, nextPow2: nextPow2,
+  correlate: correlate, crossCorrelate: crossCorrelate, crossCorrelateAsync: crossCorrelateAsync,
+  release: release
+};

@@ -1,0 +1,94 @@
+/*
+ * CreativeLook — History: every applied or saved look, with its reference, so it can be applied
+ * again to more clips (same LUT file) or opened for changes.
+ */
+(function (root) {
+  'use strict';
+  var CL = root.CL, B = CL.bridge, I = CL.i18n, t = I.t, doc = root.document;
+  var MAX = 40;
+
+  function list() { var l = B.store.read('history', []); return Array.isArray(l) ? l : []; }
+  function write(l) { B.store.write('history', l); }
+
+  function add(e) {
+    var l = list(), id = Date.now().toString(36) + Math.random().toString(36).slice(2, 5), refKey = id, thumb = '', palette = [];
+    if (e.ref) {
+      B.store.write('ref_' + id, { name: e.ref.name, stats: e.ref.stats, thumb: e.ref.thumb, small: e.ref.small });
+      thumb = e.ref.thumb; palette = e.ref.stats.palette || [];
+    } else if (e.refOf) {
+      var src = l.filter(function (x) { return x.id === e.refOf; })[0];
+      if (src) { refKey = src.refKey; thumb = src.thumb; palette = src.palette; }
+    }
+    var entry = {
+      id: id, at: Date.now(), kind: e.kind, name: e.name, profile: e.profile, lutPath: e.lutPath, look: e.look, base: e.base,
+      size: e.size, opts: e.opts, clips: e.clips || 0, ok: e.ok !== false, thumb: thumb, palette: palette, refKey: refKey
+    };
+    l.unshift(entry);
+    while (l.length > MAX) drop(l, l.length - 1);
+    write(l);
+    return entry;
+  }
+  function drop(l, i) {
+    var gone = l.splice(i, 1)[0];
+    if (gone && !l.some(function (x) { return x.refKey === gone.refKey; })) B.store.remove('ref_' + gone.refKey);
+  }
+
+  function when(ms) {
+    try {
+      return new Intl.DateTimeFormat(I.get() === 'ar' ? 'ar-u-ca-gregory-nu-latn' : 'en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+    } catch (e) { return new Date(ms).toLocaleString(); }
+  }
+  function cam(id) {
+    var p = CL.logs.byId(id);
+    if (!p) return '';
+    return id === 'rec709' ? 'Rec.709' : id === 'custom' ? t('cameraLut') : p.brand + ' ' + p.name.split(' / ')[0];
+  }
+
+  function render() {
+    var box = doc.getElementById('histList'), l = list();
+    box.innerHTML = '';
+    if (!l.length) {
+      box.innerHTML = '<div class="hempty">' + CL.icon('history', 24) + '<span></span></div>';
+      box.querySelector('.hempty span').textContent = t('hEmpty');
+      return;
+    }
+    l.forEach(function (e) {
+      var it = doc.createElement('div'); it.className = 'hitem';
+      it.innerHTML =
+        '<div class="top2"><img alt=""><div class="meta"><div class="nm" dir="auto"></div><div class="sub"><span class="cam"></span><span class="dt"></span><span class="badge"></span></div></div></div>' +
+        '<div class="pal"></div>' +
+        '<div class="acts"><button type="button" class="ghost pri" data-a="re">' + CL.icon('rotate-ccw', 14) + '<span></span></button>' +
+        '<button type="button" class="ghost" data-a="edit">' + CL.icon('pencil', 14) + '<span></span></button><span class="grow"></span>' +
+        '<button type="button" class="ibtn" data-a="del">' + CL.icon('trash-2', 15) + '</button></div>';
+      var img = it.querySelector('img');
+      if (e.thumb) img.src = e.thumb; else img.style.visibility = 'hidden';
+      it.querySelector('.nm').textContent = e.name;
+      it.querySelector('.cam').textContent = cam(e.profile);
+      it.querySelector('.dt').textContent = when(e.at);
+      it.querySelector('.badge').textContent = e.kind === 'saved' ? t('savedOnly') : !e.ok ? t('notApplied') : t('applied') + (e.clips ? ' · ' + I.clips(e.clips) : '');
+      if (e.kind !== 'saved' && !e.ok) it.querySelector('.badge').classList.add('warn');
+      it.querySelector('.pal').innerHTML = (e.palette || []).map(function (c) { return '<span style="background:' + c + '"></span>'; }).join('');
+      it.querySelector('[data-a="re"] span').textContent = t('reapply');
+      it.querySelector('[data-a="edit"] span').textContent = t('edit');
+      var del = it.querySelector('[data-a="del"]'); del.title = t('del'); del.setAttribute('aria-label', t('del'));
+      it.querySelector('[data-a="re"]').onclick = function () { CL.app.screen('scrMain'); CL.app.apply(e); };
+      it.querySelector('[data-a="edit"]').onclick = function () {
+        var ref = B.store.read('ref_' + e.refKey, null);
+        CL.app.loadEntry(e, ref);
+        CL.app.screen('scrMain');
+      };
+      del.onclick = function () {
+        CL.app.confirm(t('delConfirm'), t('yesDel')).then(function (yes) {
+          if (!yes) return;
+          var l2 = list(), i = -1;
+          l2.forEach(function (x, k) { if (x.id === e.id) i = k; });
+          if (i >= 0) { drop(l2, i); write(l2); }
+          render();
+        });
+      };
+      box.appendChild(it);
+    });
+  }
+
+  CL.history = { list: list, add: add, render: render };
+})(this);

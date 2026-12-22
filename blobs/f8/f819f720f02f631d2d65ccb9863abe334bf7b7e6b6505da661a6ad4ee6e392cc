@@ -1,0 +1,347 @@
+/*
+ * CreativeSubs — caption renderer.
+ * Lays out a caption (right-to-left or left-to-right, word by word, with wrapping and a manual line break),
+ * works out the animation state at a time, and draws it on a 2D canvas. Coordinates are sequence pixels.
+ */
+(function (root) {
+  'use strict';
+
+  var STYLES = ['none', 'jumpUp', 'fadeIn', 'zoomIn', 'smoothJump', 'smoothJump2', 'typewriter', 'wbw2', 'wbwCenter2', 'wbwOpacity2', 'wbwColor2'];
+
+  function defaults(W, H) {
+    var base = Math.min(W, H);
+    return {
+      style: 'wbw2', family: 'Cairo', weight: 700,
+      fill: '#ffffff', size: Math.max(8, Math.round(base * 0.0963)),
+      letterSpacing: 0, lineSpacing: 150,
+      outline: 0, outlineColor: '#f2ba16', highlight: '#f2ba16',
+      x: Math.round(W / 2), y: Math.round(H / 2), maxWidth: 86, dim: 35
+    };
+  }
+
+  function clamp01(p) { return p < 0 ? 0 : (p > 1 ? 1 : p); }
+  function easeOut(p) { p = clamp01(p); return 1 - (1 - p) * (1 - p) * (1 - p); }
+  function easeBack(p, k) { p = clamp01(p); k = k || 1.70158; var q = p - 1; return 1 + (k + 1) * q * q * q + k * q * q; }
+
+  // ---------- text direction ----------
+  function dirOf(t) {
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charCodeAt(i);
+      if ((c >= 0x0590 && c <= 0x08FF) || (c >= 0xFB1D && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) return 'r';
+      if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 0xC0 && c <= 0x24F) || (c >= 0x370 && c <= 0x52F)) return 'l';
+    }
+    return 'n';
+  }
+  function baseRTL(texts) {
+    var r = 0, l = 0;
+    texts.forEach(function (t) { var d = dirOf(t); if (d === 'r') r++; else if (d === 'l') l++; });
+    return r >= l && r > 0;
+  }
+  /** Logical indices in left-to-right display order (word-level bidi). */
+  function visualOrder(dirs, rtl) {
+    var n = dirs.length, res = dirs.slice(), i, j;
+    for (i = 0; i < n; i++) {
+      if (res[i] !== 'n') continue;
+      var a = null, b = null;
+      for (j = i - 1; j >= 0; j--) if (dirs[j] !== 'n') { a = dirs[j]; break; }
+      for (j = i + 1; j < n; j++) if (dirs[j] !== 'n') { b = dirs[j]; break; }
+      res[i] = a && a === b ? a : (rtl ? 'r' : 'l');
+    }
+    var runs = [], cur = null;
+    for (i = 0; i < n; i++) {
+      if (!cur || cur.d !== res[i]) { cur = { d: res[i], idx: [] }; runs.push(cur); }
+      cur.idx.push(i);
+    }
+    if (rtl) runs.reverse();
+    var out = [];
+    runs.forEach(function (r) { var idx = r.d === 'r' ? r.idx.slice().reverse() : r.idx; out.push.apply(out, idx); });
+    return out;
+  }
+
+  // ---------- measuring ----------
+  function fontOf(d, size) {
+    return (d.weight | 0) + ' ' + (size || d.size) + 'px "' + String(d.family).replace(/["\\]/g, '') + '"';
+  }
+  function hasLS(ctx) { return 'letterSpacing' in ctx; }
+  function setup(ctx, d) {
+    ctx.font = fontOf(d);
+    if (hasLS(ctx)) ctx.letterSpacing = (d.letterSpacing || 0) + 'px';
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+  }
+  function measure(ctx, d, t, rtl) {
+    ctx.direction = rtl ? 'rtl' : 'ltr';
+    var m = ctx.measureText(t), w = m.width;
+    if (!hasLS(ctx) && d.letterSpacing && !rtl) w += d.letterSpacing * Math.max(0, t.length - 1);
+    var asc = m.actualBoundingBoxAscent, desc = m.actualBoundingBoxDescent;
+    if (!(asc >= 0)) asc = d.size * 0.75; if (!(desc >= 0)) desc = d.size * 0.45;
+    return { w: Math.max(0, w), asc: asc, desc: desc };
+  }
+
+  /**
+   * Layout of the given words (cap.words subset by logical index list).
+   * Returns {lines:[{y, w, items:[word]}], words: {logical index → word}, x0,y0,x1,y1 (ink box)}
+   * word: {i, t, x (left), y (middle), w, asc, desc, rtl}
+   */
+  function layout(ctx, cap, d, frameW, only) {
+    setup(ctx, d);
+    var idx = only || cap.words.map(function (_, i) { return i; });
+    var texts = idx.map(function (i) { return cap.words[i].t; });
+    var rtl = baseRTL(cap.words.map(function (w) { return w.t; }));
+    var sp = measure(ctx, d, ' ', false).w + (hasLS(ctx) ? 0 : (d.letterSpacing || 0));
+    if (!(sp > 0)) sp = d.size * 0.25;
+    var maxW = Math.max(d.size * 2, frameW * (d.maxWidth || 86) / 100);
+    var ms = texts.map(function (t) { return measure(ctx, d, t, dirOf(t) === 'r' || (dirOf(t) === 'n' && rtl)); });
+    // logical lines: the manual break first, then each part wrapped where the sentence allows (balanced lines)
+    var parts = [], cur = [], k;
+    for (k = 0; k < idx.length; k++) {
+      cur.push(k);
+      if (cap.br >= 0 && idx[k] === cap.br && k < idx.length - 1) { parts.push(cur); cur = []; }
+    }
+    if (cur.length) parts.push(cur);
+    var CC = root.CM && root.CM.captions, lines = [];
+    parts.forEach(function (part) {
+      var widths = part.map(function (q) { return ms[q].w; });
+      if (CC && CC.lines) {
+        CC.lines(part.map(function (q) { return cap.words[idx[q]]; }), widths, sp, maxW).forEach(function (ln) { lines.push(ln.map(function (j) { return part[j]; })); });
+        return;
+      }
+      var row = [], rowW = 0;                                   // no caption rules loaded: plain wrapping
+      part.forEach(function (q, j) {
+        var add = row.length ? sp + widths[j] : widths[j];
+        if (row.length && rowW + add > maxW) { lines.push(row); row = []; rowW = 0; add = widths[j]; }
+        row.push(q); rowW += add;
+      });
+      if (row.length) lines.push(row);
+    });
+    var lineH = d.size * (d.lineSpacing || 100) / 100;
+    var y0 = d.y - (lines.length - 1) * lineH / 2;
+    var out = { lines: [], words: {}, rtl: rtl, lineH: lineH, x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    lines.forEach(function (ln, li) {
+      var dirs = ln.map(function (k) { return dirOf(texts[k]); });
+      var order = visualOrder(dirs, rtl);
+      var total = 0; ln.forEach(function (k, j) { total += ms[k].w + (j ? sp : 0); });
+      var x = d.x - total / 2, y = y0 + li * lineH, items = [];
+      order.forEach(function (o, j) {
+        var k = ln[o], m = ms[k], r = dirs[o] === 'r' || (dirs[o] === 'n' && rtl);
+        var wd = { i: idx[k], t: texts[k], x: x, y: y, w: m.w, asc: m.asc, desc: m.desc, rtl: r, cx: x + m.w / 2 };
+        items.push(wd); out.words[idx[k]] = wd;
+        out.x0 = Math.min(out.x0, x); out.x1 = Math.max(out.x1, x + m.w);
+        out.y0 = Math.min(out.y0, y - Math.max(m.asc, d.size * 0.5)); out.y1 = Math.max(out.y1, y + Math.max(m.desc, d.size * 0.3));
+        x += m.w + sp;
+      });
+      out.lines.push({ y: y, w: total, items: items });
+    });
+    if (!idx.length) { out.x0 = out.x1 = d.x; out.y0 = out.y1 = d.y; }
+    out.cy = (out.y0 + out.y1) / 2;
+    return out;
+  }
+
+  // ---------- animation ----------
+  var WORD_STYLES = { smoothJump: 1, smoothJump2: 1, typewriter: 1, wbw2: 1, wbwCenter2: 1, wbwOpacity2: 1, wbwColor2: 1 };
+
+  /** Index of the word being spoken at t (last word that has started), -1 before the first. */
+  function current(cap, t) {
+    var c = -1;
+    for (var i = 0; i < cap.words.length; i++) if (cap.words[i].s <= t + 1e-6) c = i;
+    return c;
+  }
+
+  /**
+   * State at time t (sequence seconds): {alpha, scale, dy, words:[{show, alpha, scale, dy, rot, color, reveal}], visible, prevVisible, shift, key}
+   */
+  function stateAt(cap, d, t) {
+    var st = { alpha: 1, scale: 1, dy: 0, words: [], visible: null, shift: 1 }, n = cap.words.length;
+    var since = t - cap.s, S = d.size, style = d.style || 'none', i;
+    for (i = 0; i < n; i++) st.words.push({ show: true, alpha: 1, scale: 1, dy: 0, rot: 0, color: d.fill, reveal: 1 });
+    var p;
+    switch (style) {
+      case 'jumpUp':
+        p = clamp01(since / 0.24);
+        st.dy = (1 - easeBack(p, 2.4)) * S * 0.5; st.alpha = clamp01(p * 3); st.scale = 0.94 + 0.06 * easeOut(p);
+        break;
+      case 'fadeIn':
+        st.alpha = easeOut(since / 0.25);
+        break;
+      case 'zoomIn':
+        p = clamp01(since / 0.26);
+        st.scale = Math.max(0.01, easeBack(p, 1.8)); st.alpha = clamp01(p * 2.5);
+        break;
+      default:
+        break;
+    }
+    if (WORD_STYLES[style]) {
+      var cur = current(cap, t);
+      for (i = 0; i < n; i++) {
+        var w = cap.words[i], ws = st.words[i], ps = t - Math.max(cap.s, w.s);
+        if (style === 'wbwOpacity2' || style === 'wbwColor2') {
+          var on = i === cur ? easeOut((t - w.s) / 0.08) : 0;
+          if (style === 'wbwOpacity2') ws.alpha = (d.dim / 100) + (1 - d.dim / 100) * on;
+          else ws.color = on >= 0.5 ? d.highlight : d.fill;
+          continue;
+        }
+        if (ps < 0) { ws.show = false; continue; }
+        if (style === 'smoothJump') {
+          p = easeOut(ps / 0.22);
+          ws.alpha = p; ws.scale = 0.55 + 0.45 * p; ws.dy = (1 - p) * S * 0.3;
+        } else if (style === 'smoothJump2') {
+          p = clamp01(ps / 0.28);
+          ws.alpha = easeOut(p * 1.6); ws.scale = 0.5 + 0.5 * easeBack(p, 2); ws.dy = (1 - easeOut(p)) * S * 0.35; ws.rot = (1 - easeOut(p)) * -0.22;
+        } else if (style === 'typewriter') {
+          var len = Math.max(1, w.t.length), dur = Math.max(0.06, Math.min(Math.max(0.05, w.e - w.s) * 0.8, 0.06 * len));
+          ws.reveal = Math.min(1, Math.floor(clamp01(ps / dur) * len + 1) / len);
+        } else { // wbw2, wbwCenter2
+          p = clamp01(ps / 0.13);
+          ws.alpha = clamp01(p * 3); ws.scale = 0.82 + 0.18 * easeBack(p, 2.2);
+        }
+      }
+      if (style === 'wbwCenter2') {
+        var vis = [], last = -1;
+        for (i = 0; i < n; i++) if (st.words[i].show) { vis.push(i); last = i; }
+        st.visible = vis;
+        if (vis.length > 1) { st.prevVisible = vis.slice(0, -1); st.shift = easeOut((t - cap.words[last].s) / 0.13); }
+      }
+    }
+    var parts = [style, r3(st.alpha), r3(st.scale), r1(st.dy)];
+    st.words.forEach(function (w) { parts.push(w.show ? [r3(w.alpha), r3(w.scale), r1(w.dy), r3(w.rot), w.color, r3(w.reveal)].join(',') : '-'); });
+    if (st.visible) parts.push(st.visible.length, r3(st.shift));
+    st.key = parts.join('|');
+    return st;
+  }
+  function r3(v) { return Math.round(v * 1000); }
+  function r1(v) { return Math.round(v * 10); }
+
+  /** Longest time after a caption or word starts during which frames still change. */
+  function settle(d) {
+    return { none: 0, jumpUp: 0.24, fadeIn: 0.25, zoomIn: 0.26, smoothJump: 0.22, smoothJump2: 0.28, typewriter: 0, wbw2: 0.13, wbwCenter2: 0.13, wbwOpacity2: 0.08, wbwColor2: 0.08 }[d.style] || 0;
+  }
+
+  /** Box (sequence pixels, clamped to the frame) that holds every frame of this caption. */
+  function bbox(ctx, cap, d, W, H) {
+    var L = layout(ctx, cap, d, W);
+    var grow = { jumpUp: 0.08, zoomIn: 0.12, smoothJump2: 0.2, wbw2: 0.12, wbwCenter2: 0.12 }[d.style] || 0.02;
+    var o = (d.outline || 0) + 2;
+    var bw = L.x1 - L.x0, bh = L.y1 - L.y0;
+    var px = bw * grow / 2 + d.size * grow + o + d.size * 0.1, py = bh * grow / 2 + o + d.size * (d.style === 'jumpUp' ? 0.55 : (d.style === 'smoothJump' || d.style === 'smoothJump2' ? 0.4 : 0.15));
+    var x0 = Math.max(0, Math.floor(L.x0 - px)), y0 = Math.max(0, Math.floor(L.y0 - py));
+    var x1 = Math.min(W, Math.ceil(L.x1 + px)), y1 = Math.min(H, Math.ceil(L.y1 + py));
+    if (x1 <= x0 || y1 <= y0) return null;
+    return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, layout: L };
+  }
+
+  // ---------- drawing ----------
+  var scratch = null;
+  function scratchCtx(doc, w, h) {
+    if (!scratch) { var c = doc.createElement('canvas'); scratch = c.getContext('2d'); }
+    var cv = scratch.canvas;
+    if (cv.width < w) cv.width = Math.ceil(w); if (cv.height < h) cv.height = Math.ceil(h);
+    return scratch;
+  }
+
+  function drawWord(ctx, d, wd, ws) {
+    ctx.direction = wd.rtl ? 'rtl' : 'ltr';
+    var o = d.outline || 0;
+    if (ws.reveal < 1) {
+      ctx.beginPath();
+      var rw = (wd.w + o * 2) * ws.reveal, top = wd.y - d.size * 2, hh = d.size * 4;
+      if (wd.rtl) ctx.rect(wd.x + wd.w + o - rw, top, rw, hh); else ctx.rect(wd.x - o, top, rw, hh);
+      ctx.clip();
+    }
+    if (o > 0) { ctx.strokeStyle = d.outlineColor; ctx.lineWidth = o * 2; textOut(ctx, d, wd, true); }
+    ctx.fillStyle = ws.color || d.fill;
+    textOut(ctx, d, wd, false);
+  }
+  function textOut(ctx, d, wd, stroke) {
+    if (!hasLS(ctx) && d.letterSpacing && !wd.rtl) {
+      var x = wd.x;
+      for (var i = 0; i < wd.t.length; i++) { var ch = wd.t.charAt(i); if (stroke) ctx.strokeText(ch, x, wd.y); else ctx.fillText(ch, x, wd.y); x += ctx.measureText(ch).width + d.letterSpacing; }
+      return;
+    }
+    if (stroke) ctx.strokeText(wd.t, wd.x, wd.y); else ctx.fillText(wd.t, wd.x, wd.y);
+  }
+
+  /**
+   * Draws the caption at state st. (ox, oy): sequence position of the canvas' top-left; k: canvas pixels per sequence pixel.
+   * L: layout from layout() (all words). For wbwCenter2 the visible words are laid out again here.
+   */
+  function draw(ctx, cap, d, st, L, ox, oy, k, frameW) {
+    k = k || 1;
+    var doc = ctx.canvas.ownerDocument || (typeof document !== 'undefined' ? document : null);
+    ctx.save();
+    ctx.setTransform(k, 0, 0, k, -ox * k, -oy * k);
+    setup(ctx, d);
+    var cx = (L.x0 + L.x1) / 2, cy = L.cy;
+    ctx.translate(cx, cy + st.dy); ctx.scale(st.scale, st.scale); ctx.translate(-cx, -cy);
+    var pos = L.words;
+    if (st.visible) {
+      var now = layout(ctx, cap, d, frameW, st.visible), before = st.prevVisible ? layout(ctx, cap, d, frameW, st.prevVisible) : null;
+      pos = {};
+      // slide the whole line from where the earlier words were, so the new word never overlaps them
+      var off = {};
+      if (before && st.shift < 1 && before.lines.length === now.lines.length) {
+        now.lines.forEach(function (ln, li) {
+          var ref = null;
+          for (var q = 0; q < ln.items.length; q++) if (before.words[ln.items[q].i]) { ref = ln.items[q]; break; }
+          off[li] = ref ? { x: before.words[ref.i].x - ref.x, y: before.words[ref.i].y - ref.y } : null;
+        });
+      }
+      now.lines.forEach(function (ln, li) {
+        var o2 = off[li];
+        ln.items.forEach(function (a) {
+          if (!o2) { pos[a.i] = a; return; }
+          var m = {}; for (var key in a) m[key] = a[key];
+          m.x = a.x + o2.x * (1 - st.shift); m.y = a.y + o2.y * (1 - st.shift); m.cx = m.x + m.w / 2;
+          pos[a.i] = m;
+        });
+      });
+      setup(ctx, d);
+    }
+    // Words at full opacity are drawn straight away. Faded words are drawn opaque on a scratch canvas and then
+    // blended once per opacity, so joined Arabic letters (overlapping glyphs) don't show lighter seams.
+    var faded = {}, order = [];
+    for (var i = 0; i < cap.words.length; i++) {
+      var ws = st.words[i], wd = pos[i];
+      if (!ws.show || !wd) continue;
+      var a = st.alpha * ws.alpha;
+      if (a <= 0.002) continue;
+      if (a < 0.999 && doc && ctx.getTransform) {
+        var key = Math.round(a * 1000);
+        if (!faded[key]) { faded[key] = []; order.push(key); }
+        faded[key].push(i);
+        continue;
+      }
+      ctx.save();
+      ctx.globalAlpha = a;
+      placeWord(ctx, d, wd, ws);
+      ctx.restore();
+    }
+    if (order.length) {
+      var cw = ctx.canvas.width, chh = ctx.canvas.height, sc = scratchCtx(doc, cw, chh), m = ctx.getTransform();
+      order.forEach(function (key) {
+        sc.setTransform(1, 0, 0, 1, 0, 0); sc.clearRect(0, 0, cw, chh);
+        sc.setTransform(m); setup(sc, d);
+        faded[key].forEach(function (j) { sc.save(); placeWord(sc, d, pos[j], st.words[j]); sc.restore(); });
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = key / 1000;
+        ctx.drawImage(sc.canvas, 0, 0, cw, chh, 0, 0, cw, chh);
+        ctx.restore();
+      });
+    }
+    ctx.restore();
+  }
+  function placeWord(c, d, wd, ws) {
+    if (!(ws.scale === 1 && ws.dy === 0 && ws.rot === 0)) { c.translate(wd.cx, wd.y + ws.dy); c.rotate(ws.rot); c.scale(ws.scale, ws.scale); c.translate(-wd.cx, -wd.y); }
+    drawWord(c, d, wd, ws);
+  }
+
+  /** A short sample caption for the style tiles. */
+  function sample(word, n, len) {
+    var words = [], step = len / n;
+    for (var i = 0; i < n; i++) words.push({ t: word, s: i * step, e: (i + 1) * step });
+    return { id: 'sample', s: 0, e: len, br: -1, words: words };
+  }
+
+  var api = { STYLES: STYLES, defaults: defaults, layout: layout, stateAt: stateAt, draw: draw, bbox: bbox, settle: settle, sample: sample, fontOf: fontOf, dirOf: dirOf, visualOrder: visualOrder, baseRTL: baseRTL };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.render = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

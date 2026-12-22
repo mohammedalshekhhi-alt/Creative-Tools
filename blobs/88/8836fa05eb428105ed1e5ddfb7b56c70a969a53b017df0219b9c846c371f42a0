@@ -1,0 +1,194 @@
+/*
+ * CreativeLook — bridge to Premiere (CSInterface) and to the computer (Node, CEP mixed context).
+ * A browser preview can install its own window.CL.bridge before this file runs.
+ */
+(function (root) {
+  'use strict';
+  root.CL = root.CL || {};
+  if (root.CL.bridge) return;
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var node = null;
+  try {
+    if (req) {
+      var proc = root.process || req('process');
+      node = { fs: req('fs'), path: req('path'), os: req('os'), cp: req('child_process'), Buffer: req('buffer').Buffer, platform: proc.platform, env: proc.env };
+      node.home = node.os.homedir();
+    }
+  } catch (e) { node = null; }
+  var fs = node && node.fs, path = node && node.path;
+
+  var log = [];
+  function note(line) { log.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (log.length > 300) log.shift(); }
+
+  function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+  function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var t0 = Date.now();
+    return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/look/
+  function extDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/look' : '.'; }
+
+  /** Loads host.jsx if Premiere has not (another panel may have reset the engine). */
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof clk_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extDir() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof clk_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  function mkdir(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } return d; }
+  function dataDir() {
+    if (!fs) return null;
+    var base = cs ? cs.getSystemPath(SystemPath.USER_DATA) : node.home;
+    return mkdir(path.join(base, 'CreativeLook'));
+  }
+  function lutDir() { return mkdir(path.join(dataDir(), 'LUTs')); }
+  function tempDir() { return mkdir(path.join(node.os.tmpdir(), 'CreativeLook')); }
+  function tempBase(prefix) { return path.join(tempDir(), prefix + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)); }
+
+  var store = {
+    read: function (name, fallback) {
+      try {
+        if (fs) { var f = path.join(dataDir(), name + '.json'); return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : fallback; }
+        var v = root.localStorage.getItem('cl.' + name);
+        return v ? JSON.parse(v) : fallback;
+      } catch (e) { note('store read ' + name + ': ' + e.message); return fallback; }
+    },
+    write: function (name, value) {
+      try {
+        var s = JSON.stringify(value);
+        if (fs) { var f = path.join(dataDir(), name + '.json'), tmp = f + '.tmp'; fs.writeFileSync(tmp, s, 'utf8'); fs.renameSync(tmp, f); return true; }
+        root.localStorage.setItem('cl.' + name, s);
+        return true;
+      } catch (e) { note('store write ' + name + ': ' + e.message); return false; }
+    },
+    remove: function (name) {
+      try {
+        if (fs) { var f = path.join(dataDir(), name + '.json'); if (fs.existsSync(f)) fs.unlinkSync(f); }
+        else root.localStorage.removeItem('cl.' + name);
+      } catch (e) { note('store remove ' + name + ': ' + e.message); }
+    }
+  };
+
+  function exists(f) { try { return !!f && fs.existsSync(f); } catch (e) { return false; } }
+  function removeFile(f) { try { if (f && fs) fs.unlinkSync(f); } catch (e) { /* gone */ } }
+  function readText(f) { return fs.readFileSync(f, 'utf8'); }
+  function writeText(f, s) { mkdir(path.dirname(f)); fs.writeFileSync(f, s, 'utf8'); return f; }
+
+  /** Removes our temporary frames older than a day (left behind by a crash). */
+  function sweepTemp() {
+    try {
+      var d = tempDir(), now = Date.now();
+      fs.readdirSync(d).forEach(function (n) { var p = path.join(d, n); try { if (now - fs.statSync(p).mtimeMs > 864e5) fs.unlinkSync(p); } catch (e) { /* in use */ } });
+    } catch (e2) { /* ignore */ }
+  }
+
+  /** Premiere writes an exported frame a moment later, sometimes adding ".png": waits for a complete file. */
+  function waitFrame(base, ms) {
+    var t0 = Date.now(), last = -1;
+    return new Promise(function (resolve) {
+      (function poll() {
+        var f = null, size = -1;
+        [base + '.png', base].forEach(function (c) { if (!f) { try { var st = fs.statSync(c); if (st.isFile() && st.size > 8) { f = c; size = st.size; } } catch (e) { /* not yet */ } } });
+        if (f && size === last) return resolve(f);
+        last = f ? size : -1;
+        if (Date.now() - t0 > (ms || 8000)) return resolve(null);
+        setTimeout(poll, 120);
+      })();
+    });
+  }
+
+  function fileUrl(f) {
+    var parts = String(f).replace(/\\/g, '/').split('/');
+    var enc = parts.map(function (seg, i) { return (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg); }).join('/');
+    return 'file://' + (enc.charAt(0) === '/' ? '' : '/') + enc;
+  }
+
+  function dialog(fn, args) {
+    try {
+      var api = root.cep && root.cep.fs;
+      if (!api || !api[fn]) return null;
+      var r = api[fn].apply(api, args);
+      if (!r || r.err) return null;
+      return Array.isArray(r.data) ? (r.data.length ? r.data[0] : null) : (r.data || null);
+    } catch (e) { note(fn + ': ' + e.message); return null; }
+  }
+  function pickImage() { return dialog('showOpenDialogEx', [false, false, 'Reference image', '', ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'tif', 'tiff']]); }
+  function pickCube() { return dialog('showOpenDialogEx', [false, false, 'Camera LUT', '', ['cube']]); }
+  function saveDialog(name) {
+    var p = dialog('showSaveDialogEx', ['Save LUT', node ? node.home : '', ['cube'], name]);
+    if (p && !/\.cube$/i.test(p)) p += '.cube';
+    return p;
+  }
+
+  /** Copies the LUT where Lumetri lists it (Input LUT menu, after Premiere restarts). → the copy, or null. */
+  function installLut(src, fileName) {
+    try {
+      var dir = node.platform === 'win32'
+        ? path.join(node.env.APPDATA || path.join(node.home, 'AppData', 'Roaming'), 'Adobe', 'Common', 'LUTs', 'Technical')
+        : path.join(node.home, 'Library', 'Application Support', 'Adobe', 'Common', 'LUTs', 'Technical');
+      mkdir(dir);
+      var dest = path.join(dir, fileName);
+      fs.copyFileSync(src, dest);
+      return dest;
+    } catch (e) { note('install LUT: ' + e.message); return null; }
+  }
+
+  function reveal(f) {
+    try {
+      if (node.platform === 'win32') node.cp.spawn('explorer.exe', ['/select,' + f], { detached: true });
+      else node.cp.spawn('open', ['-R', f], { detached: true });
+    } catch (e) { note('reveal: ' + e.message); }
+  }
+
+  function copyText(s) {
+    var ok = false;
+    try {
+      var ta = document.createElement('textarea');
+      ta.value = s; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch (e) { ok = false; }
+    if (!ok && node) {
+      try {
+        var p = node.cp.spawn(node.platform === 'win32' ? 'clip' : 'pbcopy');
+        p.stdin.end(s); ok = true;
+      } catch (e2) { ok = false; }
+    }
+    return ok;
+  }
+
+  function safeName(s) { return String(s || 'Look').replace(/[\\/:*?"<>|()\u0000-\u001f]+/g, ' ').replace(/[^\w\u0600-\u06FF .-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50) || 'Look'; }
+
+  function openURL(url) { try { if (cs) cs.openURLInDefaultBrowser(url); else root.open(url, '_blank'); } catch (e) { /* */ } }
+
+  root.CL.bridge = {
+    inCEP: inCEP, hasNode: !!node, call: call, ensureHost: ensureHost, store: store, note: note,
+    getLog: function () { return log.slice(); },
+    dataDir: dataDir, lutDir: lutDir, tempBase: tempBase, sweepTemp: sweepTemp, waitFrame: waitFrame,
+    exists: exists, removeFile: removeFile, readText: readText, writeText: writeText,
+    join: function () { return path.join.apply(path, arguments); }, basename: function (p) { return path.basename(p); },
+    imageURL: function (f) { return /^(data|https?|blob):/.test(f) ? f : fileUrl(f); },
+    pickImage: pickImage, pickCube: pickCube, saveDialog: saveDialog, installLut: installLut,
+    reveal: reveal, copyText: copyText, safeName: safeName, openURL: openURL,
+    onUnload: function (fn) { root.addEventListener('beforeunload', fn); },
+    hostLocale: function () { try { return cs ? cs.hostEnvironment.appUILocale : navigator.language; } catch (e) { return 'en_US'; } }
+  };
+})(this);

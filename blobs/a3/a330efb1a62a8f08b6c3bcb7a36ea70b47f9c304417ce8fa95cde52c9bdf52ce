@@ -1,0 +1,73 @@
+/*
+ * CreativeSubs — renders all captions of a sequence into one transparent QuickTime Animation movie.
+ * Frames that don't change are written as repeats (a few bytes each); every caption starts on a keyframe.
+ */
+(function (root) {
+  'use strict';
+
+  function now() { return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now(); }
+  function tick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+
+  /**
+   * env: {doc, fs, MOV, R}; o: {caps, timing:[{sF,eF}], design, W, H, fps, path, onProgress, isCancelled, slice}
+   * → Promise<{frames, bytes, keyframes, t0F, t1F, rendered}>
+   */
+  function exportMovie(env, o) {
+    var caps = o.caps, timing = o.timing, d = o.design, W = o.W, H = o.H, fps = o.fps, MOV = env.MOV, R = env.R;
+    if (!caps.length) return Promise.reject(code('NO_CAPTIONS'));
+    var t0F = timing[0].sF, t1F = timing[timing.length - 1].eF;
+    var canvas = env.doc.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
+    var sink = MOV.fileSink(env.fs, o.path), writer;
+    try { writer = new MOV.Writer({ width: W, height: H, fps: fps, sink: sink }); } catch (e) { try { sink.close(); } catch (e2) { /* */ } return Promise.reject(code('BAD_SIZE')); }
+    var f = t0F, ci = 0, box = null, lastKey = null, rendered = 0, slice = o.slice || 24, total = Math.max(1, t1F - t0F);
+    function prep(c) {
+      box = R.bbox(ctx, caps[c], d, W, H);
+      if (box) { if (canvas.width !== box.w) canvas.width = box.w; if (canvas.height !== box.h) canvas.height = box.h; }
+      lastKey = null;
+    }
+    return new Promise(function (resolve, reject) {
+      function step() {
+        try {
+          var until = now() + slice;
+          while (f < t1F) {
+            if (o.isCancelled && o.isCancelled()) { try { sink.close(); } catch (e0) { /* */ } try { env.fs.unlinkSync(o.path); } catch (e1) { /* */ } return reject(code('CANCELLED')); }
+            while (ci < caps.length && f >= timing[ci].eF) ci++;
+            var inCap = ci < caps.length && f >= timing[ci].sF;
+            if (!inCap) { writer.repeat(); lastKey = null; f++; continue; }        // gap: never shown
+            if (f === timing[ci].sF) { prep(ci); writer.key(); }
+            var cap = caps[ci], st = R.stateAt(cap, d, f / fps);
+            if (!box) writer.frame(null, 0, 0, 0, 0);
+            else if (st.key === lastKey) writer.repeat();
+            else {
+              ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, box.w, box.h);
+              R.draw(ctx, cap, d, st, box.layout, box.x, box.y, 1, W);
+              var px = ctx.getImageData(0, 0, box.w, box.h).data;
+              writer.frame(px, box.x, box.y, box.w, box.h);
+              if (o.tap) o.tap(f, px, box);
+              rendered++;
+            }
+            lastKey = st.key;
+            f++;
+            if (now() > until) break;
+          }
+          if (o.onProgress) o.onProgress((f - t0F) / total);
+          if (f < t1F) { tick().then(step); return; }
+          var r = writer.close();
+          r.t0F = t0F; r.t1F = t1F; r.rendered = rendered;
+          resolve(r);
+        } catch (e) {
+          try { sink.close(); } catch (e2) { /* */ }
+          var err = e && e.code ? e : code(/ENOSPC/.test(String(e && e.message)) ? 'DISK_FULL' : 'RENDER', e && e.message);
+          reject(err);
+        }
+      }
+      step();
+    });
+  }
+  function code(c, m) { var e = new Error(m || c); e.code = c; return e; }
+
+  var api = { exportMovie: exportMovie };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.exporter = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));

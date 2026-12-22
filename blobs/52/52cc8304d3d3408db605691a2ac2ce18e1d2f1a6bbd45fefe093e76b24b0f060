@@ -1,0 +1,522 @@
+/*
+ * CreativeCut — drawing: the Settings waveform (dB axis, silences, margins, threshold, playhead),
+ * its zoom bar, the Sections mini timeline and the bottom range bar.
+ * Everything renders in O(canvas width) from a max-pyramid, so it stays smooth on slow PCs.
+ */
+(function (root) {
+  'use strict';
+
+  var DB_MIN = -70, AXIS = 50, RULER = 26, PAD_R = 10, PAD_B = 6;
+  var C = {
+    // Creative Tools colours: navy plot, soft red for what gets cut, sage for the air kept around speech
+    bg: '#0c1119', plot: '#111721', grid: 'rgba(255,255,255,0.045)', axis: '#a2aab6', tick: '#4a5260', base: '#2e3642',
+    silence: '#4a1f27', silenceEdge: '#7d3540', margin: '#1d3b2d', marginEdge: '#336b4e', outside: '#0a0e15',
+    keep: '#d9dbde', quiet: '#8e96a3', cutBar: 'rgba(240,160,150,0.55)', marginBar: '#a3d9b8',
+    thr: '#e8705f', head: '#f2efe9', hover: 'rgba(255,255,255,0.35)', label: '#cbcdd0'
+  };
+
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  /** 0:00 style for durations in sentences. */
+  function fmtTime(sec, fine) {
+    if (!isFinite(sec)) return '';
+    var neg = sec < 0; sec = Math.abs(sec);
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    var ss = fine ? s.toFixed(1) : String(Math.floor(s));
+    if ((fine ? s < 10 : Math.floor(s) < 10)) ss = '0' + ss;
+    return (neg ? '-' : '') + (h ? h + ':' + pad2(m) : String(m)) + ':' + ss;
+  }
+  /** 00:21:05 */
+  function fmtClock(sec) {
+    sec = Math.max(0, Math.floor(sec + 1e-6));
+    return pad2(Math.floor(sec / 3600)) + ':' + pad2(Math.floor((sec % 3600) / 60)) + ':' + pad2(sec % 60);
+  }
+  /** 12:28.621 (adds hours when needed) */
+  function fmtFine(sec) {
+    sec = Math.max(0, sec);
+    var ms = Math.round(sec * 1000), h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000), s = Math.floor((ms % 60000) / 1000);
+    var f = String(ms % 1000); while (f.length < 3) f = '0' + f;
+    return (h ? h + ':' + pad2(m) : pad2(m)) + ':' + pad2(s) + '.' + f;
+  }
+
+  function stripes() {
+    var c = document.createElement('canvas'); c.width = c.height = 10;
+    var g = c.getContext('2d');
+    g.strokeStyle = 'rgba(255,255,255,0.05)'; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(-2, 12); g.lineTo(12, -2); g.moveTo(8, 12); g.lineTo(12, 8); g.moveTo(-2, 2); g.lineTo(2, -2); g.stroke();
+    return c;
+  }
+
+  function lowerBound(list, t) {            // first region whose end > t
+    var lo = 0, hi = list.length;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (list[mid].e <= t) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+
+  function sizeCanvas(cv, cssW, cssH) {
+    var dpr = root.devicePixelRatio || 1;
+    var w = Math.max(10, Math.floor(cssW)), h = Math.max(6, Math.floor(cssH));
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var g = cv.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { g: g, w: w, h: h };
+  }
+
+  var raf = root.requestAnimationFrame ? root.requestAnimationFrame.bind(root) : function (f) { return setTimeout(f, 16); };
+
+  // =================================================================== waveform
+  function Wave(canvas, wrap, zoom) {
+    this.cv = canvas; this.wrap = wrap; this.zoom = zoom || null;
+    this.data = null; this.mip = null; this.plan = null; this.margins = [];
+    this.view = { s: 0, e: 1 }; this.playhead = 0;
+    this.hoverX = null; this.hoverThr = false; this.drag = null;
+    this.onThreshold = null; this.onSeek = null;
+    this._queued = false;
+    this.pat = canvas.getContext('2d').createPattern(stripes(), 'repeat');
+    this._bind();
+    if (this.zoom) this._bindZoom();
+    this.resize();
+  }
+  var P = Wave.prototype;
+
+  P.resize = function () {
+    var r = this.wrap.getBoundingClientRect();
+    this.cssW = r.width; this.cssH = r.height;
+    this.draw();
+  };
+
+  P.setData = function (d) {
+    this.data = d;
+    if (!d) { this.mip = null; this.plan = null; this.draw(); return; }
+    var levels = [d.env], cur = d.env;
+    while (cur.length > 2) {
+      var n = Math.ceil(cur.length / 2), nx = new Float32Array(n);
+      for (var i = 0; i < n; i++) { var a = cur[2 * i], b = 2 * i + 1 < cur.length ? cur[2 * i + 1] : a; nx[i] = a > b ? a : b; }
+      levels.push(nx); cur = nx;
+    }
+    this.mip = levels;
+    this.playhead = d.offset;
+    this.showDefault(d.offset);
+  };
+
+  /** plan: {silences:[{s,e}], speech:[{s,e}], threshold, padBefore, padAfter} (seconds, timeline time) */
+  P.setPlan = function (plan) {
+    this.plan = plan;
+    this.margins = plan ? marginsOf(plan) : [];
+    this.draw();
+  };
+
+  P.span = function () { return this.data ? { s: this.data.offset, e: this.data.offset + this.data.duration } : { s: 0, e: 1 }; };
+  P.setView = function (s, e) {
+    var sp = this.span(), len = sp.e - sp.s, minLen = Math.min(len, 1);
+    var l = Math.max(minLen, Math.min(len, e - s));
+    if (s < sp.s) s = sp.s;
+    if (s + l > sp.e) s = sp.e - l;
+    this.view = { s: s, e: s + l };
+    this.draw();
+  };
+  /** About 30 s around a time, like AutoCut's first view. */
+  P.showDefault = function (at) {
+    // ~40 px per second, so single words and every margin are readable (AutoCut opens similarly close)
+    var sp = this.span(), want = Math.max(6, Math.min(30, (this.x1() - this.x0()) / 40)), len = Math.min(want, sp.e - sp.s);
+    var s = (at >= sp.s && at <= sp.e) ? at - len * 0.1 : sp.s;
+    this.setView(s, s + len);
+  };
+  P.fit = function () { var sp = this.span(); this.setView(sp.s, sp.e); };
+  P.setPlayhead = function (sec, follow) {
+    var sp = this.span();
+    this.playhead = Math.max(sp.s, Math.min(sp.e, sec));
+    if (follow) {
+      var v = this.view, len = v.e - v.s;
+      if (this.playhead > v.e - len * 0.02 || this.playhead < v.s) this.setView(this.playhead - len * 0.05, this.playhead + len * 0.95);
+    }
+    this.draw();
+  };
+
+  // geometry
+  P.x0 = function () { return AXIS; };
+  P.x1 = function () { return this.cssW - PAD_R; };
+  P.y0 = function () { return RULER; };
+  P.y1 = function () { return this.cssH - PAD_B; };
+  P.xOf = function (t) { return this.x0() + (t - this.view.s) / (this.view.e - this.view.s) * (this.x1() - this.x0()); };
+  P.tOf = function (x) { return this.view.s + (x - this.x0()) / (this.x1() - this.x0()) * (this.view.e - this.view.s); };
+  P.yOf = function (db) { db = Math.max(DB_MIN, Math.min(0, db)); return this.y0() + (-db) / (-DB_MIN) * (this.y1() - this.y0()); };
+  P.dbOf = function (y) { return -((y - this.y0()) / (this.y1() - this.y0())) * (-DB_MIN); };
+
+  /** Loudest hop between two envelope indices (inclusive start, exclusive end). */
+  P.peak = function (i0, i1) {
+    var env = this.mip[0], n = env.length;
+    if (i0 < 0) i0 = 0; if (i1 > n) i1 = n;
+    if (i1 <= i0) return i0 < n ? env[i0] : -100;
+    var count = i1 - i0, lvl = 0;
+    while ((2 << lvl) <= count && lvl + 1 < this.mip.length) lvl++;
+    var arr = this.mip[lvl], a = i0 >> lvl, b = Math.max(a + 1, (i1 + (1 << lvl) - 1) >> lvl), m = -100;
+    if (b > arr.length) b = arr.length;
+    for (var k = a; k < b; k++) if (arr[k] > m) m = arr[k];
+    return m;
+  };
+
+  P.draw = function () {
+    if (this._queued) return;
+    this._queued = true;
+    var self = this;
+    raf(function () { self._queued = false; self._paint(); });
+  };
+
+  P._paint = function () {
+    var s = sizeCanvas(this.cv, this.cssW, this.cssH), g = s.g, w = s.w, h = s.h;
+    var x0 = this.x0(), x1 = this.x1(), y0 = this.y0(), y1 = this.y1();
+    g.fillStyle = C.bg; g.fillRect(0, 0, w, h);
+    g.fillStyle = C.plot; g.fillRect(x0, y0, x1 - x0, y1 - y0);
+    g.font = '11px "CT Sans", "Segoe UI", sans-serif';
+    g.textBaseline = 'middle';
+
+    // dB axis + grid
+    var levels = [0, -20, -40, -60], i;
+    g.textAlign = 'right';
+    for (i = 0; i < levels.length; i++) {
+      var yy = Math.round(this.yOf(levels[i])) + 0.5;
+      g.fillStyle = C.grid; g.fillRect(x0, yy - 0.5, x1 - x0, 1);
+      g.fillStyle = C.tick; g.fillRect(x0 - 6, yy - 0.5, 6, 1);
+      g.fillStyle = C.axis; g.fillText(levels[i] + 'dB', x0 - 9, Math.min(y1 - 6, Math.max(y0 + 6, yy)));
+    }
+    g.fillStyle = C.base; g.fillRect(x0 - 1, y0, 1, y1 - y0);
+
+    if (!this.data) { this._ruler(g, true); return; }
+    var v = this.view, sp = this.span(), j, r;
+
+    // outside the analysed range
+    var ax = Math.max(x0, this.xOf(sp.s)), bx = Math.min(x1, this.xOf(sp.e));
+    g.fillStyle = C.outside;
+    if (ax > x0) g.fillRect(x0, y0, ax - x0, y1 - y0);
+    if (bx < x1) g.fillRect(bx, y0, x1 - bx, y1 - y0);
+
+    // margins + silences
+    var plan = this.plan;
+    if (plan) {
+      this._regions(g, this.margins, C.margin, null, C.marginEdge);
+      this._regions(g, plan.silences, C.silence, this.pat, C.silenceEdge);
+    }
+
+    // loudness bars
+    var env = this.mip[0], hop = this.data.hop, off = this.data.offset;
+    var thr = plan ? plan.threshold : -100, sil = plan ? plan.silences : [], mar = this.margins;
+    // 1 px columns (a solid loudness silhouette); once a single 10 ms step is wider than 4 px, draw it as a block
+    var pxPerSec = (x1 - x0) / (v.e - v.s), slot = Math.max(1, hop * pxPerSec), bar = slot > 4 ? slot - 1 : slot + 0.35;
+    var si = 0, mi = 0, colPrev = null;
+    for (var x = Math.max(x0, Math.floor(ax)); x < Math.min(x1, bx); x += slot) {
+      var ta = this.tOf(x) - off, tb = this.tOf(x + slot) - off;
+      var db = this.peak(Math.floor(ta / hop), Math.ceil(tb / hop));
+      if (db <= DB_MIN) continue;
+      var tc = off + (ta + tb) / 2, col;
+      while (si < sil.length && sil[si].e <= tc) si++;
+      while (mi < mar.length && mar[mi].e <= tc) mi++;
+      if (si < sil.length && sil[si].s <= tc) col = C.cutBar;
+      else if (mi < mar.length && mar[mi].s <= tc) col = C.marginBar;
+      else col = db > thr ? C.keep : C.quiet;
+      if (col !== colPrev) { g.fillStyle = col; colPrev = col; }
+      var top = this.yOf(db);
+      g.fillRect(x, top, Math.min(bar, x1 - x), y1 - top);
+    }
+
+    // threshold line + flag on the axis
+    if (plan) {
+      var ty = Math.round(this.yOf(thr)) + 0.5, hot = this.hoverThr || (this.drag && this.drag.kind === 'thr');
+      g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x0, ty - (hot ? 2 : 1.5), x1 - x0, hot ? 4 : 3);
+      g.fillStyle = C.thr; g.fillRect(x0, ty - (hot ? 1 : 0.75), x1 - x0, hot ? 2 : 1.5);
+      g.beginPath(); g.moveTo(x0 - 11, ty - 5); g.lineTo(x0 - 1, ty); g.lineTo(x0 - 11, ty + 5); g.closePath(); g.fill();
+      if (hot) {
+        var lbl = Math.round(thr) + ' dB';
+        g.font = '600 11px "CT Sans", "Segoe UI", sans-serif';
+        var tw = g.measureText(lbl).width + 12, lx = x1 - tw - 6, ly = ty - 20 < y0 + 2 ? ty + 6 : ty - 20;
+        g.fillStyle = C.thr; roundRect(g, lx, ly, tw, 16, 4); g.fill();
+        g.fillStyle = '#1a0d0b'; g.textAlign = 'center'; g.fillText(lbl, lx + tw / 2, ly + 8.5);
+      }
+    }
+
+    // hover line
+    if (this.hoverX !== null && !this.drag && !this.hoverThr && this.hoverX >= x0 && this.hoverX <= x1) {
+      g.fillStyle = C.hover; g.fillRect(Math.round(this.hoverX), y0, 1, y1 - y0);
+    }
+
+    this._ruler(g, false);
+
+    // playhead (over the ruler too)
+    var px = this.xOf(this.playhead);
+    if (px >= x0 - 0.5 && px <= x1 + 0.5) {
+      px = Math.round(px) + 0.5;
+      g.fillStyle = C.head; g.fillRect(px - 0.5, y0, 1, y1 - y0);
+      roundRect(g, px - 4, 2, 8, 9, 2); g.fill();
+      g.fillRect(px - 0.5, 10, 1, y0 - 10);
+    }
+    if (this.zoom) this._paintZoom();
+  };
+
+  P._regions = function (g, list, fill, pat, edge) {
+    var v = this.view, x0 = this.x0(), x1 = this.x1(), y0 = this.y0(), y1 = this.y1();
+    for (var k = lowerBound(list, v.s); k < list.length && list[k].s < v.e; k++) {
+      var a = Math.max(x0, this.xOf(list[k].s)), b = Math.min(x1, this.xOf(list[k].e));
+      if (b - a < 0.5) { b = a + 0.5; }
+      g.fillStyle = fill; g.fillRect(a, y0, b - a, y1 - y0);
+      if (pat) { g.fillStyle = pat; g.fillRect(a, y0, b - a, y1 - y0); }
+      if (b - a > 3) { g.fillStyle = edge; g.fillRect(a, y0, 1, y1 - y0); g.fillRect(b - 1, y0, 1, y1 - y0); }
+    }
+  };
+
+  var STEPS = [0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600];
+  P._ruler = function (g, empty) {
+    var x0 = this.x0(), x1 = this.x1(), v = this.view;
+    g.fillStyle = C.bg; g.fillRect(x0 - 1, 0, x1 - x0 + PAD_R + 1, RULER);
+    g.fillStyle = C.base; g.fillRect(x0, RULER - 1, x1 - x0, 1);
+    if (empty) return;
+    var pps = (x1 - x0) / (v.e - v.s), step = STEPS[STEPS.length - 1];
+    for (var i = 0; i < STEPS.length; i++) if (STEPS[i] * pps >= 86) { step = STEPS[i]; break; }
+    var fine = step < 1, minor = step / 4;
+    g.fillStyle = C.tick;
+    for (var tm = Math.ceil(v.s / minor) * minor; tm <= v.e; tm += minor) g.fillRect(Math.round(this.xOf(tm)), RULER - 4, 1, 3);
+    g.textAlign = 'center'; g.font = '11px "CT Sans", "Segoe UI", sans-serif';
+    for (var t = Math.ceil(v.s / step - 1e-9) * step; t <= v.e + 1e-9; t += step) {
+      var x = Math.round(this.xOf(t)) + 0.5;
+      g.fillStyle = C.axis; g.fillRect(x - 0.5, RULER - 8, 1, 7);
+      var lbl = fine ? fmtFine(t) : fmtClock(t), tw = g.measureText(lbl).width;
+      var cx = Math.max(x0 + tw / 2, Math.min(x1 - tw / 2, x));
+      g.fillStyle = C.label; g.fillText(lbl, cx, 9);
+    }
+    if (this.hoverX !== null && !this.drag && !this.hoverThr && this.hoverX >= x0 && this.hoverX <= x1) {
+      var ht = fmtFine(this.tOf(this.hoverX)), w2 = g.measureText(ht).width + 10;
+      var hx = Math.max(x0, Math.min(x1 - w2, this.hoverX - w2 / 2));
+      g.fillStyle = '#232c38'; roundRect(g, hx, 1, w2, 16, 4); g.fill();
+      g.fillStyle = '#ebe7e0'; g.fillText(ht, hx + w2 / 2, 9.5);
+    }
+  };
+
+  function roundRect(g, x, y, w, h, r) {
+    g.beginPath();
+    g.moveTo(x + r, y); g.lineTo(x + w - r, y); g.quadraticCurveTo(x + w, y, x + w, y + r);
+    g.lineTo(x + w, y + h - r); g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    g.lineTo(x + r, y + h); g.quadraticCurveTo(x, y + h, x, y + h - r);
+    g.lineTo(x, y + r); g.quadraticCurveTo(x, y, x + r, y); g.closePath();
+  }
+
+  /** Kept air beside each cut: between a speech run and the silence that follows or precedes it. */
+  function marginsOf(plan) {
+    var out = [], sp = plan.speech || [], sil = plan.silences || [];
+    var padA = (plan.padAfter || 0) / 1000 + 0.06, padB = (plan.padBefore || 0) / 1000 + 0.06;
+    var k = 0;
+    for (var i = 0; i < sil.length; i++) {
+      var a = sil[i].s, b = sil[i].e;
+      while (k < sp.length && sp[k].e <= a + 1e-6) k++;
+      var prev = k > 0 ? sp[k - 1] : null;
+      if (prev && a - prev.e > 1e-3 && a - prev.e <= padA) out.push({ s: prev.e, e: a });
+      var j = k;
+      while (j < sp.length && sp[j].s < b - 1e-6) j++;
+      var next = j < sp.length ? sp[j] : null;
+      if (next && next.s - b > 1e-3 && next.s - b <= padB) out.push({ s: b, e: next.s });
+    }
+    out.sort(function (x, y) { return x.s - y.s; });
+    return out;
+  }
+
+  // ------------------------------------------------------------------ waveform input
+  P._bind = function () {
+    var self = this, cv = this.cv;
+    function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    function nearThr(p) {
+      if (!self.plan) return false;
+      var ty = self.yOf(self.plan.threshold);
+      return (Math.abs(p.y - ty) <= 6 && p.x >= self.x0() - 14) || (p.x < self.x0() && p.y > self.y0() - 2);
+    }
+    function setCursor(cls) { self.wrap.classList.remove('grab', 'grabbing', 'ns'); if (cls) self.wrap.classList.add(cls); }
+
+    cv.addEventListener('pointerdown', function (ev) {
+      if (!self.data || ev.button !== 0) return;
+      var p = pos(ev);
+      cv.setPointerCapture(ev.pointerId);
+      if (nearThr(p)) { self.drag = { kind: 'thr' }; setCursor('ns'); self._thrTo(p.y, false); }
+      else self.drag = { kind: 'pan', x: p.x, s: self.view.s, e: self.view.e, moved: false };
+      self.draw();
+    });
+    cv.addEventListener('pointermove', function (ev) {
+      var p = pos(ev);
+      if (!self.drag) {
+        self.hoverX = p.x;
+        var hot = !!self.data && nearThr(p);
+        if (hot !== self.hoverThr) self.hoverThr = hot;
+        setCursor(!self.data ? null : hot ? 'ns' : 'grab');
+        self.draw();
+        return;
+      }
+      if (self.drag.kind === 'thr') { self._thrTo(p.y, false); return; }
+      var dx = p.x - self.drag.x;
+      if (Math.abs(dx) > 3) { self.drag.moved = true; setCursor('grabbing'); }
+      if (self.drag.moved) {
+        var dt = dx / (self.x1() - self.x0()) * (self.drag.e - self.drag.s);
+        self.setView(self.drag.s - dt, self.drag.e - dt);
+      }
+    });
+    function end(ev) {
+      if (!self.drag) return;
+      var d = self.drag, p = pos(ev);
+      self.drag = null;
+      if (d.kind === 'thr') self._thrTo(p.y, true);
+      else if (!d.moved && p.x >= self.x0() && p.x <= self.x1()) {
+        self.setPlayhead(self.tOf(p.x));
+        if (self.onSeek) self.onSeek(self.playhead);
+      }
+      setCursor(nearThr(p) ? 'ns' : 'grab');
+      self.draw();
+    }
+    cv.addEventListener('pointerup', end);
+    cv.addEventListener('pointercancel', function () { self.drag = null; self.draw(); });
+    cv.addEventListener('pointerleave', function () { if (!self.drag) { self.hoverX = null; self.hoverThr = false; self.draw(); } });
+    cv.addEventListener('wheel', function (ev) {
+      if (!self.data) return;
+      ev.preventDefault();
+      var v = self.view, len = v.e - v.s;
+      if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY) || ev.shiftKey) {
+        var d = (ev.shiftKey ? ev.deltaY : ev.deltaX) / (self.x1() - self.x0()) * len;
+        self.setView(v.s + d, v.e + d);
+        return;
+      }
+      var p = pos(ev), at = self.tOf(Math.max(self.x0(), Math.min(self.x1(), p.x)));
+      var k = Math.pow(1.0015, ev.deltaY * (ev.deltaMode === 1 ? 33 : 1));
+      var nl = len * k, f = (at - v.s) / len;
+      self.setView(at - f * nl, at + (1 - f) * nl);
+    }, { passive: false });
+    cv.addEventListener('dblclick', function () { if (self.data) self.fit(); });
+  };
+
+  P._thrTo = function (y, final) {
+    var db = Math.round(this.dbOf(y));
+    db = Math.max(-80, Math.min(-5, db));
+    if (this.onThreshold) this.onThreshold(db, final);
+  };
+
+  // ------------------------------------------------------------------ zoom bar
+  P._bindZoom = function () {
+    var self = this, z = this.zoom, drag = null;
+    function frac(ev) { var r = z.bar.getBoundingClientRect(); return Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)); }
+    function down(kind) {
+      return function (ev) {
+        if (!self.data) return;
+        ev.preventDefault(); ev.stopPropagation();
+        var sp = self.span();
+        drag = { kind: kind, f: frac(ev), s: self.view.s, e: self.view.e, len: sp.e - sp.s };
+        z.bar.setPointerCapture(ev.pointerId);
+      };
+    }
+    z.a.addEventListener('pointerdown', down('a'));
+    z.b.addEventListener('pointerdown', down('b'));
+    z.range.addEventListener('pointerdown', down('pan'));
+    z.bar.addEventListener('pointerdown', function (ev) {
+      if (!self.data || drag) return;
+      var sp = self.span(), t = sp.s + frac(ev) * (sp.e - sp.s), len = self.view.e - self.view.s;
+      self.setView(t - len / 2, t + len / 2);
+    });
+    z.bar.addEventListener('pointermove', function (ev) {
+      if (!drag) return;
+      var sp = self.span(), f = frac(ev), t = sp.s + f * drag.len, minLen = Math.min(drag.len, 1);
+      if (drag.kind === 'a') self.setView(Math.min(t, self.view.e - minLen), self.view.e);
+      else if (drag.kind === 'b') { var s0 = self.view.s; self.view = { s: s0, e: Math.max(s0 + minLen, Math.min(sp.e, t)) }; self.draw(); }
+      else { var d = (f - drag.f) * drag.len; self.setView(drag.s + d, drag.e + d); }
+    });
+    function stop() { drag = null; }
+    z.bar.addEventListener('pointerup', stop);
+    z.bar.addEventListener('pointercancel', stop);
+  };
+  P._paintZoom = function () {
+    var z = this.zoom, sp = this.span(), len = sp.e - sp.s || 1;
+    var a = (this.view.s - sp.s) / len * 100, b = (this.view.e - sp.s) / len * 100;
+    var bw = z.bar.getBoundingClientRect().width || 1, minPct = 16 / bw * 100;
+    if (b - a < minPct) { var mid = (a + b) / 2; a = Math.max(0, Math.min(100 - minPct, mid - minPct / 2)); b = a + minPct; }
+    z.a.style.left = a + '%'; z.b.style.left = b + '%';
+    z.range.style.left = a + '%'; z.range.style.width = Math.max(0, b - a) + '%';
+  };
+
+  // =================================================================== Sections mini timeline
+  function hash(a, b) { var h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967295; }
+
+  /**
+   * opts: {duration, rulerH, rowH, tracks:[{clips, ranges:[[s,e]], on}], sections:[[s,e]], endLabel}
+   */
+  function drawSections(cv, wrap, opts) {
+    var rows = opts.tracks.length, rulerH = opts.rulerH, rowH = opts.rowH;
+    var cssH = rulerH + rows * rowH + 6;
+    wrap.style.height = cssH + 'px';
+    var s = sizeCanvas(cv, wrap.getBoundingClientRect().width, cssH), g = s.g, w = s.w;
+    var L = 6, R = w - 8, dur = Math.max(0.001, opts.duration), secs = opts.sections || [];
+    function X(t) { return L + t / dur * (R - L); }
+    g.clearRect(0, 0, w, cssH);
+    // ruler
+    g.font = '11px "CT Sans", "Segoe UI", sans-serif'; g.textBaseline = 'middle'; g.fillStyle = C.label;
+    g.textAlign = 'left'; g.fillText('00:00:00', L, 9);
+    g.textAlign = 'right'; g.fillText(opts.endLabel || fmtClock(dur), R, 9);
+    var by = 24;
+    g.fillStyle = '#d9dbde'; g.fillRect(L, by, R - L, 1.5);
+    for (var k = 0; k <= 8; k++) { var tx = Math.round(L + k / 8 * (R - L)); g.fillRect(Math.min(R - 1.5, tx), by - (k % 4 === 0 ? 7 : 4), 1.5, k % 4 === 0 ? 7 : 4); }
+    // section bar on the ruler
+    for (var i = 0; i < secs.length; i++) {
+      var a = X(secs[i][0]), b = Math.max(a + 2, X(secs[i][1]));
+      g.fillStyle = '#cfaf7b'; g.fillRect(a, by - 3, b - a, 7);
+    }
+    if (secs.length) {
+      g.fillStyle = '#d2d4d7';
+      g.fillRect(X(secs[0][0]) - 2, by - 6, 4, 12);
+      g.fillRect(X(secs[secs.length - 1][1]) - 2, by - 6, 4, 12);
+    }
+    function inSec(t) { for (var q = 0; q < secs.length; q++) if (t >= secs[q][0] && t <= secs[q][1]) return true; return false; }
+    // track rows
+    for (var r = 0; r < rows; r++) {
+      var tr = opts.tracks[r], cy = rulerH + r * rowH + rowH / 2, maxH = rowH - 12;
+      var ranges = tr.ranges || [];
+      for (var j = 0; j < ranges.length; j++) {
+        var ra = Math.max(L, X(ranges[j][0])), rb = Math.min(R, X(ranges[j][1]));
+        for (var x = Math.ceil(ra / 4) * 4; x < rb - 1; x += 4) {
+          var t = (x - L) / (R - L) * dur, hh = Math.max(3, Math.round(maxH * (0.25 + 0.75 * hash(r + 1, x))));
+          var active = tr.on && inSec(t);
+          g.fillStyle = active ? '#cbcdd0' : (tr.on ? '#5a6270' : '#3b4451');
+          g.fillRect(x, Math.round(cy - hh / 2), 2, hh);
+        }
+      }
+    }
+    // dashed edges of the affected sections
+    g.strokeStyle = '#cfaf7b'; g.lineWidth = 1.5;
+    if (g.setLineDash) g.setLineDash([3, 3]);
+    var edges = [];
+    secs.forEach(function (x) { edges.push(x[0], x[1]); });
+    edges.forEach(function (t) {
+      var ex = Math.round(X(t)) + 0.5;
+      g.beginPath(); g.moveTo(ex, by + 6); g.lineTo(ex, cssH - 2); g.stroke();
+    });
+    if (g.setLineDash) g.setLineDash([]);
+  }
+
+  // =================================================================== bottom range bar
+  function drawRangeBar(cv, duration, sections) {
+    var r = cv.getBoundingClientRect(), s = sizeCanvas(cv, r.width, 18), g = s.g, w = s.w;
+    var L = 2, R = w - 2, dur = Math.max(0.001, duration);
+    function X(t) { return L + t / dur * (R - L); }
+    g.clearRect(0, 0, w, 18);
+    g.fillStyle = '#d9dbde'; g.fillRect(L, 14, R - L, 1.5);
+    for (var k = 0; k <= 9; k++) { var tx = Math.round(L + k / 9 * (R - L)); g.fillRect(Math.min(R - 1.5, tx), k === 0 || k === 9 ? 4 : 9, 1.5, k === 0 || k === 9 ? 11 : 6); }
+    (sections || []).forEach(function (x) {
+      var a = X(x[0]), b = Math.max(a + 2, X(x[1]));
+      g.fillStyle = '#cfaf7b'; g.fillRect(a, 7, b - a, 8);
+      g.fillStyle = 'rgba(255,255,255,0.35)';
+      for (var k2 = 1; k2 < 9; k2++) { var tx2 = Math.round(L + k2 / 9 * (R - L)); if (tx2 > a && tx2 < b) g.fillRect(tx2, 9, 1.5, 6); }
+    });
+    if (sections && sections.length) {
+      g.fillStyle = '#d2d4d7';
+      g.fillRect(X(sections[0][0]) - 2, 4, 4, 13);
+      g.fillRect(X(sections[sections.length - 1][1]) - 2, 4, 4, 13);
+    }
+  }
+
+  root.CC = root.CC || {};
+  root.CC.Wave = Wave;
+  root.CC.drawSections = drawSections;
+  root.CC.drawRangeBar = drawRangeBar;
+  root.CC.fmtTime = fmtTime;
+  root.CC.fmtClock = fmtClock;
+  root.CC.fmtFine = fmtFine;
+  root.CC._marginsOf = marginsOf;
+})(this);

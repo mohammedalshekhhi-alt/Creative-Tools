@@ -1,0 +1,323 @@
+/*
+ * CreativeLook — Premiere Pro host script (ExtendScript / ES3).
+ *
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Names use the clk_ prefix so they never collide with other panels (CreativeMktub uses cm_).
+ *  - The LUT goes into Lumetri Color's Input LUT. Premiere has no documented call for that; the
+ *    known way (path parameter + "custom" menu entry) is tried, read back, and the panel then
+ *    checks a rendered frame to see whether Premiere really uses it.
+ */
+
+var CLK_TPS = 254016000000;
+
+function clk__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i);
+        code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) {
+            var h = code.toString(16);
+            while (h.length < 4) h = '0' + h;
+            out += '\\u' + h;
+        } else out += c;
+    }
+    return out;
+}
+
+function clk__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + clk__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(clk__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) {
+        if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + clk__esc(k) + '":' + clk__str(v[k]));
+    }
+    return '{' + parts.join(',') + '}';
+}
+
+function clk__ok(o) { o = o || {}; o.ok = true; return clk__str(o); }
+function clk__fail(code, msg, extra) {
+    var o = extra || {};
+    o.ok = false; o.code = code; o.msg = msg ? String(msg) : code;
+    return clk__str(o);
+}
+
+function clk__ticks(t) {
+    if (t === null || t === undefined) return 0;
+    if (typeof t === 'number') return t;
+    if (typeof t === 'string') return parseFloat(t);
+    if (t.ticks !== undefined) return parseFloat(t.ticks);
+    if (t.secs !== undefined) return parseFloat(t.secs) * CLK_TPS;
+    if (t.seconds !== undefined) return parseFloat(t.seconds) * CLK_TPS;
+    return 0;
+}
+
+function clk__qe() {
+    try { app.enableQE(); } catch (e) { return null; }
+    try { return qe; } catch (e2) { return null; }
+}
+
+function clk__norm(p) { return String(p || '').replace(/\\/g, '/').toLowerCase(); }
+
+/* ------------------------------------------------------------------ Lumetri */
+
+var CLK_LUMETRI = 'AE.ADBE Lumetri';
+
+function clk__lumetri(clip) {
+    var comps, i, c;
+    try { comps = clip.components; } catch (e) { return null; }
+    if (!comps) return null;
+    for (i = 0; i < comps.numItems; i++) {
+        c = comps[i];
+        if (c && String(c.matchName) === CLK_LUMETRI) return c;
+    }
+    return null;
+}
+
+function clk__val(p) { try { return p.getValue(); } catch (e) { return undefined; } }
+
+/**
+ * The Input LUT parameters of a Lumetri component: the file path (a text value) and the menu
+ * that switches the Input LUT to "custom". Known layout first (path at 4, menu at 6), then a search.
+ */
+function clk__lutProps(comp) {
+    var props, n, i, v, p, dn;
+    try { props = comp.properties; n = props.numItems; } catch (e) { return null; }
+    if (!n) return null;
+    if (n > 6) {
+        var v4 = clk__val(props[4]), v6 = clk__val(props[6]);
+        if ((typeof v4 === 'string' || v4 === '' || v4 === null) && typeof v6 === 'number') return { path: props[4], mode: props[6], how: 'index' };
+    }
+    for (i = 0; i < n; i++) {
+        p = props[i];
+        v = clk__val(p);
+        dn = '';
+        try { dn = String(p.displayName); } catch (e2) { dn = ''; }
+        if (typeof v === 'string' && (/\.(cube|look|3dl|itx)$/i.test(v) || /lut/i.test(dn))) {
+            // the menu: a number named like the LUT, else two places on (the known spacing), else the next number
+            var mode = null, k, kn;
+            for (k = i + 1; k < Math.min(n, i + 4) && !mode; k++) {
+                kn = '';
+                try { kn = String(props[k].displayName); } catch (e3) { kn = ''; }
+                if (typeof clk__val(props[k]) === 'number' && /lut/i.test(kn)) mode = props[k];
+            }
+            if (!mode && i + 2 < n && typeof clk__val(props[i + 2]) === 'number') mode = props[i + 2];
+            for (k = i + 1; k < Math.min(n, i + 4) && !mode; k++) {
+                if (typeof clk__val(props[k]) === 'number') mode = props[k];
+            }
+            return { path: p, mode: mode, how: 'search' };
+        }
+    }
+    return null;
+}
+
+/** What the clip's Lumetri Input LUT currently points at ('' when none). */
+function clk__currentLut(clip) {
+    var comp = clk__lumetri(clip);
+    if (!comp) return '';
+    var lp = clk__lutProps(comp);
+    if (!lp) return '';
+    var v = clk__val(lp.path);
+    return typeof v === 'string' ? v : '';
+}
+
+var CLK_EFFECT = null;
+function clk__lumetriEffect(q) {
+    if (CLK_EFFECT) return CLK_EFFECT;
+    var names = ['Lumetri Color'], list = null, i, nm, e;
+    try { list = q.project.getVideoEffectList(); } catch (e1) { list = null; }
+    if (list) {
+        for (i = 0; i < list.length; i++) {
+            nm = String(list[i]);
+            if (/lumetri/i.test(nm) && !/preset/i.test(nm)) names.push(nm);
+        }
+    }
+    for (i = 0; i < names.length; i++) {
+        try { e = q.project.getVideoEffectByName(names[i]); } catch (e2) { e = null; }
+        if (e) { CLK_EFFECT = e; return e; }
+    }
+    return null;
+}
+
+/** QE track item that matches a DOM clip (QE lists the gaps too). */
+function clk__qeItem(qs, trackIndex, clip, ordinal) {
+    var qt;
+    try { qt = qs.getVideoTrackAt(trackIndex); } catch (e) { return null; }
+    if (!qt) return null;
+    var want = clk__ticks(clip.start), n = 0, i, it, real = 0, byOrd = null, ft = 0;
+    try { ft = parseFloat(app.project.activeSequence.timebase); } catch (e1) { ft = CLK_TPS / 30; }
+    try { n = qt.numItems; } catch (e2) { n = 0; }
+    for (i = 0; i < n; i++) {
+        try { it = qt.getItemAt(i); } catch (e3) { it = null; }
+        if (!it || String(it.type) === 'Empty') continue;
+        if (real === ordinal) byOrd = it;
+        real++;
+        var s = null;
+        try { s = clk__ticks(it.start); } catch (e4) { s = null; }
+        if (s !== null && Math.abs(s - want) < ft / 2) return it;
+    }
+    return byOrd;
+}
+
+/** Selected video clips with their track, position on the track and Lumetri state. */
+function clk__selected(seq) {
+    var out = [], sel = null, i, t, k, track, clips;
+    try { sel = seq.getSelection(); } catch (e) { sel = null; }
+    if (!sel || !sel.length) return out;
+    var want = {};
+    for (i = 0; i < sel.length; i++) {
+        if (String(sel[i].mediaType) !== 'Video') continue;
+        want[String(sel[i].nodeId)] = true;
+    }
+    for (t = 0; t < seq.videoTracks.numTracks; t++) {
+        track = seq.videoTracks[t];
+        clips = track.clips;
+        for (k = 0; k < clips.numItems; k++) {
+            if (!want[String(clips[k].nodeId)]) continue;
+            out.push({ clip: clips[k], t: t, i: k });
+        }
+    }
+    return out;
+}
+
+function clk__describe(x) {
+    var c = x.clip, mp = '';
+    try { mp = c.projectItem ? String(c.projectItem.getMediaPath()) : ''; } catch (e) { mp = ''; }
+    return {
+        node: String(c.nodeId), name: String(c.name), t: x.t, i: x.i,
+        s: String(clk__ticks(c.start)), e: String(clk__ticks(c.end)),
+        lumetri: !!clk__lumetri(c), lut: clk__currentLut(c), media: mp
+    };
+}
+
+/* ------------------------------------------------------------------ info */
+
+function clk_ping() {
+    try {
+        return clk__ok({ app: String(app.version), hasProject: !!app.project, os: $.os });
+    } catch (e) { return clk__fail('PING', e); }
+}
+
+function clk_context() {
+    try {
+        if (!app.project) return clk__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return clk__fail('NO_SEQUENCE', 'No active sequence');
+        var ft = parseFloat(seq.timebase), clips = [], sel = clk__selected(seq), i;
+        for (i = 0; i < sel.length; i++) clips.push(clk__describe(sel[i]));
+        return clk__ok({
+            seq: {
+                id: String(seq.sequenceID), name: String(seq.name), fps: CLK_TPS / ft, timebase: String(ft),
+                width: Number(seq.frameSizeHorizontal) || 1920, height: Number(seq.frameSizeVertical) || 1080
+            },
+            playhead: String(clk__ticks(seq.getPlayerPosition())),
+            projectPath: app.project.path ? String(app.project.path) : '',
+            clips: clips, app: String(app.version), os: $.os
+        });
+    } catch (e) { return clk__fail('CONTEXT', e); }
+}
+
+/** Cheap fingerprint, polled by the panel: sequence, selected video clips and their LUTs. */
+function clk_sig() {
+    try {
+        if (!app.project) return clk__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return clk__fail('NO_SEQUENCE', 'No active sequence');
+        var sel = null, ids = [], i;
+        try { sel = seq.getSelection(); } catch (e1) { sel = null; }
+        if (sel) for (i = 0; i < sel.length; i++) if (String(sel[i].mediaType) === 'Video') ids.push(String(sel[i].nodeId));
+        return clk__ok({ sig: String(seq.sequenceID) + '|' + String(seq.name) + '|' + ids.join(','), count: ids.length });
+    } catch (e) { return clk__fail('SIG', e); }
+}
+
+/* ------------------------------------------------------------------ frames */
+
+/**
+ * Exports one frame of the active sequence as PNG. args: {path (no extension), at (ticks, optional)}.
+ * Premiere writes the file a moment later and may add ".png"; the panel waits for either name.
+ * With "at", the playhead moves there for the export and goes back afterwards.
+ */
+function clk_exportFrame(args) {
+    try {
+        if (!app.project || !app.project.activeSequence) return clk__fail('NO_SEQUENCE', 'No active sequence');
+        var q = clk__qe();
+        if (!q) return clk__fail('NO_QE', 'Frame export is not available');
+        var qs = q.project.getActiveSequence();
+        if (!qs) return clk__fail('NO_SEQUENCE', 'No active sequence');
+        if (typeof qs.exportFramePNG !== 'function') return clk__fail('NO_FRAME_EXPORT', 'This Premiere version cannot export frames');
+        var seq = app.project.activeSequence, old = null;
+        if (args && args.at !== undefined && args.at !== null) {
+            old = clk__ticks(seq.getPlayerPosition());
+            seq.setPlayerPosition(String(Math.round(parseFloat(args.at))));
+        }
+        var tc = String(qs.CTI.timecode);
+        qs.exportFramePNG(tc, String(args.path));
+        if (old !== null) seq.setPlayerPosition(String(Math.round(old)));
+        return clk__ok({ tc: tc, path: String(args.path) });
+    } catch (e) { return clk__fail('FRAME', e); }
+}
+
+/* ------------------------------------------------------------------ apply */
+
+/**
+ * Puts the LUT into the Input LUT of Lumetri Color on the selected video clips (adds Lumetri where missing).
+ * args: {lut: path}. Returns per clip: added (Lumetri was added), readBack (Premiere reports the path).
+ */
+function clk_apply(args) {
+    try {
+        if (!app.project) return clk__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return clk__fail('NO_SEQUENCE', 'No active sequence');
+        if (!args || !args.lut) return clk__fail('NO_LUT', 'No LUT file');
+        var f = new File(String(args.lut));
+        if (!f.exists) return clk__fail('NO_LUT', 'LUT file not found: ' + args.lut);
+        var sel = clk__selected(seq);
+        if (!sel.length) return clk__fail('NO_SELECTION', 'Select one or more video clips in the timeline');
+        var q = null, qs = null, eff = null, results = [], done = 0, i, k;
+        for (i = 0; i < sel.length; i++) {
+            var x = sel[i], clip = x.clip, r = { node: String(clip.nodeId), name: String(clip.name), added: false, readBack: false, how: '' };
+            var comp = clk__lumetri(clip);
+            if (!comp) {
+                if (!q) {
+                    q = clk__qe();
+                    try { qs = q ? q.project.getActiveSequence() : null; } catch (eq) { qs = null; }
+                    eff = q ? clk__lumetriEffect(q) : null;
+                }
+                if (!qs || !eff) { r.code = 'NO_EFFECT'; results.push(r); continue; }
+                // the clip's place among the real (non-gap) items of its track
+                var ord = 0, tc = seq.videoTracks[x.t].clips;
+                for (k = 0; k < tc.numItems; k++) { if (String(tc[k].nodeId) === r.node) { ord = k; break; } }
+                var qi = clk__qeItem(qs, x.t, clip, ord);
+                if (!qi) { r.code = 'NO_QE_CLIP'; results.push(r); continue; }
+                try { qi.addVideoEffect(eff); } catch (e1) { r.code = 'ADD_FAILED'; r.msg = String(e1); results.push(r); continue; }
+                comp = clk__lumetri(seq.videoTracks[x.t].clips[x.i]) || clk__lumetri(clip);
+                if (!comp) { r.code = 'NO_LUMETRI'; results.push(r); continue; }
+                r.added = true;
+            }
+            var lp = clk__lutProps(comp);
+            if (!lp) { r.code = 'NO_LUT_PARAM'; results.push(r); continue; }
+            r.how = lp.how;
+            try {
+                lp.path.setValue(String(f.fsName), true);
+                if (lp.mode) lp.mode.setValue(1, true);
+            } catch (e2) { r.code = 'SET_FAILED'; r.msg = String(e2); results.push(r); continue; }
+            r.readBack = clk__norm(clk__val(lp.path)) === clk__norm(f.fsName);
+            if (r.readBack) done++;
+            results.push(r);
+        }
+        return clk__ok({ done: done, total: sel.length, results: results });
+    } catch (e) { return clk__fail('APPLY', e); }
+}

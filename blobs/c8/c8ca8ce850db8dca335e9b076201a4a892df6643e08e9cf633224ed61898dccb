@@ -1,0 +1,96 @@
+/*
+ * CreativeSubs — speech worker for Windows, run by the bundled node.exe.
+ * Loads whisper.node (Vulkan build first, CPU build as fallback), transcribes a 16 kHz mono WAV
+ * and writes whisper.cpp's full JSON layout, so the panel reads the same format on every OS.
+ *
+ * usage: node worker.js job.json
+ *   job: {model, wav, out, language, threads, gpu, dtw, addons}
+ * stderr: "progress = N%" lines and "cm: ..." notes.
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+function note(s) { process.stderr.write('cm: ' + s + '\n'); }
+function fail(code, msg) { note(code + ' ' + msg); process.exitCode = code === 'MODEL_BAD' ? 3 : 2; }
+
+function readWav16(file) {
+  const b = fs.readFileSync(file);
+  if (b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE') throw new Error('not a WAV file');
+  let o = 12, fmt = null, data = null;
+  while (o + 8 <= b.length) {
+    const id = b.toString('ascii', o, o + 4), size = b.readUInt32LE(o + 4);
+    if (id === 'fmt ') fmt = { ch: b.readUInt16LE(o + 10), sr: b.readUInt32LE(o + 12), bits: b.readUInt16LE(o + 22) };
+    if (id === 'data') { data = b.subarray(o + 8, Math.min(b.length, o + 8 + size)); break; }
+    o += 8 + size + (size & 1);
+  }
+  if (!fmt || !data) throw new Error('WAV has no audio');
+  if (fmt.ch !== 1 || fmt.sr !== 16000 || fmt.bits !== 16) throw new Error('WAV must be 16 kHz mono 16-bit');
+  const n = Math.floor(data.length / 2), out = new Int16Array(n);
+  for (let i = 0; i < n; i++) out[i] = data.readInt16LE(i * 2);
+  return out;
+}
+
+function loadAddon(dir, gpu) {
+  const tried = [];
+  for (const variant of gpu ? ['whisper-vulkan', 'whisper-cpu'] : ['whisper-cpu']) {
+    let file = path.join(dir, variant, 'index.node');
+    if (!fs.existsSync(file) && fs.existsSync(path.join(dir, variant, 'index.js'))) file = path.join(dir, variant, 'index.js');   // test double
+    if (!fs.existsSync(file)) { tried.push(variant + ': missing'); continue; }
+    try {
+      const mod = require(file);
+      const m = mod.WhisperContext ? mod : mod.default;
+      if (m && m.WhisperContext) { note('addon ' + variant); return { mod: m, variant }; }
+      tried.push(variant + ': no WhisperContext');
+    } catch (e) { tried.push(variant + ': ' + e.message.split('\n')[0]); }
+  }
+  throw new Error('cannot load whisper.node (' + tried.join('; ') + ')');
+}
+
+async function main() {
+  const job = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+  let addon;
+  try { addon = loadAddon(job.addons, job.gpu); } catch (e) { return fail('ENGINE_LOAD', e.message); }
+  let ctx = null;
+  const opts = { filePath: job.model, useGpu: !!job.gpu && addon.variant === 'whisper-vulkan', useFlashAttn: false };
+  if (job.dtw) opts.dtwAheadsPreset = job.dtw;
+  try { ctx = await new addon.mod.WhisperContext(opts); }
+  catch (e) {
+    if (opts.useGpu) {                       // GPU init failed: the CPU build next
+      note('gpu init failed: ' + e.message);
+      try { addon = loadAddon(job.addons, false); ctx = await new addon.mod.WhisperContext(Object.assign({}, opts, { useGpu: false })); }
+      catch (e2) { return fail(/model|magic|tensor/i.test(e2.message) ? 'MODEL_BAD' : 'ENGINE_LOAD', e2.message); }
+    } else return fail(/model|magic|tensor/i.test(e.message) ? 'MODEL_BAD' : 'ENGINE_LOAD', e.message);
+  }
+  let pcm;
+  try { pcm = readWav16(job.wav); } catch (e) { return fail('AUDIO', e.message); }
+  let last = -1;
+  const { promise } = ctx.transcribeData(pcm, {
+    language: job.language || 'ar',
+    maxThreads: job.threads || 4,
+    includeTokens: true,
+    tokenTimestamps: true,
+    beamSize: 5,
+    bestOf: 5,
+    suppressNst: true,
+    onProgress: (p) => { const v = Math.round(p); if (v !== last) { last = v; process.stderr.write('progress = ' + v + '%\n'); } }
+  });
+  const res = await promise;
+  const transcription = (res.segments || []).map((sg) => ({
+    offsets: { from: Math.round(sg.t0), to: Math.round(sg.t1) },
+    text: sg.text,
+    tokens: (sg.tokens || []).map((t) => ({
+      text: t.text,
+      offsets: { from: t.t0 >= 0 ? Math.round(t.t0) : -1, to: t.t1 >= 0 ? Math.round(t.t1) : -1 },
+      id: t.id, p: t.p,
+      t_dtw: t.tDtw >= 0 ? t.tDtw / 10 : -1
+    }))
+  }));
+  // a token without a time inherits nothing: drop the -1 offsets so the panel uses DTW or the segment
+  transcription.forEach((sg) => sg.tokens.forEach((t) => { if (t.offsets.from < 0) delete t.offsets; }));
+  fs.writeFileSync(job.out, JSON.stringify({ result: { language: res.language || job.language }, engine: addon.variant, transcription }));
+  try { await ctx.release(); } catch (e) { /* exiting anyway */ }
+  note('done ' + transcription.length + ' segments');
+}
+
+main().catch((e) => fail('ENGINE_CRASH', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : String(e)));

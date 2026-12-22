@@ -1,0 +1,933 @@
+/* CreativeCut — panel controller (Sections → Settings → cut → finished / restore backup). */
+(function (root) {
+  'use strict';
+  var CC = root.CC, B = CC.bridge, D = CC.detect, WAV = CC.wav, I = CC.i18n;
+  var $ = function (id) { return document.getElementById(id); };
+  var qsa = function (sel, el) { return Array.prototype.slice.call((el || document).querySelectorAll(sel)); };
+
+  var MODES = ['remove', 'cut', 'mute', 'gaps'];
+  var RATES = [1, 1.2, 1.5, 1.7, 2];
+  var ROW_H = 30, RULER_H = 38;
+
+  var prefs = B.store.read('prefs', {}) || {};
+  var state = {
+    lang: (root.CT && root.CT.lang()) || prefs.lang || (/^ar/i.test(B.hostLocale()) ? 'ar' : 'en'),
+    step: 1,
+    range: ['entire', 'inout', 'selection'].indexOf(prefs.range) >= 0 ? prefs.range : 'entire',
+    params: D.sanitize(Object.assign({}, D.DEFAULTS, D.PRESETS.paced, prefs.params || {})),
+    preset: prefs.preset === undefined ? 'paced' : prefs.preset,
+    custom: prefs.custom || {},
+    mode: MODES.indexOf(prefs.mode) >= 0 ? prefs.mode : 'remove',
+    trackSel: prefs.trackSel || null,
+    rate: RATES.indexOf(prefs.rate) >= 0 ? prefs.rate : 1,
+    skip: prefs.skip !== false,
+    follow: prefs.follow !== false,
+    ctx: null, sig: null, ctxCode: null, analysis: null, plan: null, stale: false,
+    busy: null, cancel: false, autoSuggest: null, note: '',
+    history: B.store.read('history', []) || []
+  };
+
+  // Creative Tools: the all-tools button waits while a job runs
+  if (root.CT) root.CT.busy = function () { return !!state.busy; };
+
+  function L() { return I.S[state.lang]; }
+  function t(key) { var v = L()[key]; return v === undefined ? key : v; }
+
+  var savePrefsT = null;
+  function writePrefs() {
+    clearTimeout(savePrefsT); savePrefsT = null;
+    B.store.write('prefs', { lang: state.lang, range: state.range, params: state.params, preset: state.preset, custom: state.custom,
+      mode: state.mode, trackSel: state.trackSel, rate: state.rate, skip: state.skip, follow: state.follow });
+  }
+  function savePrefs() { clearTimeout(savePrefsT); savePrefsT = setTimeout(writePrefs, 300); }
+
+  // ------------------------------------------------------------------ formatting
+  function fmtDur(sec) { return CC.fmtTime(Math.max(0, Math.round(sec)), false); }
+  function fmtTook(ms) { return L().dur(ms / 1000); }
+  function fmtSaved(sec) { return L().dur(sec); }
+  function fmtDate(iso) {
+    try {
+      var loc = state.lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB';
+      return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+    } catch (e) { return iso.slice(0, 16).replace('T', ' '); }
+  }
+  function hhmm() { var d = new Date(); return ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+
+  // ------------------------------------------------------------------ language
+  function applyLang() {
+    var S = L();
+    document.documentElement.lang = state.lang;
+    document.documentElement.dir = S.dir;
+    qsa('[data-i18n]').forEach(function (el) { var v = S[el.getAttribute('data-i18n')]; if (typeof v === 'string') el.textContent = v; });
+    qsa('[data-i18n-title]').forEach(function (el) { var v = S[el.getAttribute('data-i18n-title')]; if (typeof v === 'string') el.title = v; });
+    qsa('[data-i18n-aria]').forEach(function (el) { var v = S[el.getAttribute('data-i18n-aria')]; if (typeof v === 'string') el.setAttribute('aria-label', v); });
+    $('langSwitch').setAttribute('aria-checked', state.lang === 'ar' ? 'true' : 'false');
+    renderStructure();
+    renderAll();
+  }
+
+  // ------------------------------------------------------------------ host context
+  function refreshContext(force) {
+    return B.call('cc_sig').then(function (s) {
+      if (!s.ok) {
+        var had = !!state.ctx;
+        state.ctx = null; state.sig = null; state.ctxCode = s.code;
+        if (had || force) renderAll();
+        return;
+      }
+      if (state.analysis && state.analysis.content !== null && state.analysis.content !== s.content && !state.stale && !state.busy) { state.stale = true; renderAll(); }
+      if (!force && state.sig === s.sig && state.ctx) return;
+      return B.call('cc_context').then(function (c) {
+        if (!c.ok) { state.ctx = null; state.ctxCode = c.code; renderAll(); return; }
+        state.ctx = c; state.sig = s.sig; state.ctxCode = null;
+        if (state.analysis && state.analysis.seqId !== c.seq.id) state.stale = true;
+        renderAll();
+      });
+    }).catch(function (e) { B.note('context: ' + e.message); });
+  }
+
+  function trackOn(tr) {
+    var sel = state.trackSel || {};
+    if (!tr.clips) return false;
+    if (sel[tr.index] !== undefined) return !!sel[tr.index];
+    return !tr.muted;                                     // default: every audible track with audio
+  }
+  function selectedTracks() {
+    return state.ctx ? state.ctx.audioTracks.filter(trackOn).map(function (tr) { return tr.index; }) : [];
+  }
+  function setTrack(index, on) {
+    var c = state.ctx;
+    state.trackSel = state.trackSel || {};
+    c.audioTracks.forEach(function (x) { if (state.trackSel[x.index] === undefined) state.trackSel[x.index] = trackOn(x); });
+    state.trackSel[index] = on;
+    savePrefs();
+    renderSections(); renderBottom();
+  }
+  function selectionRegions() {
+    if (!state.ctx || !state.ctx.selection.length) return null;
+    return D.mergeRegions(state.ctx.selection).map(function (r) { return { s: r[0], e: r[1] }; });
+  }
+  /** Timeline sections the current range covers, [[s,e]] seconds, or null when the range is not usable. */
+  function sections() {
+    var c = state.ctx;
+    if (!c) return null;
+    if (state.range === 'inout') return c.seq.hasInOut ? [[c.seq.inSec, c.seq.outSec]] : null;
+    if (state.range === 'selection') { var r = selectionRegions(); return r ? r.map(function (x) { return [x.s, x.e]; }) : null; }
+    return [[0, c.seq.durationSec]];
+  }
+  /** Why "Validate sections" cannot run yet, or ''. */
+  function sectionProblem() {
+    if (!state.ctx) return state.ctxCode === 'NO_PROJECT' ? t('noProject') : t('noSequence');
+    if (state.range === 'inout' && !state.ctx.seq.hasInOut) return t('noInOut');
+    if (state.range === 'selection' && !state.ctx.selection.length) return t('noSelection');
+    if (!selectedTracks().length) return t('noTracks');
+    return '';
+  }
+
+  // ------------------------------------------------------------------ rendering: header
+  function renderHeader() {
+    var a1 = state.step === 1, ready = canOpenSettings();
+    $('step1').className = 'step' + (a1 ? ' active' : ' done');
+    $('step2').className = 'step' + (a1 ? '' : ' active');
+    $('step1').disabled = a1 || !!state.busy;
+    $('step2').disabled = !a1 || !ready || !!state.busy;
+    $('backBtn').disabled = a1 || !!state.busy;
+    $('scrSections').classList.toggle('hidden', !a1);
+    $('scrSettings').classList.toggle('hidden', a1);
+    var n = state.history.length, el = $('histCount');
+    el.textContent = String(n); el.classList.toggle('hidden', !n);
+  }
+  function canOpenSettings() {
+    var a = state.analysis;
+    return !!(a && !state.stale && state.ctx && a.seqId === state.ctx.seq.id);
+  }
+
+  // ------------------------------------------------------------------ rendering: sections
+  function renderSections() {
+    var c = state.ctx, S = L();
+    $('seqName').textContent = c ? c.seq.name : '';
+    $('seqDur').textContent = c ? CC.fmtClock(c.seq.durationSec) : '';
+    qsa('#rangeSeg button').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-range') === state.range ? 'true' : 'false'); });
+    var note = '';
+    if (c && state.range === 'inout' && c.seq.hasInOut) note = CC.fmtClock(c.seq.inSec) + ' \u2013 ' + CC.fmtClock(c.seq.outSec);
+    if (c && state.range === 'selection' && c.selection.length) note = CC.fmtClock(c.selection.reduce(function (m, x) { return Math.min(m, x.s); }, 1e9)) + ' \u2013 ' + CC.fmtClock(c.selection.reduce(function (m, x) { return Math.max(m, x.e); }, 0));
+    $('rangeNote').textContent = note;
+    $('rangeNote').className = 'note ltr';
+    $('tl').classList.toggle('hidden', !c);
+    qsa('.legend1').forEach(function (el) { el.classList.toggle('hidden', !c); });
+    var box = $('tlChecks');
+    box.innerHTML = '';
+    if (!c) return;
+    c.audioTracks.forEach(function (tr) {
+      var row = document.createElement('div');
+      row.className = 'trk' + (tr.clips ? '' : ' nil');
+      var cb = document.createElement('button');
+      cb.className = 'cbox'; cb.setAttribute('role', 'checkbox');
+      cb.setAttribute('aria-checked', trackOn(tr) ? 'true' : 'false');
+      cb.innerHTML = '<svg class="i"><use href="#i-check"/></svg>';
+      cb.disabled = !tr.clips;
+      var tip = [tr.name];
+      if (tr.muted) tip.push(S.trackMuted);
+      if (tr.locked) tip.push(S.trackLocked);
+      if (!tr.clips) tip.push(S.trackEmpty);
+      row.title = tip.join(S.sep);
+      cb.setAttribute('aria-label', 'A' + (tr.index + 1) + S.sep + tip.join(S.sep));
+      var lab = document.createElement('span'); lab.textContent = 'A' + (tr.index + 1);
+      row.appendChild(cb); row.appendChild(lab);
+      if (tr.locked) row.insertAdjacentHTML('beforeend', '<svg class="i lk"><use href="#i-lock"/></svg>');
+      if (tr.clips) row.addEventListener('click', function () { setTrack(tr.index, !trackOn(tr)); });
+      box.appendChild(row);
+    });
+    drawTimeline();
+  }
+  function drawTimeline() {
+    var c = state.ctx;
+    if (!c || state.step !== 1) return;
+    CC.drawSections($('tlCanvas'), $('tlMain'), {
+      duration: c.seq.durationSec, rulerH: RULER_H, rowH: ROW_H,
+      tracks: c.audioTracks.map(function (tr) { return { clips: tr.clips, ranges: tr.ranges || [], on: trackOn(tr) }; }),
+      sections: sections() || [], endLabel: CC.fmtClock(c.seq.durationSec)
+    });
+  }
+
+  // ------------------------------------------------------------------ rendering: settings
+  /** Rebuilds preset chips and mode radios (language or preset list changed). */
+  function renderStructure() {
+    var S = L(), box = $('presets');
+    box.innerHTML = '';
+    Object.keys(D.PRESETS).forEach(function (k) { box.appendChild(presetChip(k, S.presetNames[k], false)); });
+    Object.keys(state.custom).forEach(function (k) { box.appendChild(presetChip('c:' + k, k, true)); });
+    var add = document.createElement('button');
+    add.className = 'preset add'; add.title = S.savePreset; add.setAttribute('aria-label', S.savePreset);
+    add.innerHTML = '<svg class="i"><use href="#i-plus"/></svg>';
+    add.addEventListener('click', savePreset);
+    box.appendChild(add);
+
+    var list = $('modeList');
+    list.innerHTML = '';
+    MODES.forEach(function (m) {
+      var lab = document.createElement('label');
+      lab.className = 'radio' + (m === state.mode ? ' on' : '');
+      lab.innerHTML = '<input type="radio" name="ccmode"><span></span>';
+      lab.firstChild.value = m; lab.firstChild.checked = m === state.mode;
+      lab.lastChild.textContent = S.modes[m];
+      lab.title = S.modeTips[m];
+      list.appendChild(lab);
+    });
+    var tip = document.createElement('p');
+    tip.className = 'note'; tip.id = 'modeTip';
+    tip.textContent = S.modeTips[state.mode];
+    list.appendChild(tip);
+  }
+  function presetChip(key, label, custom) {
+    var b = document.createElement('button');
+    b.className = 'preset' + (custom ? ' custom' : '');
+    b.textContent = label;
+    b.setAttribute('data-key', key);
+    b.setAttribute('aria-pressed', state.preset === key ? 'true' : 'false');
+    b.addEventListener('click', function () {
+      var v = custom ? state.custom[label] : D.PRESETS[key];
+      Object.keys(v).forEach(function (k) { if (k !== 'threshold' && k !== 'auto') state.params[k] = v[k]; });
+      if (custom && v.threshold !== undefined && !state.params.auto) state.params.threshold = v.threshold;
+      state.params = D.sanitize(state.params);
+      state.preset = key; savePrefs(); renderValues(); recompute();
+    });
+    if (custom) {
+      b.title = t('deletePreset');
+      b.addEventListener('contextmenu', function (ev) {
+        ev.preventDefault(); delete state.custom[label]; if (state.preset === key) state.preset = null; savePrefs(); renderStructure(); renderValues();
+      });
+    }
+    return b;
+  }
+  function savePreset() {
+    var box = $('presets');
+    var inp = document.createElement('input');
+    inp.className = 'preset input'; inp.placeholder = t('presetNamePrompt'); inp.maxLength = 24;
+    box.insertBefore(inp, box.lastChild);
+    inp.focus();
+    var finished = false;
+    function done(keep) {
+      if (finished) return;
+      finished = true;
+      var name = inp.value.replace(/^\s+|\s+$/g, '');
+      if (keep && name) {
+        var p = state.params;
+        state.custom[name] = { minSilence: p.minSilence, minTalk: p.minTalk, padBefore: p.padBefore, padAfter: p.padAfter, minGapOn: p.minGapOn, minGap: p.minGap, threshold: p.threshold };
+        state.preset = 'c:' + name; savePrefs();
+      }
+      renderStructure(); renderValues();
+    }
+    inp.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') done(true); if (ev.key === 'Escape') done(false); });
+    inp.addEventListener('blur', function () { done(true); });
+  }
+
+  /** Cheap: values only. Runs on every slider move. */
+  function renderValues() {
+    var p = state.params, S = L(), thr = $('thr');
+    thr.value = p.threshold;
+    var val = $('thrVal');
+    val.textContent = Math.round(p.threshold) + 'dB';
+    var row = thr.parentNode, frac = (p.threshold - Number(thr.min)) / (Number(thr.max) - Number(thr.min));
+    var left = thr.offsetLeft + 10 + frac * Math.max(0, thr.offsetWidth - 20);
+    val.style.left = (row.offsetLeft + left) + 'px';
+    $('autoSw').setAttribute('aria-checked', p.auto ? 'true' : 'false');
+    $('detected').textContent = state.busy === 'analyze' ? S.calculating
+      : (state.autoSuggest !== null && state.autoSuggest !== undefined ? S.detected(state.autoSuggest) : '');
+    qsa('#fields input[data-key], #minGapFld input[data-key]').forEach(function (inp) {
+      if (document.activeElement !== inp) inp.value = String(Math.round(p[inp.getAttribute('data-key')]));
+      fitInput(inp);
+    });
+    $('minGapSw').setAttribute('aria-checked', p.minGapOn ? 'true' : 'false');
+    $('minGapFld').classList.toggle('hidden', !p.minGapOn);
+    qsa('#presets .preset[data-key]').forEach(function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-key') === state.preset ? 'true' : 'false'); });
+    qsa('#speeds button').forEach(function (b) { b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', Number(b.getAttribute('data-rate')) === state.rate ? 'true' : 'false'); });
+    $('skipBtn').setAttribute('aria-pressed', state.skip ? 'true' : 'false');
+    $('followBtn').setAttribute('aria-pressed', state.follow ? 'true' : 'false');
+    var pb = $('playBtn');
+    pb.classList.toggle('on', player.playing);
+    pb.title = player.playing ? S.pause : S.play;
+    pb.setAttribute('aria-label', pb.title);
+    pb.querySelector('use').setAttribute('href', player.playing ? '#i-pause' : '#i-play');
+    pb.disabled = !player.url;
+  }
+
+  function fitInput(inp) { inp.style.width = (Math.max(1, inp.value.length) + 0.6) + 'ch'; }
+
+  // ------------------------------------------------------------------ rendering: bottom bar
+  function plannedRanges() { return state.plan ? state.plan.silences : []; }
+  function removedSec() {
+    var a = state.analysis;
+    if (!a || !state.plan) return 0;
+    return plannedRanges().reduce(function (s, r) { return s + (r.ef - r.sf); }, 0) / a.fps;
+  }
+  function cutProblem() {
+    var a = state.analysis;
+    if (!a || !state.plan) return '';
+    if (state.stale) return t('staleTimeline');
+    if (!state.plan.speech.length) return t('noSpeech');
+    var analysed = a.regions ? a.regions.reduce(function (s, g) { return s + g.e - g.s; }, 0) : a.envObj.duration;
+    if (state.mode === 'remove' && removedSec() > 0.9 * analysed) return t('tooMuch');
+    return '';
+  }
+  function renderBottom() {
+    var S = L(), btn = $('mainBtn'), note = $('cutNote');
+    var settings = state.step === 2;
+    $('summary').classList.toggle('hidden', !settings);
+    $('rangeBar').classList.toggle('hidden', !settings);
+    var msg = state.note || (settings ? cutProblem() : sectionProblem());
+    note.textContent = msg;
+    note.classList.toggle('hidden', !msg);
+    if (!settings) {
+      $('mainTxt').textContent = S.validate;
+      btn.disabled = !!state.busy || !!sectionProblem();
+      return;
+    }
+    var a = state.analysis, count = state.plan ? state.plan.silences.length : 0, rem = removedSec();
+    $('smCount').textContent = String(count);
+    $('smCountK').textContent = S.sumSilences(count);
+    var shown = state.mode === 'remove' ? rem : 0;
+    $('smRemoved').textContent = (shown > 0 ? '\u2212' : '') + fmtDur(shown);
+    $('smNew').textContent = a ? fmtDur(a.seqDuration - shown) : '0:00';
+    $('mainTxt').textContent = S.cutBtn(state.mode, count);
+    btn.disabled = !!state.busy || !count || !!cutProblem() || !canOpenSettings();
+    if (state.ctx) {
+      $('rbStart').textContent = '00:00:00';
+      $('rbEnd').textContent = CC.fmtClock(state.ctx.seq.durationSec);
+      var secs = a ? (a.regions ? a.regions.map(function (g) { return [g.s, g.e]; }) : [[a.offset, a.offset + a.envObj.duration]]) : (sections() || []);
+      CC.drawRangeBar($('rbCanvas'), state.ctx.seq.durationSec, secs);
+    }
+  }
+
+  function renderAll() {
+    renderHeader();
+    if (state.step === 1) renderSections();
+    renderValues();
+    renderBottom();
+    if (drawerOpen) renderHistory();
+  }
+
+  function goStep(n) {
+    if (n === 2 && !canOpenSettings()) return;
+    if (n === 1) player.pause();
+    state.step = n; state.note = '';
+    renderAll();
+    if (n === 2) { wave.resize(); renderValues(); }
+    $('screens').scrollTop = 0;
+  }
+
+  // ------------------------------------------------------------------ busy overlay
+  function showBusy(title, keys, labels) {
+    $('busyT').textContent = title;
+    $('bsteps').innerHTML = keys.map(function (k, i) {
+      return '<li data-k="' + k + '"><span class="d">' + (i + 1) + '</span><span class="lb"></span><span class="cnt"></span></li>';
+    }).join('');
+    qsa('#bsteps li').forEach(function (li, i) { li.querySelector('.lb').textContent = labels[i]; });
+    $('bfill').style.width = '0';
+    $('cancelBtn').classList.add('hidden');
+    $('busy').classList.remove('hidden');
+  }
+  function busyAt(key, frac, cnt) {
+    var lis = qsa('#bsteps li'), idx = -1;
+    lis.forEach(function (li, i) { if (li.getAttribute('data-k') === key) idx = i; });
+    lis.forEach(function (li, i) {
+      li.className = i < idx ? 'done' : i === idx ? 'now' : '';
+      li.querySelector('.cnt').textContent = i === idx && cnt ? cnt : '';
+    });
+    if (frac !== undefined && frac !== null) $('bfill').style.width = Math.round(Math.max(0, Math.min(1, frac)) * 100) + '%';
+  }
+  function hideBusy() { $('busy').classList.add('hidden'); }
+
+  // ------------------------------------------------------------------ analysis
+  function releaseAnalysis() {
+    var a = state.analysis;
+    player.unload();
+    if (!a) return;
+    try { if (a.reader && a.reader.close) a.reader.close(); } catch (e) { /* */ }
+    B.removeFile(a.wavPath);
+    state.analysis = null; state.plan = null;
+    wave.setData(null);
+  }
+
+  function sameAnalysis() {
+    var a = state.analysis;
+    if (!canOpenSettings()) return false;
+    var tr = selectedTracks().join(','), secs = JSON.stringify(sections());
+    return a.tracksKey === tr && a.range === state.range && a.secsKey === secs;
+  }
+
+  function validate() {
+    if (state.busy) return;
+    state.note = '';
+    if (sectionProblem()) { renderBottom(); return; }
+    if (sameAnalysis()) { goStep(2); return; }
+    analyze();
+  }
+
+  function analyze() {
+    var c = state.ctx, S = L(), tracks = selectedTracks();
+    var args = { seqId: c.seq.id, outPath: B.tempWavPath(), presets: B.presetPaths(), range: 'entire', tracks: tracks };
+    var regions = null;
+    if (state.range === 'inout') args.range = 'inout';
+    else if (state.range === 'selection') {
+      regions = selectionRegions();
+      args.range = 'span'; args.spanStart = regions[0].s; args.spanEnd = regions[regions.length - 1].e;
+    }
+    var secsKey = JSON.stringify(sections()), range = state.range;
+    state.busy = 'analyze'; renderAll();
+    showBusy(S.analyzing, ['prep', 'render', 'measure'], [S.aStep1, S.aStep2, S.aStep3]);
+    busyAt('prep', 0.03);
+    var reader = null, wavPath = args.outPath, t0 = Date.now();
+    return new Promise(function (r) { setTimeout(r, 30); }).then(function () {
+      busyAt('render', 0.08);
+      return B.call('cc_exportAudio', args);
+    }).then(function (r) {
+      if (!r.ok) { var e = new Error(r.msg); e.code = r.code; throw e; }
+      busyAt('measure', 0.55);
+      reader = B.openReader(r.wav);
+      return WAV.parseHeader(reader).then(function (info) {
+        return WAV.envelope(reader, info, function (p) { busyAt('measure', 0.55 + p * 0.43); })
+          .then(function (envObj) { return { r: r, info: info, envObj: envObj }; });
+      });
+    }).then(function (res) {
+      releaseAnalysis();
+      var fps = D.fpsFromTimebase(c.seq.timebase);
+      if (!(res.r.offsetSec >= 0) || res.r.offsetSec > c.seq.durationSec) {
+        B.note('render offset ' + res.r.offsetSec + ' s is outside the sequence; using 0');
+        res.r.offsetSec = 0;
+      }
+      state.analysis = {
+        seqId: c.seq.id, seqName: c.seq.name, content: null, fps: fps, offset: res.r.offsetSec, regions: regions,
+        envObj: res.envObj, info: res.info, reader: reader, wavPath: wavPath, tracks: tracks, tracksKey: tracks.join(','),
+        range: range, secsKey: secsKey, seqDuration: c.seq.durationSec, ms: Date.now() - t0
+      };
+      state.stale = false;
+      var auto = D.autoThreshold(res.envObj.env);
+      state.autoSuggest = auto.threshold;
+      if (state.params.auto) state.params.threshold = auto.threshold;
+      B.note('analysis: ' + res.info.sampleRate + ' Hz x' + res.info.channels + ', ' + res.envObj.duration.toFixed(1) + ' s, offset ' + res.r.offsetSec.toFixed(2) + ', auto ' + auto.threshold + ' dB (noise ' + auto.noise + ', speech ' + auto.speech + '), preset ' + res.r.preset);
+      return Promise.all([B.call('cc_sig'), B.call('cc_playhead')]);
+    }).then(function (rs) {
+      var a = state.analysis;
+      if (rs[0].ok) a.content = rs[0].content;
+      state.busy = null;
+      hideBusy();
+      goStep(2);                                   // lays the waveform out first, so its first view fits the width
+      wave.setData({ env: a.envObj.env, hop: a.envObj.hop, duration: a.envObj.duration, offset: a.offset });
+      var ph = rs[1] && rs[1].ok ? rs[1].sec : a.offset;
+      if (!(ph >= a.offset && ph <= a.offset + a.envObj.duration)) ph = a.offset;
+      wave.setPlayhead(ph); wave.showDefault(ph);
+      player.load(B.audioUrl(a.wavPath), a.offset);
+      recompute();
+      renderValues();
+      return true;
+    }).catch(function (e) {
+      if (reader && reader.close && (!state.analysis || state.analysis.reader !== reader)) { try { reader.close(); } catch (x) { /* */ } }
+      if (!state.analysis || state.analysis.wavPath !== wavPath) B.removeFile(wavPath);
+      B.note('analyze failed: ' + (e.code || '') + ' ' + e.message);
+      state.busy = null; hideBusy();
+      state.note = e.code === 'RENDER_FAILED' ? t('errRender') : (e.code === 'NO_SEQUENCE' ? t('errSeqChanged') : L().errGeneric(e.message));
+      renderAll();
+      return false;
+    });
+  }
+
+  function recompute() {
+    var a = state.analysis;
+    if (!a) { state.plan = null; wave.setPlan(null); renderBottom(); return; }
+    state.plan = D.plan(a.envObj, state.params, { offset: a.offset, fps: a.fps, regions: a.regions });
+    wave.setPlan({ silences: state.plan.silences, speech: state.plan.speech, threshold: state.params.threshold,
+      padBefore: state.plan.params.padBefore, padAfter: state.plan.params.padAfter });
+    renderBottom();
+  }
+
+  // ------------------------------------------------------------------ preview player
+  var player = {
+    el: null, url: null, offset: 0, playing: false, loop: null,
+    load: function (url, offset) {
+      this.unload();
+      this.offset = offset || 0;
+      if (!url) return;
+      try {
+        var el = new root.Audio();
+        el.preload = 'auto';
+        el.src = url;
+        try { el.preservesPitch = true; el.webkitPreservesPitch = true; } catch (e) { /* */ }
+        var self = this;
+        el.addEventListener('ended', function () { self.pause(); });
+        el.addEventListener('error', function () { B.note('preview audio failed to load'); self.url = null; self.pause(); renderValues(); });
+        this.el = el; this.url = url;
+      } catch (e2) { this.el = null; this.url = null; }
+    },
+    unload: function () {
+      this.pause(true);
+      if (this.el) { try { this.el.removeAttribute('src'); this.el.load(); } catch (e) { /* */ } }
+      this.el = null; this.url = null;
+    },
+    toggle: function () { if (this.playing) this.pause(); else this.play(); },
+    play: function () {
+      var a = state.analysis;
+      if (!this.el || !a || state.stale) return;
+      var start = wave.playhead;
+      if (start >= a.offset + a.envObj.duration - 0.05) start = a.offset;
+      var jump = this.silenceAt(start);
+      if (state.skip && jump) start = jump.e;
+      this.el.playbackRate = state.rate;
+      try { this.el.currentTime = Math.max(0, start - this.offset); } catch (e) { /* */ }
+      var self = this, p = this.el.play();
+      this.playing = true;
+      if (p && p.catch) p.catch(function (err) { B.note('preview play: ' + err.message); self.pause(true); renderValues(); });
+      this.tick();
+      renderValues();
+    },
+    pause: function (silent) {
+      if (this.loop) { (root.cancelAnimationFrame || clearTimeout)(this.loop); this.loop = null; }
+      var was = this.playing;
+      this.playing = false;
+      if (this.el) { try { this.el.pause(); } catch (e) { /* */ } }
+      if (!silent && was) {
+        if (state.follow) B.call('cc_setPlayhead', wave.playhead);
+        renderValues();
+      }
+    },
+    silenceAt: function (tl) {
+      var sil = state.plan ? state.plan.silences : [];
+      var lo = 0, hi = sil.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (sil[mid].e <= tl) lo = mid + 1; else hi = mid; }
+      return lo < sil.length && sil[lo].s <= tl + 0.01 ? sil[lo] : null;
+    },
+    tick: function () {
+      var self = this;
+      this.loop = (root.requestAnimationFrame || setTimeout)(function () {
+        if (!self.playing || !self.el) return;
+        var tl = self.offset + self.el.currentTime;
+        if (state.skip) {
+          var s = self.silenceAt(tl);
+          if (s) { try { self.el.currentTime = s.e - self.offset + 0.001; } catch (e) { /* */ } tl = s.e; }
+        }
+        wave.setPlayhead(tl, true);
+        self.tick();
+      });
+    }
+  };
+
+  // ------------------------------------------------------------------ cutting
+  function cut() {
+    var a = state.analysis, S = L(), mode = state.mode;
+    if (state.busy || !a || state.stale || cutProblem()) return;
+    var ranges = plannedRanges();
+    if (!ranges.length) return;
+    player.pause(true);
+    var removed = mode === 'remove' ? removedSec() : 0, count = ranges.length;
+    var keys = mode === 'remove' ? ['begin', 'razor', 'apply', 'compact', 'relink', 'verify'] : ['begin', 'razor', 'apply', 'relink', 'verify'];
+    state.busy = 'cut'; state.cancel = false; renderAll();
+    showBusy(S.working, keys, keys.map(function (k) { return S.cStages[k]; }));
+    busyAt('begin', 0.01);
+    $('cancelBtn').classList.remove('hidden');
+    var t0 = Date.now(), razored = 0;
+    B.call('cc_sig').then(function (s) {
+      if (!s.ok || (a.content !== null && s.content !== a.content)) { var e = new Error('changed'); e.code = 'SEQ_CHANGED'; throw e; }
+      var label = a.seqName + ' (CreativeCut backup ' + hhmm() + ')';
+      var plan = CC.pipeline.buildPlan(a.seqId, ranges, mode, { backup: true, backupLabel: label });
+      return CC.pipeline.cut(B, plan, {
+        onProgress: function (f, stage, d) {
+          if (stage === 'razor' && d && d.done) razored = d.done;
+          busyAt(stage, f, d && d.total ? d.done + '/' + d.total : '');
+          if (stage !== 'razor' && stage !== 'begin') $('cancelBtn').classList.add('hidden');
+        },
+        isCancelled: function () { return state.cancel; }
+      });
+    }).then(function (rep) {
+      var ms = Date.now() - t0;
+      var entry = {
+        id: 'h' + Date.now(), at: new Date().toISOString(), mode: mode, seqId: a.seqId, seqName: a.seqName,
+        count: count, removedSec: removed, removedStr: fmtDur(removed), beforeSec: a.seqDuration, afterSec: a.seqDuration - removed,
+        ms: ms, backup: rep.backup || null, params: Object.assign({}, state.params), problems: rep.verify ? rep.verify.problems : 0, restored: false
+      };
+      state.history.unshift(entry);
+      if (state.history.length > 100) state.history.length = 100;
+      B.store.write('history', state.history);
+      var warn = [];
+      if (rep.begin && rep.begin.skipped && rep.begin.skipped.length) warn.push(S.warnLocked(rep.begin.skipped.join(', ')));
+      if (rep.verify && rep.verify.problems) { warn.push(S.warnVerify); B.note('verify: ' + JSON.stringify(rep.verify.samples)); }
+      if (rep.end && rep.end.warnings && rep.end.warnings.length) B.note('warnings: ' + rep.end.warnings.slice(0, 5).join(' | '));
+      if (rep.end) B.note('cut done: ' + JSON.stringify(rep.end.stats) + ' razor=' + JSON.stringify(rep.end.razorVariant) + ' move=' + rep.end.moveMode + ' unlinked=' + rep.end.unlinked);
+      state.stale = true;
+      busyAt('verify', 1);
+      hideBusy();
+      showDone(entry, warn);
+    }).catch(function (e) {
+      B.note('cut failed at ' + (e.stage || '?') + ': ' + (e.code || '') + ' ' + e.message);
+      hideBusy();
+      if (e.code === 'CANCELLED' && !razored) { toast(S.cancelled); return; }
+      var msg = e.code === 'CANCELLED' ? S.cancelledSplit
+        : e.code === 'SEQ_CHANGED' || e.code === 'NO_SEQUENCE' ? S.errSeqChanged
+        : e.code === 'RAZOR_INCOMPLETE' || e.code === 'RAZOR_UNSUPPORTED' ? S.errRazor
+        : e.code === 'MOVE_UNSUPPORTED' ? S.errMove
+        : e.code === 'BACKUP_FAILED' ? S.errBackup
+        : S.errGeneric(e.message);
+      state.stale = true;
+      var changed = !!(e.stage && e.stage !== 'begin' && (e.stage !== 'razor' || razored > 0));
+      var entry = null;
+      if (changed && e.backup) {
+        entry = { id: 'h' + Date.now(), at: new Date().toISOString(), mode: mode, seqId: a.seqId, seqName: a.seqName, count: count,
+          removedSec: 0, removedStr: fmtDur(0), ms: Date.now() - t0, backup: e.backup, params: Object.assign({}, state.params), problems: 1, restored: false, failed: true };
+        state.history.unshift(entry); B.store.write('history', state.history);
+      }
+      showDone(entry, [], msg);
+    }).then(function () {
+      state.busy = null; state.cancel = false;
+      renderAll();
+      refreshContext(true);
+    });
+  }
+
+  // ------------------------------------------------------------------ finished dialog
+  var doneEntry = null, lastFocus = null;
+  function showDone(entry, warn, errorMsg) {
+    var S = L();
+    doneEntry = entry;
+    lastFocus = document.activeElement;
+    $('doneT').textContent = errorMsg ? S.stopped : S.finished;
+    var facts = $('doneFacts');
+    facts.innerHTML = '';
+    if (errorMsg) {
+      $('doneBody').textContent = errorMsg;
+    } else {
+      $('doneBody').textContent = S.finishedBody(fmtTook(entry.ms), entry.removedSec > 0 ? fmtSaved(entry.removedSec) : '', entry.mode);
+      var li1 = document.createElement('li'); li1.textContent = S.doneCount(entry.count, entry.mode); facts.appendChild(li1);
+      if (entry.mode === 'remove') { var li2 = document.createElement('li'); li2.textContent = S.newLength(fmtDur(entry.beforeSec), fmtDur(entry.afterSec)); facts.appendChild(li2); }
+    }
+    facts.classList.toggle('hidden', !facts.children.length);
+    $('doneBody').classList.toggle('hidden', !$('doneBody').textContent);
+    $('doneWarn').textContent = (warn || []).join(' ');
+    var canRestore = !!(entry && entry.backup && entry.backup.id);
+    $('restoreBtn').classList.toggle('hidden', !canRestore);
+    $('restoreHint').classList.toggle('hidden', !canRestore);
+    $('restoreBtn').disabled = false;
+    $('done').classList.remove('hidden');
+    setTimeout(function () { (canRestore ? $('restoreBtn') : $('doneClose')).focus(); }, 30);
+  }
+  function closeDone() {
+    if ($('done').classList.contains('hidden')) return;
+    $('done').classList.add('hidden');
+    doneEntry = null;
+    releaseAnalysis();
+    state.stale = false;
+    goStep(1);
+    refreshContext(true);
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus(); } catch (e) { /* */ } }
+  }
+
+  function restore(entry) {
+    var S = L();
+    if (!entry || !entry.backup || state.busy) return Promise.resolve(false);
+    state.busy = 'restore';
+    $('restoreBtn').disabled = true;
+    return B.call('cc_restoreBackup', {
+      seqId: entry.seqId, backupId: entry.backup.id, name: entry.seqName,
+      label: entry.seqName + ' (CreativeCut cut ' + hhmm() + ')'
+    }).then(function (r) {
+      state.busy = null;
+      if (!r.ok && r.code === 'BACKUP_GONE') { gone[entry.backup.id] = true; toast(S.errBackupGone); $('restoreBtn').disabled = false; renderAll(); return false; }
+      if (!r.ok && !r.restoredId) { toast(S.errGeneric(r.msg || r.code)); $('restoreBtn').disabled = false; renderAll(); return false; }
+      entry.restored = true;
+      B.store.write('history', state.history);
+      toast(S.restored);
+      if (!$('done').classList.contains('hidden')) closeDone();
+      else { releaseAnalysis(); goStep(1); refreshContext(true); }
+      if (drawerOpen) renderHistory();
+      return true;
+    });
+  }
+
+  // ------------------------------------------------------------------ history drawer
+  var drawerOpen = false, gone = {};
+  function setDrawer(open) {
+    drawerOpen = open;
+    $('drawer').classList.toggle('open', open); $('scrim').classList.toggle('open', open);
+    $('drawer').setAttribute('aria-hidden', open ? 'false' : 'true');
+    $('historyBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+      renderHistory();
+      var ids = state.history.filter(function (e) { return e.backup; }).map(function (e) { return e.backup.id; });
+      if (ids.length) B.call('cc_seqsExist', ids).then(function (r) { if (r.ok) { Object.keys(r.exists).forEach(function (k) { gone[k] = !r.exists[k]; }); renderHistory(); } });
+      setTimeout(function () { $('drawerClose').focus(); }, 30);
+    } else if ($('historyBtn').focus) $('historyBtn').focus();
+  }
+  function iconBtn(icon, title, fn) {
+    var b = document.createElement('button');
+    b.className = 'iconbtn'; b.title = title; b.setAttribute('aria-label', title);
+    b.innerHTML = '<svg class="i"><use href="#' + icon + '"/></svg>';
+    b.addEventListener('click', fn);
+    return b;
+  }
+  function renderHistory() {
+    var S = L(), ul = $('hlist');
+    ul.innerHTML = '';
+    if (!state.history.length) {
+      var li0 = document.createElement('li'); li0.className = 'hempty'; li0.textContent = S.historyEmpty; ul.appendChild(li0);
+    }
+    state.history.forEach(function (e, idx) {
+      var li = document.createElement('li'); li.className = 'hitem';
+      var n = document.createElement('div'); n.className = 'hn';
+      var nm = document.createElement('bdi'); nm.textContent = e.seqName; n.appendChild(nm);
+      if (e.restored) { var tag = document.createElement('span'); tag.className = 'tag'; tag.textContent = S.historyRestoredTag; n.appendChild(tag); }
+      var l = document.createElement('div'); l.className = 'hl'; l.textContent = S.historyLine(e);
+      var tm = document.createElement('div'); tm.className = 'ht';
+      tm.textContent = fmtDate(e.at) + (e.ms ? S.sep + fmtTook(e.ms) : '');
+      var acts = document.createElement('div'); acts.className = 'acts';
+      if (e.backup && !e.restored) {
+        if (gone[e.backup.id]) { var gn = document.createElement('div'); gn.className = 'gone'; gn.textContent = S.historyBackupGone; l.appendChild(gn); }
+        else acts.appendChild(iconBtn('i-undo-2', S.restoreBackup, function () { restore(e).then(function (ok) { if (ok) setDrawer(false); }); }));
+      }
+      acts.appendChild(iconBtn('i-locate', S.historyOpenSeq, function () { openSeq(e.seqId); setDrawer(false); }));
+      acts.appendChild(iconBtn('i-rotate-ccw', S.historyUse, function () {
+        state.params = D.sanitize(Object.assign({}, state.params, e.params));
+        if (MODES.indexOf(e.mode) >= 0) state.mode = e.mode;
+        state.preset = null;
+        savePrefs(); renderStructure(); renderAll(); recompute(); setDrawer(false); toast(S.historyUse);
+      }));
+      acts.appendChild(iconBtn('i-trash-2', S.historyDelete, function () {
+        state.history.splice(idx, 1); B.store.write('history', state.history); renderHistory(); renderHeader();
+      }));
+      li.appendChild(n); li.appendChild(acts); li.appendChild(l); li.appendChild(tm);
+      ul.appendChild(li);
+    });
+    $('histClear').classList.toggle('hidden', !state.history.length);
+  }
+  function openSeq(id) {
+    B.call('cc_openSequence', id).then(function (r) { if (!r.ok) toast(t('historyBackupGone')); else refreshContext(true); });
+  }
+  function confirmClear() {
+    var S = L(), foot = $('drawer').querySelector('footer'), keep = foot.innerHTML;
+    var box = document.createElement('div'); box.className = 'confirm';
+    box.innerHTML = '<span></span>';
+    box.firstChild.textContent = S.historyClearConfirm;
+    var yes = document.createElement('button'); yes.className = 'btn red'; yes.textContent = S.yes;
+    var no = document.createElement('button'); no.className = 'btn outline'; no.textContent = S.no;
+    box.appendChild(yes); box.appendChild(no);
+    foot.innerHTML = ''; foot.appendChild(box);
+    function back() { foot.innerHTML = keep; applyLangTo(foot); bindFooter(); }
+    yes.addEventListener('click', function () { state.history = []; B.store.write('history', []); back(); renderHistory(); renderHeader(); });
+    no.addEventListener('click', back);
+    no.focus();
+  }
+  function applyLangTo(el) {
+    var S = L();
+    qsa('[data-i18n]', el).forEach(function (x) { var v = S[x.getAttribute('data-i18n')]; if (typeof v === 'string') x.textContent = v; });
+    qsa('[data-i18n-title]', el).forEach(function (x) { var v = S[x.getAttribute('data-i18n-title')]; if (typeof v === 'string') x.title = v; });
+  }
+  function bindFooter() {
+    $('histClear').addEventListener('click', confirmClear);
+    $('copyLog').addEventListener('click', copyDiagnostics);
+    $('histClear').classList.toggle('hidden', !state.history.length);
+  }
+  function copyDiagnostics() {
+    var info = ['CreativeCut 1.0.0', 'Premiere ' + (state.ctx ? state.ctx.app : '?') + ', ' + (state.ctx ? state.ctx.os : navigator.platform),
+      'CEP node ' + (B.hasNode ? 'on' : 'off'), ''].concat(B.getLog()).join('\n');
+    var ta = document.createElement('textarea'); ta.value = info; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); toast(t('copied')); } catch (e) { /* */ }
+    document.body.removeChild(ta);
+  }
+
+  var toastT = null;
+  function toast(msg) {
+    var el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastT); toastT = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  // ------------------------------------------------------------------ inputs
+  function bindNumber(inp, k) {
+    var lim = D.LIMITS[k];
+    function get() { return state.params[k]; }
+    function commit(v) {
+      if (typeof v === 'string' && !/\d/.test(v)) v = get();          // empty box: keep the old value
+      v = Math.round(Number(v)); if (!isFinite(v)) v = get();
+      setParam(k, Math.max(lim[0], Math.min(lim[1], v)));
+    }
+    var justFocused = false;
+    inp.addEventListener('focus', function () { try { inp.select(); } catch (e) { /* */ } justFocused = true; });
+    inp.addEventListener('mouseup', function (ev) { if (justFocused) { ev.preventDefault(); justFocused = false; } });
+    inp.addEventListener('keydown', function () { justFocused = false; });
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        commit(get() + (ev.key === 'ArrowUp' ? 10 : -10) * (ev.shiftKey ? 10 : 1));
+        inp.value = String(get()); inp.select();
+      } else if (ev.key === 'Enter') { commit(inp.value); inp.blur(); }
+      else if (ev.key === 'Escape') { inp.value = String(get()); inp.blur(); }
+    });
+    inp.addEventListener('input', function () { inp.value = inp.value.replace(/[^0-9]/g, ''); fitInput(inp); });
+    inp.addEventListener('blur', function () { commit(inp.value); inp.value = String(get()); });
+  }
+  var recomputeT = null;
+  function scheduleRecompute() {
+    if (recomputeT) return;
+    recomputeT = (root.requestAnimationFrame || setTimeout)(function () { recomputeT = null; recompute(); });
+  }
+  function setParam(k, v) {
+    state.params[k] = v;
+    state.params = D.sanitize(state.params);
+    if (k !== 'threshold' && k !== 'auto') state.preset = null;
+    savePrefs(); renderValues(); scheduleRecompute();
+  }
+
+  function showTip(el) {
+    var tip = $('tooltip'), txt = t(el.getAttribute('data-tip'));
+    if (typeof txt !== 'string') return;
+    tip.textContent = txt; tip.classList.remove('hidden');
+    var r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+    var x = Math.max(6, Math.min(root.innerWidth - tw - 6, r.left + r.width / 2 - tw / 2));
+    var y = r.top - th - 6 < 4 ? r.bottom + 6 : r.top - th - 6;
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  function hideTip() { $('tooltip').classList.add('hidden'); }
+
+  function bind() {
+    $('langSwitch').addEventListener('click', function () { state.lang = state.lang === 'ar' ? 'en' : 'ar'; if (root.CT) root.CT.setLang(state.lang); savePrefs(); applyLang(); if (state.step === 2) wave.draw(); });
+    $('backBtn').addEventListener('click', function () { goStep(1); });
+    $('step1').addEventListener('click', function () { goStep(1); });
+    $('step2').addEventListener('click', function () { goStep(2); });
+    qsa('#rangeSeg button').forEach(function (b) {
+      b.addEventListener('click', function () { state.range = b.getAttribute('data-range'); state.note = ''; savePrefs(); renderSections(); renderBottom(); });
+    });
+    $('refreshBtn').addEventListener('click', function () { refreshContext(true); });
+    $('selAll').addEventListener('click', function () {
+      var c = state.ctx;
+      if (!c) return;
+      var withAudio = c.audioTracks.filter(function (x) { return x.clips; });
+      var allOn = withAudio.every(trackOn);
+      state.trackSel = {};
+      c.audioTracks.forEach(function (x) { state.trackSel[x.index] = !allOn && !!x.clips; });
+      savePrefs(); renderSections(); renderBottom();
+    });
+    $('mainBtn').addEventListener('click', function () { if (state.step === 1) validate(); else cut(); });
+    $('cancelBtn').addEventListener('click', function () { state.cancel = true; $('cancelBtn').classList.add('hidden'); });
+
+    $('thr').addEventListener('input', function () { state.params.auto = false; setParam('threshold', Number(this.value)); });
+    $('autoSw').addEventListener('click', function () {
+      var on = !state.params.auto;
+      state.params.auto = on;
+      if (on && state.autoSuggest !== null && state.autoSuggest !== undefined) state.params.threshold = state.autoSuggest;
+      setParam('auto', on);
+    });
+    qsa('#fields input[data-key], #minGapFld input[data-key]').forEach(function (inp) { bindNumber(inp, inp.getAttribute('data-key')); });
+    $('minGapSw').addEventListener('click', function () { setParam('minGapOn', !state.params.minGapOn); });
+    $('modeList').addEventListener('change', function (ev) {
+      if (!ev.target || ev.target.name !== 'ccmode') return;
+      state.mode = ev.target.value; savePrefs();
+      qsa('#modeList .radio').forEach(function (l) { l.classList.toggle('on', l.firstChild.checked); });
+      $('modeTip').textContent = L().modeTips[state.mode];
+      renderBottom();
+    });
+    qsa('[data-tip]').forEach(function (el) {
+      el.addEventListener('mouseenter', function () { showTip(el); });
+      el.addEventListener('mouseleave', hideTip);
+      el.addEventListener('click', function (ev) { ev.preventDefault(); ev.stopPropagation(); showTip(el); setTimeout(hideTip, 2600); });
+    });
+
+    $('playBtn').addEventListener('click', function () { player.toggle(); });
+    qsa('#speeds button').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.rate = Number(b.getAttribute('data-rate')); savePrefs();
+        if (player.el) player.el.playbackRate = state.rate;
+        renderValues();
+      });
+    });
+    $('skipBtn').addEventListener('click', function () { state.skip = !state.skip; savePrefs(); renderValues(); });
+    $('followBtn').addEventListener('click', function () { state.follow = !state.follow; savePrefs(); renderValues(); if (state.follow) B.call('cc_setPlayhead', wave.playhead); });
+
+    $('doneX').addEventListener('click', closeDone);
+    $('doneClose').addEventListener('click', closeDone);
+    $('restoreBtn').addEventListener('click', function () { restore(doneEntry); });
+
+    $('historyBtn').addEventListener('click', function () { setDrawer(!drawerOpen); });
+    $('drawerClose').addEventListener('click', function () { setDrawer(false); });
+    $('scrim').addEventListener('click', function () { setDrawer(false); });
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') {
+        if (drawerOpen) setDrawer(false);
+        else if (!$('done').classList.contains('hidden')) closeDone();
+        return;
+      }
+      var tag = (ev.target && ev.target.tagName) || '';
+      if ((ev.key === ' ' || ev.code === 'Space') && state.step === 2 && !state.busy && tag !== 'INPUT' && tag !== 'BUTTON' && tag !== 'TEXTAREA') {
+        ev.preventDefault(); player.toggle();
+      }
+    });
+    bindFooter();
+
+    wave.onThreshold = function (db, final) {
+      if (state.params.threshold !== db || state.params.auto) { state.params.auto = false; setParam('threshold', db); }
+      if (final) savePrefs();
+    };
+    wave.onSeek = function (sec) {
+      var was = player.playing;
+      if (was) { player.pause(true); }
+      if (state.follow && state.ctx && state.analysis && !state.stale) B.call('cc_setPlayhead', sec);
+      if (was) player.play();
+    };
+
+    var resizeT = null;
+    root.addEventListener('resize', function () {
+      clearTimeout(resizeT);
+      resizeT = setTimeout(function () { if (state.step === 2) wave.resize(); else drawTimeline(); renderValues(); renderBottom(); }, 60);
+    });
+    B.onUnload(function () { if (savePrefsT) writePrefs(); releaseAnalysis(); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshContext(false); });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { wave.draw(); drawTimeline(); renderValues(); });
+  }
+
+  // ------------------------------------------------------------------ boot
+  var wave = new CC.Wave($('wave'), $('mapWrap'), { bar: $('zoomBar'), a: $('zbA'), b: $('zbB'), range: $('zbRange') });
+  CC.app = { state: state, wave: wave, player: player, validate: validate, analyze: analyze, cut: cut, restore: restore,
+    refresh: refreshContext, setDrawer: setDrawer, goStep: goStep, closeDone: closeDone };
+  bind();
+  applyLang();
+  if (B.inCEP && !B.hasNode) { state.note = t('errNoNode'); renderBottom(); }
+  B.ensureHost().then(function () { return refreshContext(true); }).then(function () {
+    setInterval(function () { if (!state.busy && !document.hidden) refreshContext(false); }, 2500);
+  });
+})(this);

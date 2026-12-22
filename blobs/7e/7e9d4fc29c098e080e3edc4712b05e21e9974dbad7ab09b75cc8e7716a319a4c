@@ -1,0 +1,70 @@
+/* Bridge between the panel, Node and Premiere (ExtendScript). */
+(function () {
+  'use strict';
+  var HOST_GLOBAL = 'CREATIVESYNC';
+  var cs = null;
+  try { if (typeof CSInterface !== 'undefined' && window.__adobe_cep__) cs = new CSInterface(); } catch (e) { cs = null; }
+
+  var extRoot = '.';
+  if (cs) {
+    extRoot = cs.getSystemPath(SystemPath.EXTENSION);
+    if (/^file:/.test(extRoot)) extRoot = decodeURI(extRoot.replace(/^file:\/\/\/?/, '/'));
+    if (/^\/[A-Za-z]:/.test(extRoot)) extRoot = extRoot.slice(1); // Windows: /C:/... -> C:/...
+    extRoot += '/tools/sync';                                      // inside Creative Tools
+  } else if (window.__MOCK__) {
+    extRoot = window.__MOCK__.root;
+  }
+
+  function nodeRequire(rel) {
+    if (window.__MOCK__ && window.__MOCK__.require) return window.__MOCK__.require(rel);
+    var req = window.cep_node && window.cep_node.require ? window.cep_node.require : window.require;
+    if (!req) throw new Error('Node.js is not enabled for this panel.');
+    return req(extRoot + '/' + rel);
+  }
+
+  var hostLoaded = false;
+  function evalRaw(script) {
+    return new Promise(function (resolve) {
+      if (!cs) { resolve(null); return; }
+      cs.evalScript(script, function (res) { resolve(res); });
+    });
+  }
+  function ensureHost() {
+    if (hostLoaded || !cs) return Promise.resolve();
+    return evalRaw('typeof ' + HOST_GLOBAL).then(function (t) {
+      if (t === 'object') { hostLoaded = true; return; }
+      var p = (extRoot + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile("' + p.replace(/"/g, '\\"') + '"); typeof ' + HOST_GLOBAL).then(function (t2) {
+        hostLoaded = t2 === 'object';
+        if (!hostLoaded) throw new Error('Could not load the Premiere script (host.jsx).');
+      });
+    });
+  }
+
+  var host = {
+    call: function (fn) {
+      var args = Array.prototype.slice.call(arguments, 1);
+      if (!cs) {
+        if (window.__MOCK__ && window.__MOCK__.host) return window.__MOCK__.host(fn, args);
+        return Promise.reject(new Error('This panel must run inside Premiere Pro.'));
+      }
+      var script = HOST_GLOBAL + '.' + fn + '(' + args.map(function (a) { return JSON.stringify(a); }).join(',') + ')';
+      return ensureHost().then(function () { return evalRaw(script); }).then(function (res) {
+        if (res === 'EvalScript error.' || res == null || res === '') throw new Error('Premiere returned an error while running ' + fn + '.');
+        try { return JSON.parse(res); } catch (e) { throw new Error('Unexpected reply from Premiere: ' + String(res).slice(0, 160)); }
+      });
+    }
+  };
+
+  function copyText(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  window.SS = { cs: cs, extRoot: extRoot, nodeRequire: nodeRequire, host: host, copyText: copyText, inPremiere: !!cs };
+})();

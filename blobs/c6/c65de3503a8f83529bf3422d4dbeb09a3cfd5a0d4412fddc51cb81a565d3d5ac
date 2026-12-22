@@ -1,0 +1,1071 @@
+/*
+ * CreativeCut — Premiere Pro host script (ExtendScript / ES3).
+ *
+ * Design rules:
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Long edits run in small batches (cc_cut*) so Premiere stays responsive and the
+ *    panel can show progress. State between batches lives in $.global.__CC_STATE.
+ *  - Behaviour that differs between Premiere versions (timecode format for razor,
+ *    TrackItem.move() argument type) is calibrated on the first edit and verified.
+ *  - A backup copy of the sequence is made before anything is changed.
+ */
+
+/* ------------------------------------------------------------------ utils */
+
+function cc__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i);
+        code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) {
+            var h = code.toString(16);
+            while (h.length < 4) h = '0' + h;
+            out += '\\u' + h;
+        } else out += c;
+    }
+    return out;
+}
+
+function cc__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + cc__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(cc__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) {
+        if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + cc__esc(k) + '":' + cc__str(v[k]));
+    }
+    return '{' + parts.join(',') + '}';
+}
+
+function cc__ok(o) { o = o || {}; o.ok = true; return cc__str(o); }
+function cc__fail(code, msg, extra) {
+    var o = extra || {};
+    o.ok = false; o.code = code; o.msg = msg ? String(msg) : code;
+    return cc__str(o);
+}
+
+function cc__ticks(t) {
+    if (t === null || t === undefined) return 0;
+    if (typeof t === 'number') return t;
+    if (typeof t === 'string') return parseFloat(t);
+    return parseFloat(t.ticks);
+}
+
+function cc__now() { return new Date().getTime(); }
+
+function cc__timeFromTicks(ticks) {
+    var t = new Time();
+    t.ticks = String(Math.round(ticks));
+    return t;
+}
+
+function cc__qe() {
+    try { app.enableQE(); } catch (e) { return null; }
+    try { return qe; } catch (e2) { return null; }
+}
+
+function cc__eachTrack(seq, fn) {
+    var i;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) fn('V', i, seq.videoTracks[i]);
+    for (i = 0; i < seq.audioTracks.numTracks; i++) fn('A', i, seq.audioTracks[i]);
+}
+
+function cc__trackOf(seq, type, index) {
+    return type === 'V' ? seq.videoTracks[index] : seq.audioTracks[index];
+}
+
+/** Lock state is only exposed through the QE DOM; unknown means "unlocked".
+ *  qsCache (optional) is a QE sequence reused across calls. */
+function cc__isLocked(type, index, qsCache) {
+    try {
+        var qs = qsCache;
+        if (!qs) {
+            var q = cc__qe();
+            if (!q) return false;
+            qs = q.project.getActiveSequence();
+        }
+        if (!qs) return false;
+        var qt = type === 'V' ? qs.getVideoTrackAt(index) : qs.getAudioTrackAt(index);
+        if (qt && typeof qt.isLocked === 'function') return !!qt.isLocked();
+    } catch (e) { /* not available in this version */ }
+    return false;
+}
+
+/** Snapshot of a track's clips: [{i, s, e, node, name, med}] in ticks. */
+function cc__items(track) {
+    var out = [], clips = track.clips, n = clips.numItems, i, c;
+    for (i = 0; i < n; i++) {
+        c = clips[i];
+        out.push({
+            i: i,
+            s: cc__ticks(c.start),
+            e: cc__ticks(c.end),
+            node: (c.nodeId !== undefined && c.nodeId !== null) ? String(c.nodeId) : '',
+            name: String(c.name),
+            med: String(c.mediaType)
+        });
+    }
+    return out;
+}
+
+function cc__findSeqById(id) {
+    var seqs = app.project.sequences, i;
+    for (i = 0; i < seqs.numSequences; i++) {
+        if (String(seqs[i].sequenceID) === String(id)) return seqs[i];
+    }
+    return null;
+}
+
+/** Active sequence, re-activating the expected one if the user switched tabs. */
+function cc__seq(seqId) {
+    if (!app.project) return null;
+    var seq = app.project.activeSequence;
+    if (seqId && (!seq || String(seq.sequenceID) !== String(seqId))) {
+        try { app.project.openSequence(String(seqId)); } catch (e) { /* ignore */ }
+        seq = app.project.activeSequence;
+        if (!seq || String(seq.sequenceID) !== String(seqId)) return null;
+    }
+    return seq;
+}
+
+/** Items on the timeline are normally zero-based; sequences with a start timecode
+ *  (e.g. 01:00:00:00) are detected so all maths stays in one coordinate system. */
+function cc__itemBase(seq) {
+    var zp = cc__ticks(seq.zeroPoint), end = cc__ticks(seq.end);
+    if (!(zp > 0)) return 0;
+    var dur = end - zp, maxEnd = 0;
+    cc__eachTrack(seq, function (type, idx, track) {
+        var clips = track.clips, n = clips.numItems;
+        if (n > 0) {
+            var e = cc__ticks(clips[n - 1].end);
+            if (e > maxEnd) maxEnd = e;
+        }
+    });
+    return (maxEnd > dur + parseFloat(seq.timebase)) ? zp : 0;
+}
+
+/**
+ * In/Out points, zero-based ticks. Premiere reports a point that is not set as a huge
+ * negative "invalid time" (-400000 s), so anything negative means "not set".
+ */
+function cc__inOut(seq, base) {
+    var ft = parseFloat(seq.timebase), dur = cc__ticks(seq.end) - cc__ticks(seq.zeroPoint);
+    var rawI = null, rawO = null, i = 0, o = dur;
+    try { rawI = cc__ticks(seq.getInPointAsTime()); } catch (e1) { rawI = null; }
+    try { rawO = cc__ticks(seq.getOutPointAsTime()); } catch (e2) { rawO = null; }
+    if (rawI !== null && isFinite(rawI) && rawI - base >= 0) i = rawI - base;
+    if (rawO !== null && isFinite(rawO) && rawO - base > 0) o = rawO - base;
+    if (i > dur) i = dur;
+    if (o > dur) o = dur;
+    if (o <= i) { i = 0; o = dur; }
+    return { i: i, o: o, dur: dur, set: (i > ft * 0.5) || (o < dur - ft * 0.5) };
+}
+
+/** Merged clip ranges of a track in seconds (for drawing), at most 400. */
+function cc__ranges(track, base) {
+    var out = [], clips = track.clips, n = clips.numItems, i, s, e, last;
+    for (i = 0; i < n; i++) {
+        s = (cc__ticks(clips[i].start) - base) / 254016000000;
+        e = (cc__ticks(clips[i].end) - base) / 254016000000;
+        last = out.length ? out[out.length - 1] : null;
+        if (last && s <= last[1] + 0.05) { if (e > last[1]) last[1] = e; }
+        else out.push([s, e]);
+    }
+    if (out.length > 400) {
+        var step = Math.ceil(out.length / 400), slim = [];
+        for (i = 0; i < out.length; i += step) slim.push([out[i][0], out[Math.min(out.length - 1, i + step - 1)][1]]);
+        out = slim;
+    }
+    return out;
+}
+
+/* ------------------------------------------------------------------ info */
+
+function cc_ping() {
+    try {
+        return cc__ok({ app: String(app.version), hasProject: !!app.project, os: $.os });
+    } catch (e) { return cc__fail('PING', e); }
+}
+
+function cc_context() {
+    try {
+        if (!app.project) return cc__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return cc__fail('NO_SEQUENCE', 'No active sequence');
+        var ft = parseFloat(seq.timebase);
+        var zp = cc__ticks(seq.zeroPoint);
+        var base = cc__itemBase(seq);
+        var dur = cc__ticks(seq.end) - zp;
+        var io = cc__inOut(seq, base);
+        var inT = io.i, outT = io.o, hasInOut = io.set;
+        var a = [], v = [], i, tr, muted, qs = null;
+        try { var q0 = cc__qe(); qs = q0 ? q0.project.getActiveSequence() : null; } catch (eq) { qs = null; }
+        for (i = 0; i < seq.audioTracks.numTracks; i++) {
+            tr = seq.audioTracks[i];
+            muted = false;
+            try { muted = !!tr.isMuted(); } catch (e2) { /* */ }
+            a.push({ index: i, name: String(tr.name), clips: tr.clips.numItems, muted: muted, locked: qs ? cc__isLocked('A', i, qs) : false, ranges: cc__ranges(tr, base) });
+        }
+        for (i = 0; i < seq.videoTracks.numTracks; i++) {
+            tr = seq.videoTracks[i];
+            v.push({ index: i, name: String(tr.name), clips: tr.clips.numItems, locked: qs ? cc__isLocked('V', i, qs) : false });
+        }
+        var sel = [], selection = null;
+        try { selection = seq.getSelection(); } catch (e3) { selection = null; }
+        if (selection) {
+            for (i = 0; i < selection.length; i++) {
+                sel.push({ s: (cc__ticks(selection[i].start) - base) / 254016000000, e: (cc__ticks(selection[i].end) - base) / 254016000000, med: String(selection[i].mediaType) });
+            }
+        }
+        return cc__ok({
+            seq: {
+                id: String(seq.sequenceID), name: String(seq.name), timebase: String(seq.timebase),
+                fps: 254016000000 / ft, durationSec: dur / 254016000000,
+                inSec: inT / 254016000000, outSec: outT / 254016000000, hasInOut: hasInOut,
+                zeroPoint: String(zp), itemBase: String(base)
+            },
+            audioTracks: a, videoTracks: v, selection: sel,
+            app: String(app.version), os: $.os
+        });
+    } catch (e) { return cc__fail('CONTEXT', e); }
+}
+
+/** Cheap fingerprint of the active sequence, polled by the panel. */
+function cc_sig() {
+    try {
+        if (!app.project) return cc__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return cc__fail('NO_SEQUENCE', 'No active sequence');
+        var n = 0, i, sel = 0, io = '';
+        for (i = 0; i < seq.videoTracks.numTracks; i++) n += seq.videoTracks[i].clips.numItems;
+        for (i = 0; i < seq.audioTracks.numTracks; i++) n += seq.audioTracks[i].clips.numItems;
+        try { sel = seq.getSelection().length; } catch (e1) { sel = 0; }
+        try { io = seq.getInPointAsTime().ticks + '-' + seq.getOutPointAsTime().ticks; } catch (e2) { io = ''; }
+        var content = String(seq.sequenceID) + '|' + String(seq.end) + '|' + n + '|' + seq.videoTracks.numTracks + '|' + seq.audioTracks.numTracks;
+        return cc__ok({ id: String(seq.sequenceID), content: content, sig: content + '|' + io + '|' + sel + '|' + String(seq.name) });
+    } catch (e) { return cc__fail('SIG', e); }
+}
+
+function cc_seqsExist(ids) {
+    try {
+        var out = {}, seqs = app.project.sequences, have = {}, i;
+        for (i = 0; i < seqs.numSequences; i++) have[String(seqs[i].sequenceID)] = true;
+        for (i = 0; i < ids.length; i++) out[ids[i]] = !!have[String(ids[i])];
+        return cc__ok({ exists: out });
+    } catch (e) { return cc__fail('SEQ', e); }
+}
+
+function cc_seqExists(id) {
+    try { return cc__ok({ exists: !!cc__findSeqById(id) }); } catch (e) { return cc__fail('SEQ', e); }
+}
+
+function cc_openSequence(id) {
+    try {
+        if (!cc__findSeqById(id)) return cc__fail('SEQ_GONE', 'Sequence no longer exists');
+        app.project.openSequence(String(id));
+        return cc__ok({});
+    } catch (e) { return cc__fail('OPEN_SEQ', e); }
+}
+
+/** Premiere's playhead, in seconds from the start of the sequence. */
+function cc_playhead() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cc__fail('NO_SEQUENCE');
+        var base = cc__itemBase(seq);
+        return cc__ok({ sec: (cc__ticks(seq.getPlayerPosition()) - base) / 254016000000 });
+    } catch (e) { return cc__fail('PLAYHEAD', e); }
+}
+
+function cc_setPlayhead(seconds) {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cc__fail('NO_SEQUENCE');
+        var base = cc__itemBase(seq);
+        seq.setPlayerPosition(String(Math.round(seconds * 254016000000 + base)));
+        return cc__ok({});
+    } catch (e) { return cc__fail('PLAYHEAD', e); }
+}
+
+/* ------------------------------------------------------------------ audio render */
+
+/** Premiere's own stock WAV presets, used if the bundled preset ever fails. */
+function cc_findWavPresets() {
+    var found = [], roots = [], i, j;
+    try {
+        var appFolder = new Folder(app.path);
+        roots.push(appFolder.fsName + '/MediaIO/systempresets');
+        roots.push(appFolder.fsName + '/Contents/MediaIO/systempresets');
+        if (appFolder.parent) {
+            roots.push(appFolder.parent.fsName + '/MediaIO/systempresets');
+            roots.push(appFolder.parent.fsName + '/Contents/MediaIO/systempresets');
+        }
+    } catch (e) { /* app.path unavailable */ }
+    for (i = 0; i < roots.length; i++) {
+        var root = new Folder(roots[i]);
+        if (!root.exists) continue;
+        var subs = root.getFiles(function (f) { return f instanceof Folder; });
+        for (j = 0; j < subs.length; j++) {
+            if (String(subs[j].name).toUpperCase().indexOf('57415645') < 0) continue;   // 'WAVE'
+            var eprs = subs[j].getFiles('*.epr');
+            for (var k = 0; k < eprs.length; k++) found.push(eprs[k].fsName);
+        }
+        if (found.length) break;
+    }
+    // prefer 48 kHz 16-bit
+    found.sort(function (a, b) {
+        var sa = (a.indexOf('48') >= 0 ? 0 : 1) + (a.indexOf('16') >= 0 ? 0 : 1);
+        var sb = (b.indexOf('48') >= 0 ? 0 : 1) + (b.indexOf('16') >= 0 ? 0 : 1);
+        return sa - sb;
+    });
+    return found;
+}
+
+function cc__setInOut(seq, inSec, outSec) {
+    var curOut = 0;
+    try { curOut = seq.getOutPointAsTime().seconds; } catch (e) { curOut = 0; }
+    if (!(curOut > 0)) curOut = 0;
+    if (inSec < curOut) { seq.setInPoint(inSec); seq.setOutPoint(outSec); }
+    else { seq.setOutPoint(outSec); seq.setInPoint(inSec); }
+}
+
+/** Puts the user's In/Out back exactly as read, including "not set". If Premiere refuses
+ *  the "not set" value, the points go to the full sequence so nothing is restricted. */
+function cc__restoreInOut(seq, bk) {
+    try { cc__setInOut(seq, bk.i, bk.o); } catch (e1) { /* checked below */ }
+    var nowI = bk.i, nowO = bk.o;
+    try { nowI = seq.getInPointAsTime().seconds; nowO = seq.getOutPointAsTime().seconds; } catch (e2) { return; }
+    if (Math.abs(nowI - bk.i) > 0.01 || Math.abs(nowO - bk.o) > 0.01) {
+        var durSec = (cc__ticks(seq.end) - cc__ticks(seq.zeroPoint)) / 254016000000;
+        try { cc__setInOut(seq, bk.i > 0 ? bk.i : 0, bk.o > 0 ? bk.o : durSec); } catch (e3) { /* */ }
+    }
+}
+
+/**
+ * Renders the chosen audio tracks of the active sequence to WAV.
+ * args: {seqId, outPath, presets:[...], range:'entire'|'inout'|'span', spanStart, spanEnd, tracks:[audio indices]}
+ */
+function cc_exportAudio(args) {
+    var seq, muteBackup = [], inOutBackup = null, i, result;
+    try {
+        seq = cc__seq(args.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'Sequence not active');
+        var base = cc__itemBase(seq);
+        var wanted = {};
+        for (i = 0; i < args.tracks.length; i++) wanted[args.tracks[i]] = true;
+
+        // 1) mute everything we are not analysing, unmute what we are
+        for (i = 0; i < seq.audioTracks.numTracks; i++) {
+            var tr = seq.audioTracks[i], was = false;
+            try { was = !!tr.isMuted(); } catch (e0) { was = false; }
+            muteBackup.push(was);
+            try { tr.setMute(wanted[i] ? 0 : 1); } catch (e1) { /* track mute not scriptable */ }
+        }
+
+        // 2) range
+        var workArea = 0, offsetTicks = 0;
+        var ENTIRE = (app.encoder && app.encoder.ENCODE_ENTIRE !== undefined) ? app.encoder.ENCODE_ENTIRE : 0;
+        var INOUT = (app.encoder && app.encoder.ENCODE_IN_TO_OUT !== undefined) ? app.encoder.ENCODE_IN_TO_OUT : 1;
+        if (args.range === 'inout') {
+            var io0 = cc__inOut(seq, base);
+            if (!io0.set) { workArea = ENTIRE; offsetTicks = 0; }       // nothing set: render everything
+            else { workArea = INOUT; offsetTicks = io0.i; }
+        } else if (args.range === 'span') {
+            inOutBackup = { i: seq.getInPointAsTime().seconds, o: seq.getOutPointAsTime().seconds };
+            cc__setInOut(seq, args.spanStart, args.spanEnd);
+            workArea = INOUT;
+            offsetTicks = cc__inOut(seq, base).i;
+        } else {
+            workArea = ENTIRE;
+            offsetTicks = 0;
+        }
+
+        // 3) render with the first preset that produces a valid file
+        //    (bundled 16 kHz mono preset first, Premiere's own stock WAV presets as fallback)
+        var presets = (args.presets || []).slice(0);
+        var used = null, lastStatus = '', outFile, searchedStock = false, tried = 0;
+        for (i = 0; !used; i++) {
+            if (i >= presets.length) {
+                if (searchedStock) break;
+                presets = presets.concat(cc_findWavPresets());
+                searchedStock = true;
+                if (i >= presets.length) break;
+            }
+            var pf = new File(presets[i]);
+            if (!pf.exists) continue;
+            tried++;
+            outFile = new File(args.outPath);
+            if (outFile.exists) { try { outFile.remove(); } catch (e2) { /* */ } }
+            try { lastStatus = String(seq.exportAsMediaDirect(args.outPath, pf.fsName, workArea)); }
+            catch (e3) { lastStatus = String(e3); }
+            outFile = new File(args.outPath);
+            if (outFile.exists && outFile.length > 1024) used = pf.fsName;
+        }
+        if (!used) {
+            result = cc__fail('RENDER_FAILED', 'Audio render failed: ' + lastStatus, { tried: tried });
+        } else {
+            result = cc__ok({ wav: args.outPath, bytes: outFile.length, preset: used, offsetSec: offsetTicks / 254016000000 });
+        }
+    } catch (e) {
+        result = cc__fail('RENDER_FAILED', e);
+    } finally {
+        // 4) always restore the user's mute states and In/Out
+        try {
+            if (seq) {
+                for (i = 0; i < muteBackup.length; i++) {
+                    try { seq.audioTracks[i].setMute(muteBackup[i] ? 1 : 0); } catch (e4) { /* */ }
+                }
+                if (inOutBackup) cc__restoreInOut(seq, inOutBackup);
+            }
+        } catch (e5) { /* nothing else we can do */ }
+    }
+    return result;
+}
+
+/* ------------------------------------------------------------------ cut pipeline */
+
+function cc__state() { return $.global.__CC_STATE || null; }
+
+function cc__deselectAll(seq) {
+    try {
+        var sel = seq.getSelection();
+        for (var i = 0; i < sel.length; i++) sel[i].setSelected(false, false);
+    } catch (e) { /* */ }
+}
+
+/** Duplicate the sequence and park the copy in a "CreativeCut Backups" bin. */
+function cc__backup(seq, label) {
+    var before = {}, seqs = app.project.sequences, i;
+    for (i = 0; i < seqs.numSequences; i++) before[String(seqs[i].sequenceID)] = true;
+    var origId = String(seq.sequenceID);
+    var r = seq.clone();
+    var copy = null;
+    seqs = app.project.sequences;
+    for (i = 0; i < seqs.numSequences; i++) {
+        if (!before[String(seqs[i].sequenceID)]) { copy = seqs[i]; break; }
+    }
+    if (!copy && r && r.sequenceID && String(r.sequenceID) !== origId) copy = r;
+    if (!copy) return null;
+    try { copy.name = label; } catch (e1) { /* */ }
+    try {
+        var root = app.project.rootItem, bin = null, n = root.children.numItems;
+        for (i = 0; i < n; i++) {
+            var it = root.children[i];
+            if (String(it.name) === 'CreativeCut Backups' && it.type === 2) { bin = it; break; }
+        }
+        if (!bin) bin = root.createBin('CreativeCut Backups');
+        if (bin && copy.projectItem) copy.projectItem.moveBin(bin);
+    } catch (e2) { /* bin is cosmetic */ }
+    // clone() may activate the copy in some versions — go back to the original
+    if (!app.project.activeSequence || String(app.project.activeSequence.sequenceID) !== origId) {
+        app.project.openSequence(origId);
+    }
+    return { id: String(copy.sequenceID), name: String(copy.name) };
+}
+
+/**
+ * Starts a cut job.
+ * plan: {seqId, regions:[[startFrame,endFrame],...] (sorted, timeline frames),
+ *        mode:'remove'|'gaps'|'cut'|'mute'|'disable', backup:bool, backupLabel:string}
+ */
+function cc_cutBegin(plan) {
+    try {
+        var seq = cc__seq(plan.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The analysed sequence is not active');
+        var ft = parseFloat(seq.timebase);
+        var base = cc__itemBase(seq);
+        var tol = ft * 0.5;
+        var i, j, k;
+
+        var regions = [];
+        for (i = 0; i < plan.regions.length; i++) {
+            var a = plan.regions[i][0] * ft + base, b = plan.regions[i][1] * ft + base;
+            if (b - a >= ft - 1) regions.push([a, b]);
+        }
+        if (!regions.length) return cc__fail('NOTHING_TO_CUT', 'Nothing to cut');
+
+        var backup = null;
+        if (plan.backup) {
+            backup = cc__backup(seq, plan.backupLabel || (seq.name + ' (backup)'));
+            if (!backup) return cc__fail('BACKUP_FAILED', 'Could not create a backup copy of the sequence');
+            seq = cc__seq(plan.seqId);
+            if (!seq) return cc__fail('NO_SEQUENCE', 'Original sequence could not be re-activated after backup', { backup: backup });
+        }
+
+        // tracks to edit (locked tracks are left alone)
+        var tracks = [], skipped = [], qsB = null;
+        try { var qB = cc__qe(); qsB = qB ? qB.project.getActiveSequence() : null; } catch (eqB) { qsB = null; }
+        cc__eachTrack(seq, function (type, idx, track) {
+            if (track.clips.numItems === 0) return;
+            if (qsB && cc__isLocked(type, idx, qsB)) { skipped.push(type + (idx + 1)); return; }
+            tracks.push({ t: type, x: idx, items: cc__items(track) });
+        });
+
+        // original link groups (union-find over clip identities)
+        var parent = {};
+        function find(x) { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; }
+        function unite(x, y) { var rx = find(x), ry = find(y); if (rx !== ry) parent[rx] = ry; }
+        var byNode = {}, byShape = {};
+        for (i = 0; i < tracks.length; i++) {
+            for (j = 0; j < tracks[i].items.length; j++) {
+                var it = tracks[i].items[j], key = tracks[i].t + tracks[i].x + ':' + j;
+                it.key = key; parent[key] = key;
+                if (it.node) byNode[it.node] = key;
+                byShape[it.med + '|' + Math.round(it.s) + '|' + Math.round(it.e) + '|' + it.name] = key;
+            }
+        }
+        var linkedPairs = 0;
+        for (i = 0; i < tracks.length; i++) {
+            var trackClips = cc__trackOf(seq, tracks[i].t, tracks[i].x).clips;
+            for (j = 0; j < tracks[i].items.length; j++) {
+                var links = null;
+                try { links = trackClips[j].getLinkedItems(); } catch (e1) { links = null; }
+                if (!links) continue;
+                for (k = 0; k < links.numItems; k++) {
+                    var li = links[k], lk = null;
+                    try {
+                        if (li.nodeId && byNode[String(li.nodeId)]) lk = byNode[String(li.nodeId)];
+                        else lk = byShape[String(li.mediaType) + '|' + Math.round(cc__ticks(li.start)) + '|' + Math.round(cc__ticks(li.end)) + '|' + String(li.name)];
+                    } catch (e2) { lk = null; }
+                    if (lk && lk !== tracks[i].items[j].key) { unite(tracks[i].items[j].key, lk); linkedPairs++; }
+                }
+            }
+        }
+        for (i = 0; i < tracks.length; i++) for (j = 0; j < tracks[i].items.length; j++) tracks[i].items[j].g = find(tracks[i].items[j].key);
+
+        // razor jobs: every region edge, on every track where a clip spans it
+        var edges = [], seen = {};
+        for (i = 0; i < regions.length; i++) {
+            for (k = 0; k < 2; k++) {
+                var t = Math.round(regions[i][k]);
+                if (!seen[t]) { seen[t] = true; edges.push(t); }
+            }
+        }
+        edges.sort(function (x, y) { return x - y; });
+        var jobs = [];
+        for (i = 0; i < edges.length; i++) {
+            for (j = 0; j < tracks.length; j++) {
+                var its = tracks[j].items;
+                for (k = 0; k < its.length; k++) {
+                    if (its[k].s < edges[i] - tol && its[k].e > edges[i] + tol) { jobs.push([edges[i], j]); break; }
+                    if (its[k].s > edges[i]) break;
+                }
+            }
+        }
+
+        // unlink so every later operation touches exactly one clip
+        var unlinked = false;
+        if (plan.mode !== 'markers' && linkedPairs > 0) {
+            try {
+                cc__deselectAll(seq);
+                for (i = 0; i < tracks.length; i++) {
+                    var c2 = cc__trackOf(seq, tracks[i].t, tracks[i].x).clips;
+                    for (j = 0; j < c2.numItems; j++) c2[j].setSelected(true, false);
+                }
+                unlinked = !!seq.unlinkSelection();
+                cc__deselectAll(seq);
+            } catch (e3) { unlinked = false; cc__deselectAll(seq); }
+        }
+
+        $.global.__CC_STATE = {
+            seqId: String(seq.sequenceID), mode: plan.mode, ft: ft, tol: tol, base: base,
+            regions: regions, tracks: tracks, jobs: jobs, pos: 0, razorVariant: null,
+            unlinked: unlinked, linkedPairs: linkedPairs, ops: null, opPos: 0, phase: 'razor',
+            moveMode: null, clusters: null, started: cc__now(), stats: { razored: 0, lifted: 0, moved: 0, disabled: 0, relinked: 0 },
+            warnings: []
+        };
+        return cc__ok({ jobs: jobs.length, regions: regions.length, backup: backup, skipped: skipped, unlinked: unlinked, tracks: tracks.length });
+    } catch (e) { return cc__fail('BEGIN', e); }
+}
+
+/* ---- razor ---- */
+
+function cc__manualTc(ticks, ft, sep) {
+    var frames = Math.round(ticks / ft), fps = Math.round(254016000000 / ft);
+    var ff = frames % fps, s = Math.floor(frames / fps), hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+    function p(n) { return n < 10 ? '0' + n : String(n); }
+    return p(hh) + sep + p(mm) + sep + p(ss) + sep + p(ff);
+}
+
+function cc__tc(seq, st, ticks, variant) {
+    var zp = cc__ticks(seq.zeroPoint);
+    var rel = ticks - st.base;
+    var abs = variant.zero ? rel + zp : rel;
+    if (variant.manual) return cc__manualTc(abs, st.ft, variant.manual);
+    var settings = seq.getSettings();
+    var fmt = variant.fmtFromSettings ? settings.videoDisplayFormat : seq.videoDisplayFormat;
+    return String(cc__timeFromTicks(abs).getFormatted(settings.videoFrameRate, fmt));
+}
+
+function cc__qeTrack(st, trackRef) {
+    var q = cc__qe();
+    if (!q) return null;
+    var qs = q.project.getActiveSequence();
+    if (!qs) return null;
+    return trackRef.t === 'V' ? qs.getVideoTrackAt(trackRef.x) : qs.getAudioTrackAt(trackRef.x);
+}
+
+function cc__hasEdgeAt(track, ticks, tol) {
+    var clips = track.clips, n = clips.numItems;
+    for (var i = 0; i < n; i++) {
+        var s = cc__ticks(clips[i].start);
+        if (Math.abs(s - ticks) <= tol) return true;
+        if (s > ticks + tol) break;
+    }
+    return false;
+}
+
+function cc__razorOnce(seq, st, job, variant) {
+    var ref = st.tracks[job[1]];
+    var qt = cc__qeTrack(st, ref);
+    if (!qt) throw new Error('QE_UNAVAILABLE');
+    var tc = cc__tc(seq, st, job[0], variant);
+    if (variant.args === 3) qt.razor(tc, true, true); else qt.razor(tc);
+}
+
+var CC__RAZOR_VARIANTS = [
+    { zero: true, args: 3 }, { zero: true, args: 1 },
+    { zero: false, args: 3 }, { zero: false, args: 1 },
+    { zero: true, args: 3, fmtFromSettings: true },
+    { zero: true, args: 3, manual: ':' }, { zero: true, args: 3, manual: ';' },
+    { zero: false, args: 3, manual: ':' }, { zero: false, args: 3, manual: ';' }
+];
+
+function cc_cutRazor(maxJobs) {
+    try {
+        var st = cc__state();
+        if (!st) return cc__fail('STATE_LOST', 'Job state lost');
+        var seq = cc__seq(st.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The sequence being cut is not active');
+        var end = Math.min(st.jobs.length, st.pos + (maxJobs || 40));
+        while (st.pos < end) {
+            var job = st.jobs[st.pos];
+            if (!st.razorVariant) {
+                // calibrate: find the timecode flavour this Premiere version accepts
+                var track = cc__trackOf(seq, st.tracks[job[1]].t, st.tracks[job[1]].x);
+                for (var v = 0; v < CC__RAZOR_VARIANTS.length && !st.razorVariant; v++) {
+                    try { cc__razorOnce(seq, st, job, CC__RAZOR_VARIANTS[v]); } catch (e1) { /* try next */ }
+                    if (cc__hasEdgeAt(track, job[0], st.tol)) st.razorVariant = CC__RAZOR_VARIANTS[v];
+                }
+                if (!st.razorVariant) return cc__fail('RAZOR_UNSUPPORTED', 'Premiere refused every razor timecode format');
+            } else {
+                try { cc__razorOnce(seq, st, job, st.razorVariant); } catch (e2) { st.warnings.push('razor ' + st.pos + ': ' + e2); }
+            }
+            st.stats.razored++;
+            st.pos++;
+        }
+        return cc__ok({ done: st.pos, total: st.jobs.length, finished: st.pos >= st.jobs.length });
+    } catch (e) { return cc__fail('RAZOR', e); }
+}
+
+/* ---- post-razor bookkeeping ---- */
+
+function cc__regionIndexContaining(st, s, e) {
+    var r = st.regions, lo = 0, hi = r.length - 1;
+    while (lo <= hi) {
+        var mid = (lo + hi) >> 1;
+        if (r[mid][1] < s - st.tol) lo = mid + 1;
+        else if (r[mid][0] > s + st.tol) hi = mid - 1;
+        else return (s >= r[mid][0] - st.tol && e <= r[mid][1] + st.tol) ? mid : -1;
+    }
+    return -1;
+}
+
+/** Total removed length strictly before time t (ticks). */
+function cc__shiftBefore(st, t) {
+    var sum = 0;
+    for (var i = 0; i < st.regions.length; i++) {
+        if (st.regions[i][1] <= t + st.tol) sum += st.regions[i][1] - st.regions[i][0];
+        else break;
+    }
+    return sum;
+}
+
+function cc__groupOf(ref, s, e, tol) {
+    var its = ref.items;
+    for (var i = 0; i < its.length; i++) {
+        if (s >= its[i].s - tol && e <= its[i].e + tol) return its[i].g;
+    }
+    return null;
+}
+
+/** Re-reads every edited track after razoring and builds the operation list. */
+function cc__prepareOps(seq, st) {
+    var ops = [], straddle = 0, i, j, k, pieces = [];
+    for (i = 0; i < st.tracks.length; i++) {
+        var ref = st.tracks[i];
+        var cur = cc__items(cc__trackOf(seq, ref.t, ref.x));
+        for (j = 0; j < cur.length; j++) {
+            var it = cur[j];
+            for (k = 0; k < st.regions.length; k++) {
+                var r = st.regions[k];
+                if ((it.s < r[0] - st.tol && it.e > r[0] + st.tol) || (it.s < r[1] - st.tol && it.e > r[1] + st.tol)) { straddle++; break; }
+                if (r[0] > it.e) break;
+            }
+            var inside = cc__regionIndexContaining(st, it.s, it.e) >= 0;
+            var piece = { tr: i, i: it.i, s: it.s, e: it.e, inside: inside, g: cc__groupOf(ref, it.s, it.e, st.tol), med: it.med };
+            pieces.push(piece);
+        }
+    }
+    return { pieces: pieces, straddle: straddle };
+}
+
+function cc__retryRazor(seq, st) {
+    // second pass for any edge Premiere skipped
+    var fixed = 0;
+    for (var p = 0; p < st.jobs.length; p++) {
+        var job = st.jobs[p], ref = st.tracks[job[1]];
+        var track = cc__trackOf(seq, ref.t, ref.x);
+        if (!cc__hasEdgeAt(track, job[0], st.tol)) {
+            try { cc__razorOnce(seq, st, job, st.razorVariant); fixed++; } catch (e) { /* */ }
+        }
+    }
+    return fixed;
+}
+
+/* ---- apply: lift / disable ---- */
+
+function cc_cutApply(maxOps) {
+    try {
+        var st = cc__state();
+        if (!st) return cc__fail('STATE_LOST', 'Job state lost');
+        var seq = cc__seq(st.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The sequence being cut is not active');
+        var i;
+        if (st.phase === 'razor') {
+            var prep = cc__prepareOps(seq, st);
+            if (prep.straddle > 0 && st.razorVariant) {
+                cc__retryRazor(seq, st);
+                prep = cc__prepareOps(seq, st);
+            }
+            if (prep.straddle > 0 && (st.mode === 'remove' || st.mode === 'gaps')) {
+                return cc__fail('RAZOR_INCOMPLETE', prep.straddle + ' clip(s) could not be split; nothing was removed', { straddle: prep.straddle });
+            }
+            if (prep.straddle > 0) st.warnings.push(prep.straddle + ' clip(s) could not be split');
+            st.pieces = prep.pieces;
+            var ops = [];
+            for (i = 0; i < prep.pieces.length; i++) {
+                var pc = prep.pieces[i];
+                if (!pc.inside) continue;
+                if (st.mode === 'remove' || st.mode === 'gaps') ops.push(pc);
+                else if (st.mode === 'disable') ops.push(pc);
+                else if (st.mode === 'mute' && pc.med === 'Audio') ops.push(pc);
+            }
+            // removals go right-to-left per track so earlier clip indices stay valid
+            ops.sort(function (a, b) { return a.tr !== b.tr ? a.tr - b.tr : b.i - a.i; });
+            st.ops = ops; st.opPos = 0; st.phase = 'apply';
+        }
+        var end = Math.min(st.ops.length, st.opPos + (maxOps || 60));
+        while (st.opPos < end) {
+            var op = st.ops[st.opPos], ref = st.tracks[op.tr];
+            var clipsA = cc__trackOf(seq, ref.t, ref.x).clips;     // re-read: removals change the collection
+            var item = (op.i < clipsA.numItems) ? clipsA[op.i] : null;
+            if (!item || Math.abs(cc__ticks(item.start) - op.s) > st.tol) {
+                item = null;
+                for (i = 0; i < clipsA.numItems; i++) {
+                    if (Math.abs(cc__ticks(clipsA[i].start) - op.s) <= st.tol) { item = clipsA[i]; break; }
+                }
+            }
+            if (item) {
+                if (st.mode === 'remove' || st.mode === 'gaps') { item.remove(false, false); st.stats.lifted++; }
+                else { item.disabled = true; st.stats.disabled++; }
+            }
+            st.opPos++;
+        }
+        var finished = st.opPos >= st.ops.length;
+        if (finished) st.phase = 'applied';
+        return cc__ok({ done: st.opPos, total: st.ops.length, finished: finished });
+    } catch (e) { return cc__fail('APPLY', e); }
+}
+
+/* ---- compact: close the gaps (ripple) ---- */
+
+function cc__moveBy(item, deltaTicks, st) {
+    var before = cc__ticks(item.start), want = before + deltaTicks, tries, k;
+    if (!st.moveMode) {
+        tries = ['time', 'seconds'];
+        for (k = 0; k < tries.length; k++) {
+            try {
+                if (tries[k] === 'time') item.move(cc__timeFromTicks(deltaTicks));
+                else item.move(deltaTicks / 254016000000);
+            } catch (e) { /* try next */ }
+            var now = cc__ticks(item.start);
+            if (Math.abs(now - want) <= st.tol) { st.moveMode = tries[k]; return true; }
+            if (Math.abs(now - before) > st.tol) {
+                // it moved somewhere unexpected: put it back and give up
+                try { item.move(cc__timeFromTicks(before - now)); } catch (e2) { /* */ }
+                return false;
+            }
+        }
+        return false;
+    }
+    if (st.moveMode === 'time') item.move(cc__timeFromTicks(deltaTicks));
+    else item.move(deltaTicks / 254016000000);
+    return Math.abs(cc__ticks(item.start) - want) <= st.tol;
+}
+
+function cc_cutCompact(maxOps) {
+    try {
+        var st = cc__state();
+        if (!st) return cc__fail('STATE_LOST', 'Job state lost');
+        var seq = cc__seq(st.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The sequence being cut is not active');
+        var i;
+        if (st.phase === 'applied') {
+            // fresh read after lifting: remember each piece's current clip index (moves never reorder a track)
+            var ops = [], byKey = {};
+            for (i = 0; i < st.pieces.length; i++) {
+                var pk = st.pieces[i];
+                if (!pk.inside) byKey[pk.tr + ':' + Math.round(pk.s / st.ft)] = pk;
+            }
+            for (var t = 0; t < st.tracks.length; t++) {
+                var r0 = st.tracks[t], cur = cc__items(cc__trackOf(seq, r0.t, r0.x));
+                for (var c = 0; c < cur.length; c++) {
+                    var pc = byKey[t + ':' + Math.round(cur[c].s / st.ft)];
+                    if (!pc) continue;
+                    pc.ci = c;
+                    pc.target = pc.s - cc__shiftBefore(st, pc.s);
+                    if (pc.target < pc.s - st.tol) ops.push(pc);
+                }
+            }
+            for (i = 0; i < st.pieces.length; i++) if (!st.pieces[i].inside && st.pieces[i].target === undefined) st.pieces[i].target = st.pieces[i].s - cc__shiftBefore(st, st.pieces[i].s);
+            // global left-to-right order: the space each clip moves into is already empty
+            ops.sort(function (a, b) { return a.s - b.s; });
+            st.ops = ops; st.opPos = 0; st.phase = 'compact'; st.moveFail = 0;
+        }
+        var end = Math.min(st.ops.length, st.opPos + (maxOps || 80)), cache = {};
+        while (st.opPos < end) {
+            var op = st.ops[st.opPos], ref = st.tracks[op.tr];
+            var clips = cache[op.tr] || (cache[op.tr] = cc__trackOf(seq, ref.t, ref.x).clips);
+            var item = (op.ci !== undefined && op.ci < clips.numItems) ? clips[op.ci] : null, s0;
+            if (item) {
+                s0 = cc__ticks(item.start);
+                if (Math.abs(s0 - op.s) > st.tol && Math.abs(s0 - op.target) > st.tol) item = null;
+            }
+            if (!item) {
+                // fallback: linear search (only if Premiere reordered something unexpectedly)
+                for (i = 0; i < clips.numItems; i++) {
+                    s0 = cc__ticks(clips[i].start);
+                    if (Math.abs(s0 - op.s) <= st.tol || Math.abs(s0 - op.target) <= st.tol) { item = clips[i]; break; }
+                }
+            }
+            if (item) {
+                var delta = op.target - cc__ticks(item.start);
+                if (Math.abs(delta) > st.tol) {
+                    if (cc__moveBy(item, delta, st)) st.stats.moved++;
+                    else {
+                        st.moveFail++;
+                        if (!st.moveMode) return cc__fail('MOVE_UNSUPPORTED', 'Premiere refused to move clips; silences were removed but gaps remain', { lifted: st.stats.lifted });
+                    }
+                }
+            } else st.moveFail++;
+            st.opPos++;
+        }
+        var finished = st.opPos >= st.ops.length;
+        if (finished) st.phase = 'compacted';
+        return cc__ok({ done: st.opPos, total: st.ops.length, finished: finished, failed: st.moveFail });
+    } catch (e) { return cc__fail('COMPACT', e); }
+}
+
+/* ---- relink A/V pieces that belonged together ---- */
+
+/** Per edited track: {startFrame: clipIndex} (one read per clip). */
+function cc__startIndexMaps(seq, st) {
+    var maps = [];
+    for (var t = 0; t < st.tracks.length; t++) {
+        var r = st.tracks[t], cur = cc__items(cc__trackOf(seq, r.t, r.x)), m = {};
+        for (var i = 0; i < cur.length; i++) m[Math.round(cur[i].s / st.ft)] = i;
+        maps.push(m);
+    }
+    return maps;
+}
+
+function cc_cutRelink(maxOps) {
+    try {
+        var st = cc__state();
+        if (!st) return cc__fail('STATE_LOST', 'Job state lost');
+        var seq = cc__seq(st.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The sequence being cut is not active');
+        var i, j;
+        if (!st.clusters) {
+            // pieces of the same original link group that overlap in time belong together
+            var byGroup = {};
+            for (i = 0; i < st.pieces.length; i++) {
+                var p = st.pieces[i];
+                if ((st.mode === 'remove' || st.mode === 'gaps') && p.inside) continue;
+                if (p.g === null) continue;
+                p.fin = (st.mode === 'remove') ? (p.target !== undefined ? p.target : p.s) : p.s;
+                (byGroup[p.g] = byGroup[p.g] || []).push(p);
+            }
+            var clusters = [];
+            for (var g in byGroup) {
+                if (!byGroup.hasOwnProperty(g)) continue;
+                var list = byGroup[g].sort(function (a, b) { return a.s - b.s; });
+                var curC = null, curEnd = -1;
+                for (j = 0; j < list.length; j++) {
+                    if (curC && list[j].s < curEnd - st.tol) { curC.push(list[j]); if (list[j].e > curEnd) curEnd = list[j].e; }
+                    else { if (curC && curC.length > 1) clusters.push(curC); curC = [list[j]]; curEnd = list[j].e; }
+                }
+                if (curC && curC.length > 1) clusters.push(curC);
+            }
+            st.clusters = clusters; st.opPos = 0; st.phase = 'relink';
+            st.idx = cc__startIndexMaps(seq, st);
+            cc__deselectAll(seq);
+        }
+        var end = Math.min(st.clusters.length, st.opPos + (maxOps || 50)), cache = {};
+        while (st.opPos < end) {
+            var c = st.clusters[st.opPos], picked = [];
+            for (j = 0; j < c.length; j++) {
+                var ref = st.tracks[c[j].tr];
+                var clipsR = cache[c[j].tr] || (cache[c[j].tr] = cc__trackOf(seq, ref.t, ref.x).clips);
+                var ix = st.idx[c[j].tr][Math.round(c[j].fin / st.ft)];
+                if (ix !== undefined && ix < clipsR.numItems && Math.abs(cc__ticks(clipsR[ix].start) - c[j].fin) <= st.tol) picked.push(clipsR[ix]);
+            }
+            if (picked.length > 1) {
+                for (j = 0; j < picked.length; j++) picked[j].setSelected(true, j === picked.length - 1);
+                try { if (seq.linkSelection()) st.stats.relinked++; } catch (e1) { /* */ }
+                for (j = 0; j < picked.length; j++) picked[j].setSelected(false, j === picked.length - 1);
+            }
+            st.opPos++;
+        }
+        var finished = st.opPos >= st.clusters.length;
+        return cc__ok({ done: st.opPos, total: st.clusters.length, finished: finished });
+    } catch (e) { return cc__fail('RELINK', e); }
+}
+
+/* ---- verify & finish ---- */
+
+function cc_cutVerify() {
+    try {
+        var st = cc__state();
+        if (!st) return cc__fail('STATE_LOST', 'Job state lost');
+        var seq = cc__seq(st.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'The sequence being cut is not active');
+        var problems = 0, i, j, samples = [];
+        for (i = 0; i < st.tracks.length; i++) {
+            var ref = st.tracks[i], cur = cc__items(cc__trackOf(seq, ref.t, ref.x)), want = [];
+            for (j = 0; j < st.pieces.length; j++) {
+                var p = st.pieces[j];
+                if (p.tr !== i) continue;
+                if ((st.mode === 'remove' || st.mode === 'gaps') && p.inside) continue;
+                var s = (st.mode === 'remove') ? (p.target !== undefined ? p.target : p.s) : p.s;
+                want.push(s);
+            }
+            want.sort(function (a, b) { return a - b; });
+            if (want.length !== cur.length) {
+                problems++;
+                if (samples.length < 5) samples.push(ref.t + (ref.x + 1) + ': expected ' + want.length + ' clips, found ' + cur.length);
+                continue;
+            }
+            for (j = 0; j < cur.length; j++) {
+                if (Math.abs(cur[j].s - want[j]) > st.tol) {
+                    problems++;
+                    if (samples.length < 5) samples.push(ref.t + (ref.x + 1) + ' clip ' + (j + 1) + ' is off by ' + Math.round((cur[j].s - want[j]) / st.ft) + ' frames');
+                    break;
+                }
+            }
+        }
+        if (st.mode === 'mute' || st.mode === 'disable') {
+            var maps = cc__startIndexMaps(seq, st), cache = {};
+            for (i = 0; i < st.ops.length; i++) {
+                var op = st.ops[i], r2 = st.tracks[op.tr];
+                var clipsV = cache[op.tr] || (cache[op.tr] = cc__trackOf(seq, r2.t, r2.x).clips);
+                var ix = maps[op.tr][Math.round(op.s / st.ft)];
+                if (ix === undefined || !clipsV[ix].disabled) { problems++; if (samples.length < 5) samples.push('clip not disabled at frame ' + Math.round(op.s / st.ft)); }
+            }
+        }
+        return cc__ok({ problems: problems, samples: samples });
+    } catch (e) { return cc__fail('VERIFY', e); }
+}
+
+function cc_cutEnd() {
+    var st = cc__state();
+    $.global.__CC_STATE = null;
+    if (!st) return cc__ok({});
+    return cc__ok({ stats: st.stats, warnings: st.warnings, ms: cc__now() - st.started, razorVariant: st.razorVariant, moveMode: st.moveMode, unlinked: st.unlinked });
+}
+
+/* ------------------------------------------------------------------ restore */
+
+/** Bin that holds a project item (searched by nodeId), or null. */
+function cc__binOf(item) {
+    var target = String(item.nodeId), stack = [app.project.rootItem], guard = 0;
+    while (stack.length && guard++ < 20000) {
+        var bin = stack.pop(), kids = bin.children, n = kids ? kids.numItems : 0;
+        for (var i = 0; i < n; i++) {
+            var k = kids[i];
+            if (String(k.nodeId) === target) return bin;
+            if (k.type === 2) stack.push(k);
+        }
+    }
+    return null;
+}
+
+function cc__backupBin() {
+    var root = app.project.rootItem, n = root.children.numItems;
+    for (var i = 0; i < n; i++) {
+        var it = root.children[i];
+        if (String(it.name) === 'CreativeCut Backups' && it.type === 2) return it;
+    }
+    return root.createBin('CreativeCut Backups');
+}
+
+/**
+ * Puts the sequence back as it was before the cut.
+ * args: {seqId (cut sequence), backupId, label (name for the parked cut version)}
+ */
+function cc_restoreBackup(args) {
+    try {
+        var bk = cc__findSeqById(args.backupId);
+        if (!bk) return cc__fail('BACKUP_GONE', 'The backup sequence is no longer in the project');
+        var cut = cc__findSeqById(args.seqId);
+        var name = cut ? String(cut.name) : String(args.name || bk.name);
+        var home = null;
+        if (cut && cut.projectItem) home = cc__binOf(cut.projectItem);
+        if (!home) home = app.project.rootItem;
+        if (cut) {
+            try { cut.name = args.label || (name + ' (CreativeCut cut)'); } catch (e1) { /* */ }
+            try { cut.projectItem.moveBin(cc__backupBin()); } catch (e2) { /* stays where it is */ }
+        }
+        try { bk.name = name; } catch (e3) { /* */ }
+        try { if (bk.projectItem) bk.projectItem.moveBin(home); } catch (e4) { /* stays in the backups bin */ }
+        app.project.openSequence(String(bk.sequenceID));
+        var active = app.project.activeSequence;
+        if (!active || String(active.sequenceID) !== String(bk.sequenceID)) return cc__fail('OPEN_SEQ', 'Restored, but Premiere did not open it', { restoredId: String(bk.sequenceID) });
+        return cc__ok({ restoredId: String(bk.sequenceID), cutId: cut ? String(cut.sequenceID) : null, name: name });
+    } catch (e) { return cc__fail('RESTORE', e); }
+}
+
+/* ------------------------------------------------------------------ markers */
+
+/** args: {seqId, ranges:[[startSec,endSec],...], name, color} */
+function cc_markers(args) {
+    try {
+        var seq = cc__seq(args.seqId);
+        if (!seq) return cc__fail('NO_SEQUENCE', 'Sequence not active');
+        var made = 0;
+        for (var i = 0; i < args.ranges.length; i++) {
+            var m = seq.markers.createMarker(args.ranges[i][0]);
+            if (!m) continue;
+            try { m.end = args.ranges[i][1]; } catch (e1) { /* */ }
+            try { m.name = args.name || 'CreativeCut'; } catch (e2) { /* */ }
+            try { m.comments = args.comment || ''; } catch (e3) { /* */ }
+            try { if (args.color !== undefined) m.setColorByIndex(args.color); } catch (e4) { /* */ }
+            made++;
+        }
+        return cc__ok({ made: made });
+    } catch (e) { return cc__fail('MARKERS', e); }
+}

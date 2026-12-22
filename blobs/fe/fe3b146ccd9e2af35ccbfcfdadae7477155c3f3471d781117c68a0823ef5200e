@@ -1,0 +1,31 @@
+/*
+ * Creative Tools — the list of tools on the home screen, in this order.
+ * To add a tool: put its panel in tools/<id>/, link ../../shared/ct.css and ../../shared/ct.js in its page,
+ * add a .ct-home button to its top bar, and add one entry here (name in two parts, a line in each language, a glyph).
+ */
+(function (root) {
+  'use strict';
+  // in the order a project goes through them: sync the shoot, cut it, caption it, colour it
+  root.CT_TOOLS = [
+    {
+      id: 'sync', a: 'Creative', b: 'Sync', glyph: 'sync',
+      en: 'Syncs cameras and recorders by their sound.',
+      ar: 'يزامن الكاميرات والمايكات من صوتها.'
+    },
+    {
+      id: 'cut', a: 'Creative', b: 'Cut', glyph: 'cut',
+      en: 'Removes the silences from a sequence.',
+      ar: 'يشيل السكتات من التسلسل.'
+    },
+    {
+      id: 'subs', a: 'Creative', b: 'Subs', glyph: 'subs',
+      en: 'Animated captions from the speech, word by word.',
+      ar: 'كابشن متحرك من الكلام، كلمة كلمة.'
+    },
+    {
+      id: 'look', a: 'Creative', b: 'Look', glyph: 'look',
+      en: 'A LUT from a reference image, for LOG footage.',
+      ar: 'LUT من صورة مرجعية، للتصوير اللوق.'
+    }
+  ];
+})(typeof window !== 'undefined' ? window : this);

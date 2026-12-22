@@ -1,0 +1,198 @@
+/*
+ * CreativeSubs — fonts: the bundled Arabic fonts, fonts installed on the computer, and font files the user adds.
+ * Installed fonts are read straight from their files (only the name and OS/2 tables), so any face can be used.
+ */
+(function (root) {
+  'use strict';
+
+  var WEIGHTS = [100, 200, 300, 400, 500, 600, 700, 800, 900];
+
+  // ---------- reading font files ----------
+  function u16(b, o) { return (b[o] << 8) | b[o + 1]; }
+  function u32(b, o) { return ((b[o] << 24) >>> 0) + ((b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]); }
+  function tag(b, o) { return String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]); }
+
+  /** reader(pos, len) → Uint8Array (may be shorter at the end of the file). Returns faces: [{family, sub, weight, italic, arabic, index}] */
+  function parse(reader) {
+    var head = reader(0, 12);
+    if (head.length < 12) return [];
+    var t = tag(head, 0), offsets = [0];
+    if (t === 'ttcf') {
+      var n = Math.min(64, u32(head, 8)), list = reader(12, n * 4);
+      offsets = []; for (var i = 0; i < n && i * 4 + 4 <= list.length; i++) offsets.push(u32(list, i * 4));
+    } else if (!(t === '\u0000\u0001\u0000\u0000' || t === 'OTTO' || t === 'true')) return [];
+    var faces = [];
+    offsets.forEach(function (off, index) {
+      try { var f = face(reader, off); if (f) { f.index = index; faces.push(f); } } catch (e) { /* broken face */ }
+    });
+    return faces;
+  }
+
+  function face(reader, off) {
+    var h = reader(off, 12), n = u16(h, 4);
+    if (!n || n > 200) return null;
+    var dir = reader(off + 12, n * 16), tables = {};
+    for (var i = 0; i < n; i++) { var o = i * 16; tables[tag(dir, o)] = { off: u32(dir, o + 8), len: u32(dir, o + 12) }; }
+    if (!tables.name) return null;
+    var names = nameTable(reader(tables.name.off, Math.min(tables.name.len, 262144)));
+    var family = names[16] || names[1], sub = names[17] || names[2] || 'Regular';
+    if (!family) return null;
+    // old static fonts put the weight in the family name ("Plex Sans Arabic SemiBold"): group them under one family
+    if (!names[16]) family = family.replace(/\s+(Hairline|Thin|Extra ?Light|Ultra ?Light|Light|Book|Regular|Medium|Semi ?Bold|Demi ?Bold|Bold|Extra ?Bold|Ultra ?Bold|Black|Heavy)$/i, '') || family;
+    var weight = 400, italic = /italic|oblique/i.test(sub), arabic = false;
+    if (tables['OS/2']) {
+      var os2 = reader(tables['OS/2'].off, 64);
+      if (os2.length >= 64) {
+        weight = u16(os2, 4) || 400;
+        var r1 = u32(os2, 42);
+        arabic = !!(r1 & (1 << 13));
+        if (u16(os2, 62) & 1) italic = true;
+      }
+    }
+    if (weight < 100 || weight > 1000) weight = 400;
+    weight = Math.round(weight / 100) * 100; if (weight > 900) weight = 900;
+    return { family: family.trim(), sub: sub.trim(), weight: weight, italic: italic, arabic: arabic };
+  }
+
+  function nameTable(b) {
+    var count = u16(b, 2), so = u16(b, 4), best = {};
+    for (var i = 0; i < count; i++) {
+      var o = 6 + i * 12; if (o + 12 > b.length) break;
+      var pid = u16(b, o), eid = u16(b, o + 2), lid = u16(b, o + 4), nid = u16(b, o + 6), len = u16(b, o + 8), so2 = u16(b, o + 10);
+      if (nid !== 1 && nid !== 2 && nid !== 16 && nid !== 17) continue;
+      var s = so + so2; if (s + len > b.length) continue;
+      var str = '', k, score;
+      if (pid === 3 || pid === 0) {
+        for (k = 0; k + 1 < len; k += 2) str += String.fromCharCode(u16(b, s + k));
+        score = (pid === 3 && lid === 0x409) ? 3 : 2;
+      } else if (pid === 1 && eid === 0) {
+        for (k = 0; k < len; k++) str += String.fromCharCode(b[s + k]);
+        score = lid === 0 ? 1 : 0;
+      } else continue;
+      if (!best[nid] || score > best[nid].score) best[nid] = { score: score, str: str };
+    }
+    var out = {}; for (var id in best) out[id] = best[id].str;
+    return out;
+  }
+
+  // ---------- folders ----------
+  function systemDirs(node) {
+    var p = node.path, env = node.env || {}, home = node.home, dirs = [];
+    if (node.platform === 'win32') {
+      dirs.push(p.join(env.WINDIR || 'C:\\Windows', 'Fonts'));
+      if (env.LOCALAPPDATA) dirs.push(p.join(env.LOCALAPPDATA, 'Microsoft', 'Windows', 'Fonts'));
+      if (env.APPDATA) dirs.push(p.join(env.APPDATA, 'Adobe', 'CoreSync', 'plugins', 'livetype', 'r'));
+    } else if (node.platform === 'darwin') {
+      dirs.push('/Library/Fonts', '/System/Library/Fonts', '/System/Library/Fonts/Supplemental');
+      if (home) { dirs.push(p.join(home, 'Library', 'Fonts')); dirs.push(p.join(home, 'Library', 'Application Support', 'Adobe', 'CoreSync', 'plugins', 'livetype', '.r')); }
+    } else {
+      dirs.push('/usr/share/fonts', '/usr/local/share/fonts'); if (home) dirs.push(p.join(home, '.fonts'));
+    }
+    return dirs;
+  }
+
+  function listFiles(fs, path, dir, out, depth) {
+    var names;
+    try { names = fs.readdirSync(dir); } catch (e) { return; }
+    names.forEach(function (n) {
+      var f = path.join(dir, n), st;
+      try { st = fs.statSync(f); } catch (e) { return; }
+      if (st.isDirectory()) { if (depth < 3) listFiles(fs, path, f, out, depth + 1); return; }
+      if (/\.(ttf|otf|ttc|otc)$/i.test(n) || /livetype/i.test(dir)) out.push({ path: f, size: st.size, mtime: st.mtimeMs || +st.mtime });
+    });
+  }
+
+  function fileReader(fs, file) {
+    var fd = fs.openSync(file, 'r');
+    return {
+      read: function (pos, len) { var b = new Uint8Array(len), n = fs.readSync(fd, b, 0, len, pos); return n < len ? b.subarray(0, n) : b; },
+      close: function () { try { fs.closeSync(fd); } catch (e) { /* */ } }
+    };
+  }
+
+  /**
+   * Scans the font folders (cached by path + size + date). node: {fs, path, platform, env, home}; cache: {get(), set(obj)}
+   * → Promise<[{family, arabic, faces:[{weight, path, index, sub}]}]> sorted (Arabic fonts first).
+   */
+  function scanSystem(node, cache, extraDirs) {
+    var fs = node.fs, path = node.path, files = [];
+    (extraDirs || []).concat(systemDirs(node)).forEach(function (d) { listFiles(fs, path, d, files, 0); });
+    var old = (cache && cache.get()) || {}, fresh = {}, i = 0;
+    return new Promise(function (resolve) {
+      function step() {
+        var until = Date.now() + 25;
+        while (i < files.length && Date.now() < until) {
+          var f = files[i++], key = f.path + '|' + f.size + '|' + Math.round(f.mtime);
+          if (old[key]) { fresh[key] = old[key]; continue; }
+          var faces = [];
+          try { var r = fileReader(fs, f.path); try { faces = parse(r.read); } finally { r.close(); } } catch (e) { faces = []; }
+          fresh[key] = faces.map(function (x) { return { family: x.family, sub: x.sub, weight: x.weight, italic: x.italic, arabic: x.arabic, index: x.index, path: f.path }; });
+        }
+        if (i < files.length) { setTimeout(step, 0); return; }
+        if (cache) cache.set(fresh);
+        resolve(group(fresh));
+      }
+      step();
+    });
+  }
+
+  function group(table) {
+    var fams = {};
+    Object.keys(table).forEach(function (k) {
+      table[k].forEach(function (x) {
+        if (x.italic) return;
+        var f = fams[x.family] || (fams[x.family] = { family: x.family, arabic: false, faces: [] });
+        f.arabic = f.arabic || x.arabic;
+        if (!f.faces.some(function (y) { return y.weight === x.weight; })) f.faces.push({ weight: x.weight, path: x.path, index: x.index, sub: x.sub });
+      });
+    });
+    var list = Object.keys(fams).map(function (k) { var f = fams[k]; f.faces.sort(function (a, b) { return a.weight - b.weight; }); return f; });
+    list.sort(function (a, b) { return (b.arabic - a.arabic) || a.family.localeCompare(b.family); });
+    return list;
+  }
+
+  // ---------- loading into the panel ----------
+  var loaded = {};
+  /** Makes a face usable on canvas under its own family name. Bundled fonts are already declared in fonts.css. */
+  function use(doc, node, family, f) {
+    if (!f || !f.path) return Promise.resolve(family);
+    var alias = 'CM ' + family, key = alias + '|' + f.weight;
+    if (loaded[key]) return loaded[key];
+    loaded[key] = new Promise(function (resolve, reject) {
+      try {
+        var buf = node.fs.readFileSync(f.path), data = buf;
+        if (f.index > 0 || /\.(ttc|otc)$/i.test(f.path)) data = extractFromCollection(new Uint8Array(buf.buffer, buf.byteOffset, buf.length), f.index || 0);
+        var u8 = data instanceof Uint8Array ? data : new Uint8Array(data.buffer, data.byteOffset, data.length);
+        var ab = u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.length);
+        var ff = new root.FontFace(alias, ab, { weight: String(f.weight), style: 'normal' });
+        ff.load().then(function (x) { doc.fonts.add(x); resolve(alias); }, function (e) { delete loaded[key]; reject(e); });
+      } catch (e) { delete loaded[key]; reject(e); }
+    });
+    return loaded[key];
+  }
+
+  /** One face out of a .ttc as a standalone font file. */
+  function extractFromCollection(b, index) {
+    var off = u32(b, 12 + index * 4), n = u16(b, off + 4), headLen = 12 + n * 16;
+    var recs = [], total = headLen, i;
+    for (i = 0; i < n; i++) { var o = off + 12 + i * 16; recs.push({ o: o, off: u32(b, o + 8), len: u32(b, o + 12) }); total += (u32(b, o + 12) + 3) & ~3; }
+    var out = new Uint8Array(total), pos = headLen;
+    out.set(b.subarray(off, off + 12), 0);
+    recs.forEach(function (r, k) {
+      out.set(b.subarray(r.o, r.o + 16), 12 + k * 16);
+      out.set(b.subarray(r.off, r.off + r.len), pos);
+      var p = 12 + k * 16 + 8; out[p] = pos >>> 24; out[p + 1] = (pos >>> 16) & 255; out[p + 2] = (pos >>> 8) & 255; out[p + 3] = pos & 255;
+      pos += (r.len + 3) & ~3;
+    });
+    return out;
+  }
+
+  function weightName(w) {
+    return { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' }[w] || String(w);
+  }
+
+  var api = { parse: parse, scanSystem: scanSystem, systemDirs: systemDirs, group: group, use: use, weightName: weightName, WEIGHTS: WEIGHTS, extractFromCollection: extractFromCollection, fileReader: fileReader };
+  root = root || (typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
+  if (root) { root.CM = root.CM || {}; root.CM.fonts = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof self !== 'undefined' ? self : (typeof window !== 'undefined' ? window : this));
