@@ -1,0 +1,1891 @@
+{
+ "version": "1.2.0",
+ "date": "2026-12-22",
+ "notes": {
+  "ar": "Creative Tools صار يحتاج كود تفعيل. الصق الكود اللي وصلك من SELF في الشاشة الرئيسية.",
+  "en": "Creative Tools now needs an activation code. Paste the code you got from SELF on the home screen."
+ },
+ "restart": false,
+ "files": [
+  {
+   "p": "NOTICES.txt",
+   "h": "ebd9b0ece35adcf2eee40ff05563140d127b392df0d9f1e595c35d36851b8197",
+   "s": 2348
+  },
+  {
+   "p": "index.html",
+   "h": "5ba4e532b31b01929c98e1da0d55b6af834650eb0cd46e2ab2e0d3613e286e89",
+   "s": 2263
+  },
+  {
+   "p": "CSXS/manifest.xml",
+   "h": "abf19afadeb8a04e2a57aed7c4369b682e6d4d5cf21943d7b6b9d940c4091e23",
+   "s": 1736
+  },
+  {
+   "p": "assets/flags/LICENSE-flag-icons.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  },
+  {
+   "p": "assets/flags/gb.svg",
+   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
+   "s": 479
+  },
+  {
+   "p": "assets/flags/sa.svg",
+   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
+   "s": 9968
+  },
+  {
+   "p": "css/home.css",
+   "h": "4dd8d73e9efcbe6b50cddd74503b60fd73dfdda35eeba851d21408ad6a4abeee",
+   "s": 8419
+  },
+  {
+   "p": "js/glyphs.js",
+   "h": "b4b1a64a5d8e593b9ca772a39ef82ce2701fe6e03c8d7f04968cbe1f1c3230c5",
+   "s": 3002
+  },
+  {
+   "p": "js/home.js",
+   "h": "11be2a8ed2160a27073074eabc6cb617692942196546dd45544b22a211270826",
+   "s": 19108
+  },
+  {
+   "p": "js/lib/CSInterface.js",
+   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
+   "s": 42759
+  },
+  {
+   "p": "jsx/main.jsx",
+   "h": "93a1b084914c0c67db6f03c0a0801e6b6bbd2d21823ec980a1c41741aa475450",
+   "s": 557
+  },
+  {
+   "p": "licenses/flag-icons-LICENSE.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  },
+  {
+   "p": "licenses/libcxx-LICENSE.txt",
+   "h": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b",
+   "s": 16703
+  },
+  {
+   "p": "licenses/lucide-LICENSE.txt",
+   "h": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+   "s": 3208
+  },
+  {
+   "p": "licenses/openmp-LICENSE.txt",
+   "h": "fdad1758a9e1f9d5a81e18879b3406772115edc92c24bfa36b70c654f325e8e4",
+   "s": 19741
+  },
+  {
+   "p": "licenses/tweetnacl-LICENSE.txt",
+   "h": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
+   "s": 1210
+  },
+  {
+   "p": "licenses/whisper.cpp-LICENSE.txt",
+   "h": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
+   "s": 1078
+  },
+  {
+   "p": "shared/ct.css",
+   "h": "6d11b59debff11c1fef3a942ec1638dffe5a414dc709c461e43a020ebe120bf6",
+   "s": 11573
+  },
+  {
+   "p": "shared/ct.js",
+   "h": "764e445cd5d48de70244fba8065b160f071f23b96f1e5d1409745bbea9166f17",
+   "s": 5875
+  },
+  {
+   "p": "shared/license.js",
+   "h": "35ab769452787ac96a034785751df7cee9bf077f379a3e6a883b799e5021313d",
+   "s": 7428
+  },
+  {
+   "p": "shared/tools.js",
+   "h": "fe3b146ccd9e2af35ccbfcfdadae7477155c3f3471d781117c68a0823ef5200e",
+   "s": 1308
+  },
+  {
+   "p": "shared/update.json",
+   "h": "be1d2fdd28a8c8bbfa8e166c044ef04a73fce74a6c331db903c1951412ff71d4",
+   "s": 92
+  },
+  {
+   "p": "shared/updater.js",
+   "h": "97382b403ac7c999074b78bef387ec9bbffcecd04fbdb22ba2d33c6f502b0f25",
+   "s": 12310
+  },
+  {
+   "p": "shared/version.json",
+   "h": "5659d0da6301a50bf938fc7031f355faa4fe5ade03e0d3a636051262ee2f53c7",
+   "s": 44
+  },
+  {
+   "p": "shared/fonts/OFL-ReadexPro.txt",
+   "h": "3c9ee4cebc80a5fbdffbdbee28290ce0d3f359dbf4262fec4f80f6eb81a67ff7",
+   "s": 4392
+  },
+  {
+   "p": "shared/fonts/arabic-300.woff2",
+   "h": "747389ffc2f4e42897bdc89cbfd646e167045a1ba920e019a9fbcbe876597b59",
+   "s": 10328
+  },
+  {
+   "p": "shared/fonts/arabic-400.woff2",
+   "h": "2c23706a72ee0b7d4624679dbfb0dde263638c307e2a1a5280b0bfcb985ac691",
+   "s": 9776
+  },
+  {
+   "p": "shared/fonts/arabic-500.woff2",
+   "h": "5e3d5d429fd4f903a6ffa88f7183d6643b9122fff439a7181c52f2e8216b4807",
+   "s": 10452
+  },
+  {
+   "p": "shared/fonts/arabic-600.woff2",
+   "h": "39fb881337d3851641a90884a0ef4666ab426627bb03871cd03f875b16b1bb54",
+   "s": 10404
+  },
+  {
+   "p": "shared/fonts/arabic-700.woff2",
+   "h": "eb35ca966ffdecae54bfa1216bc4b0611e2939e66cb551924d24d9747e0d7283",
+   "s": 10360
+  },
+  {
+   "p": "shared/fonts/latin-300.woff2",
+   "h": "0ec0bc33917bf11df7bd5ffcc09e5f010d0d8628f332eb09e4b50168d710aae5",
+   "s": 14900
+  },
+  {
+   "p": "shared/fonts/latin-400.woff2",
+   "h": "e846a3aa9fd67bbc09e2ecef4e3f74577fae05053815636a21eb77d06533f062",
+   "s": 14420
+  },
+  {
+   "p": "shared/fonts/latin-500.woff2",
+   "h": "c555ffb8c674e5919b3fc2be46724fca0da8036e4b5b08245089b2ba1d7db2ef",
+   "s": 14976
+  },
+  {
+   "p": "shared/fonts/latin-600.woff2",
+   "h": "d6318c6fc4b259ecad6c62f16b8ece2ed62e7e3a12da66920a67b2994be4260e",
+   "s": 15084
+  },
+  {
+   "p": "shared/fonts/latin-700.woff2",
+   "h": "35fe80e4cad469d60ed5b63485556b2719143e09cfdecc1f247f5fb2215c336f",
+   "s": 14976
+  },
+  {
+   "p": "shared/vendor/nacl.js",
+   "h": "89d88fe957e08cf509dfd5a290d1e1984fd961e176e8103028159f42b5829c3f",
+   "s": 18763
+  },
+  {
+   "p": "tools/cut/index.html",
+   "h": "12c9d722818332a92e1d58be8a2a298fbd6474ae5d28dcd8c7814b7e9a34d8c6",
+   "s": 16482
+  },
+  {
+   "p": "tools/cut/assets/flags/LICENSE-flag-icons.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  },
+  {
+   "p": "tools/cut/assets/flags/gb.svg",
+   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
+   "s": 479
+  },
+  {
+   "p": "tools/cut/assets/flags/sa.svg",
+   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
+   "s": 9968
+  },
+  {
+   "p": "tools/cut/css/style.css",
+   "h": "39a3b93ae87416668366877bd1b595168549855b10b4ec22bf266f48d06d8575",
+   "s": 30368
+  },
+  {
+   "p": "tools/cut/js/app.js",
+   "h": "ac7d2926a00c5c71352768dec93581a7ee0b915d8fe0cd8cca4e6561b1f50c2f",
+   "s": 48167
+  },
+  {
+   "p": "tools/cut/js/bridge.js",
+   "h": "c11ab2af4b6277683f2a04829a7f51d38486189699526557e5e3bfb4f65cf20f",
+   "s": 5542
+  },
+  {
+   "p": "tools/cut/js/i18n.js",
+   "h": "85f1044b315dd26aa758dc6c98b663ef315ae2e43c9988a786ac0a8a0f15dfac",
+   "s": 17570
+  },
+  {
+   "p": "tools/cut/js/wave.js",
+   "h": "52cc8304d3d3408db605691a2ac2ce18e1d2f1a6bbd45fefe093e76b24b0f060",
+   "s": 24798
+  },
+  {
+   "p": "tools/cut/js/engine/detect.js",
+   "h": "ac7e98e5133711f22e5d3b08b7322d472b8770077e93f64965ff37333061c995",
+   "s": 8091
+  },
+  {
+   "p": "tools/cut/js/engine/pipeline.js",
+   "h": "195b265d97f68c5395c09f9bc2425107e76f63dcea69553d8348957368ac7300",
+   "s": 4250
+  },
+  {
+   "p": "tools/cut/js/engine/wav.js",
+   "h": "92df5ce2dbccc4d85a88b384208b223a81c989a130d305000daef625e6a6140f",
+   "s": 10996
+  },
+  {
+   "p": "tools/cut/js/lib/CSInterface.js",
+   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
+   "s": 42759
+  },
+  {
+   "p": "tools/cut/jsx/host.jsx",
+   "h": "c65de3503a8f83529bf3422d4dbeb09a3cfd5a0d4412fddc51cb81a565d3d5ac",
+   "s": 47908
+  },
+  {
+   "p": "tools/cut/presets/cc_wav_mono_16k.epr",
+   "h": "79362410444098bcec52660331ff496c9c9e02d7db661af8132959726ea58c02",
+   "s": 27274
+  },
+  {
+   "p": "tools/look/index.html",
+   "h": "0403862edf72507fdf71b4e4014ccb9d0c553183b98c56711f40978ea8bd6e3d",
+   "s": 10440
+  },
+  {
+   "p": "tools/look/assets/flags/LICENSE-flag-icons.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  },
+  {
+   "p": "tools/look/assets/flags/gb.svg",
+   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
+   "s": 479
+  },
+  {
+   "p": "tools/look/assets/flags/sa.svg",
+   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
+   "s": 9968
+  },
+  {
+   "p": "tools/look/css/style.css",
+   "h": "ccc92f23bc3e1f2154392dbeb958a0331563537cd78a736fa5b97f322cbbd700",
+   "s": 22705
+  },
+  {
+   "p": "tools/look/js/app.js",
+   "h": "c81ead371fc98b0a53cf3d4d1fa1b86595cd45ec70f14d486a871909280c13e2",
+   "s": 28586
+  },
+  {
+   "p": "tools/look/js/bridge.js",
+   "h": "8836fa05eb428105ed1e5ddfb7b56c70a969a53b017df0219b9c846c371f42a0",
+   "s": 9355
+  },
+  {
+   "p": "tools/look/js/history.js",
+   "h": "cd1d0bd9f664120b244f37e06b1e891d954212ba2712315a10608d45a19e5cda",
+   "s": 4759
+  },
+  {
+   "p": "tools/look/js/i18n.js",
+   "h": "8adfe120fc5cfb1181709e5eeba728ed17bfabd863ba1f3deb5b6b107f32c035",
+   "s": 12986
+  },
+  {
+   "p": "tools/look/js/icons.js",
+   "h": "10b4db77976543699b3110d4192b1fd3856ee8b35210a16b80697fbe57ab997f",
+   "s": 5756
+  },
+  {
+   "p": "tools/look/js/engine/colorspace.js",
+   "h": "0b778e218941999b3773626c68c938816c12acd0a3bc48e5bfa0e933789ed675",
+   "s": 4923
+  },
+  {
+   "p": "tools/look/js/engine/logs.js",
+   "h": "777f26d0d4d9e4b7e816d99fa5df26fc2ee5a836991ed2738a0df1ad8b4f1010",
+   "s": 7699
+  },
+  {
+   "p": "tools/look/js/engine/look.js",
+   "h": "cf46d016dab18526eb458fe98ffa10eb4eb656f6dfd2ea03689df66a947450ab",
+   "s": 15301
+  },
+  {
+   "p": "tools/look/js/engine/lut.js",
+   "h": "87234f2dca4a6758a06a658f925871828917e43ed62158bde6e98906b567aab0",
+   "s": 5392
+  },
+  {
+   "p": "tools/look/js/engine/verify.js",
+   "h": "1228f9989382264e5fc2fa88d9c0f00522050596f479a9bfe8f75bd8e511bb06",
+   "s": 2768
+  },
+  {
+   "p": "tools/look/js/lib/CSInterface.js",
+   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
+   "s": 42759
+  },
+  {
+   "p": "tools/look/jsx/host.jsx",
+   "h": "421d9f47c6549338c9fa91e4a8c68fc2631cb503372924386de26df01305cc9b",
+   "s": 14075
+  },
+  {
+   "p": "tools/subs/index.html",
+   "h": "24d66bdef57d21cfa90ef83a00157a6798d3ab06c086ca6ae61013c9f0ad8734",
+   "s": 14617
+  },
+  {
+   "p": "tools/subs/assets/flags/LICENSE-flag-icons.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  },
+  {
+   "p": "tools/subs/assets/flags/gb.svg",
+   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
+   "s": 479
+  },
+  {
+   "p": "tools/subs/assets/flags/sa.svg",
+   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
+   "s": 9968
+  },
+  {
+   "p": "tools/subs/assets/fonts/catalog.js",
+   "h": "746c1455ac77f929f3bb349eb0ca2965c24c6e4975c9549a4f17d574f4450fb6",
+   "s": 1812
+  },
+  {
+   "p": "tools/subs/assets/fonts/fonts.css",
+   "h": "3895b44ac0da6b8545504b6906918f45e291735bf3e1a278cdb145d9d64585eb",
+   "s": 118388
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/OFL.txt",
+   "h": "491200f67c5d48f10cf090b6a86a61abc1e3ab9c496e43e6787ffb5601a43e34",
+   "s": 4389
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-100.woff2",
+   "h": "713071db92de20bca2ac8ed5c27050d2f58446032e69903d6007d505937f9fb4",
+   "s": 12176
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-200.woff2",
+   "h": "b26196c34da5d544962a3ed72b50952cedd3245bd2f84b4601f5cf6b407aee1e",
+   "s": 12796
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-300.woff2",
+   "h": "3f1b192ae38badab198cce40ce0e216ff6fb058925234a547cb0ec5d9772362a",
+   "s": 13020
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-400.woff2",
+   "h": "12b6fcccf51efd01b70e9c477e1d411b3eb14f90e1f109181fda12b24b27c019",
+   "s": 12500
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-500.woff2",
+   "h": "376f66859ed36d83fb43bd1ca8b0a89bd1ebe88002b1abc35917a6baa61263bb",
+   "s": 13040
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-600.woff2",
+   "h": "73aaa55f3a3dd4fd524a7c7ee38355c14de74f8fce9de9450856012506a220cf",
+   "s": 13164
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-700.woff2",
+   "h": "dce0b86c40a96ffbeedbe24d2ea6e358749b6590fe1e016a109558e8240c90c7",
+   "s": 13224
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-800.woff2",
+   "h": "cde4d421c4fef8b983740b42fad009beb3b39680e2446437c8f4787053a6e300",
+   "s": 13092
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/arabic-900.woff2",
+   "h": "7256ac7f66f0e32a1251b0075140b0b0ac6c658fc3308b2fa2fd7c78927755f6",
+   "s": 12692
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-100.woff2",
+   "h": "db9c1643cfdb195f6aab8bb9242b003f3c7e4ade9958ec1b3b44c050a9e966ab",
+   "s": 12376
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-200.woff2",
+   "h": "460cd7e42d3fd2373531deca6671dbe0a4fb4aa6f6d93206f50a1f57c10c8f88",
+   "s": 12964
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-300.woff2",
+   "h": "62a31834da2119d8e306d6c8416397beccf430607a0b87cf54903f6cf4c4d6d6",
+   "s": 13060
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-400.woff2",
+   "h": "82215db8ea654708d92829ecca96f33dff5c7f571ba76e6902abc7e93f4127e4",
+   "s": 12816
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-500.woff2",
+   "h": "6c5f18eb6c680061135d9d417d13d8f142edc0779ee6c7635b5e85eb664b9cde",
+   "s": 13160
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-600.woff2",
+   "h": "89da8554698ca09884b53a465bece84c45fac99ce0c220267232a2f69d238bf0",
+   "s": 13184
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-700.woff2",
+   "h": "b9162e96620b03b5da49fa6d5c0b68834942659481d7be10dbff7895b38da3bc",
+   "s": 13220
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-800.woff2",
+   "h": "16c668298056f66f596e29be7ae326e832c4632eda6720e8d25a67d9a4dac8f1",
+   "s": 13092
+  },
+  {
+   "p": "tools/subs/assets/fonts/alexandria/latin-900.woff2",
+   "h": "0745c43ec52f3292f99e3b0a75894815c1a3fd6e865b5df6f66b14329df4b60a",
+   "s": 12668
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/OFL.txt",
+   "h": "527a26ccdf0549b85bbea54d0d20c203561763603d50c47293804d37e6bc4f33",
+   "s": 4572
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/arabic-300.woff2",
+   "h": "1b7794f88e09f36029717dd5ac89214c02a0bdfef74f5ca7ebdf0cf6a837794b",
+   "s": 29564
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/arabic-400.woff2",
+   "h": "530903c9168cfc13d3ef363b71c042d5c887476c4454a91223309465ae89c87f",
+   "s": 31672
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/arabic-700.woff2",
+   "h": "006fba6fe32a900c60f154cc9e2e142bf075078dc97a94715dd9f1f5d4e4421e",
+   "s": 32912
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/arabic-800.woff2",
+   "h": "7acac6ae3ea4d4eeb7c9b636856c46274f5904e02caff83a545d75ebb9754faf",
+   "s": 33328
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/latin-300.woff2",
+   "h": "8c793a2860f2e5be6a37f13641e060bd9ee7d0322146b867c9ecc66675296cf5",
+   "s": 18292
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/latin-400.woff2",
+   "h": "6f289856f002502ea9cc6aa85c2fd509f8aa6c3a17b5adf08f2ccc148cfeea4f",
+   "s": 17468
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/latin-700.woff2",
+   "h": "53706a39de7c9d9b74032b0af6549cf9809e3f98b343ea5b054a25e10b1c2e7a",
+   "s": 17392
+  },
+  {
+   "p": "tools/subs/assets/fonts/almarai/latin-800.woff2",
+   "h": "7f9acc49f37d11319a44ecf80edb205f11cffddcb3013a0bbbc6af46dcf12b9c",
+   "s": 19280
+  },
+  {
+   "p": "tools/subs/assets/fonts/amiri/OFL.txt",
+   "h": "1833b55414d413b07e5b4ea64710c2832ad4cb2a24484d30febdf992819b09ed",
+   "s": 4690
+  },
+  {
+   "p": "tools/subs/assets/fonts/amiri/arabic-400.woff2",
+   "h": "9abf8a10b4a2f27b698740522c9beec9ded7728aeef0738ac0d6e175bf6249d7",
+   "s": 108560
+  },
+  {
+   "p": "tools/subs/assets/fonts/amiri/arabic-700.woff2",
+   "h": "c775d9f8c3a7cf0d0c2bb5246dd699e8c09bf6f8758e1be0b98939331b18bcce",
+   "s": 99968
+  },
+  {
+   "p": "tools/subs/assets/fonts/amiri/latin-400.woff2",
+   "h": "d600850a2b0f3d862559d0bb040bca877e0f75cf9ee71a893bbd5089a224e3cd",
+   "s": 19544
+  },
+  {
+   "p": "tools/subs/assets/fonts/amiri/latin-700.woff2",
+   "h": "f53eb332acb23ec7e09e2487909c56cf841d649c970084d6a74d82aa9534f737",
+   "s": 20300
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/OFL.txt",
+   "h": "273d4bb4d30d7f7011adfa11ee858b1d70a6b1f94cae89e6fa261ed8f1b8839a",
+   "s": 4380
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/arabic-400.woff2",
+   "h": "682fdfad2063e96973b36606d9b6e94d9d6a4153564379a1429c12850f23552a",
+   "s": 21044
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/arabic-500.woff2",
+   "h": "5f476ba56772e824df4caf07f317bda4010bd42fe5b22479dd4ada1e4f762814",
+   "s": 22324
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/arabic-600.woff2",
+   "h": "e9685b9852e1460d8ac8de11845c2907473344d8a063ce1f78cb4073741a1cd3",
+   "s": 22344
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/arabic-700.woff2",
+   "h": "d14d2500adfe6d1e2b78962e2131e5aa61cecf3e66cd2d4f6cb1a728fff97880",
+   "s": 22276
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/arabic-800.woff2",
+   "h": "6607c57381fb866acfab32bf8683c09f5fc3d810d39f20261bae8d661b4ad44f",
+   "s": 21080
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/latin-400.woff2",
+   "h": "8835535f62dc67d7fed1217e8ce1bd5867e5a9830da2be3e1ea457455ae3488e",
+   "s": 20204
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/latin-500.woff2",
+   "h": "b3102aec0150a584ed2c10fc474e7534582f4e9faa5fca63ad12b375d9551c70",
+   "s": 20616
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/latin-600.woff2",
+   "h": "f107df76650e6276e2406fb92ac64206940b525e7b0834ac51c83f9b9b206b04",
+   "s": 20640
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/latin-700.woff2",
+   "h": "2b14379a28bd7e3dcb803c79ea94768f9a292e1f7ae0adf5323e62bb2f255591",
+   "s": 20600
+  },
+  {
+   "p": "tools/subs/assets/fonts/baloo-bhaijaan-2/latin-800.woff2",
+   "h": "e23687948b255f58f5f31263669e67214b565a71165949549156dd808a96a42a",
+   "s": 19848
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/OFL.txt",
+   "h": "aa2b13bf0770c59a7fb7a3b793a7df5162c9cb5ad540ec81b0c0c1385946845d",
+   "s": 4379
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-200.woff2",
+   "h": "fbecd1b3e215cdd1509141b48c9c288299ae43f67cc720b444048b8a092d30b0",
+   "s": 13004
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-300.woff2",
+   "h": "a6951c6de3c5b0558aaa5ff311a437ba27c829242350c4133ee0dc00fddd5c42",
+   "s": 13476
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-400.woff2",
+   "h": "1b36945f5f6a3d1fed3783999b887d0c56cfd66a41a04212a28aa79abbdff0e1",
+   "s": 13292
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-500.woff2",
+   "h": "8bd9b6b3bdb2207f92921690f7c9edf7354e8fd69242cbd38be4ae9ebae25021",
+   "s": 13892
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-600.woff2",
+   "h": "621909d2e4c8720d3af3a74028556956d343baaa5be48c47a0ad406607fc6515",
+   "s": 13896
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-700.woff2",
+   "h": "673212b4908a9a6366ad6beb8a8a58c91bc3cb7e6cc4802b315a240c2dd80eb9",
+   "s": 13952
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-800.woff2",
+   "h": "ba5febcd1f64ca49060a110276ea847e43a1d1e9c1ef554edaf65b2c0429194a",
+   "s": 13888
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/arabic-900.woff2",
+   "h": "0260e5d40766ea0d2cde27055c0056a3fc7b8bbb79e0fc708fdb908d70b952d0",
+   "s": 14020
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-200.woff2",
+   "h": "c868d52bb955fd677b6ba1e9fdd2fb7ad82cb2620bd9b31ed84c8beb647c4266",
+   "s": 14580
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-300.woff2",
+   "h": "1675147c5b13beeb367fce350cf86b7dfc1eb68a305dea98f35ecf609f2ae4de",
+   "s": 14808
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-400.woff2",
+   "h": "1e12ba8a71e04bed2e7d75c3bb3f147b8650888a6a4ccd56c12931601ec3afe6",
+   "s": 15016
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-500.woff2",
+   "h": "023bd040cf6a95c01b388ac6d05e7da1b52dc7bfc98d2f362f5a75fcb0fd59de",
+   "s": 15236
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-600.woff2",
+   "h": "7212d7c4943af5388b90cd38e18343c16782f40988616d0596f769c515b71018",
+   "s": 15280
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-700.woff2",
+   "h": "c174069a5fe05b9a60a058a4d35553fbba7c5207ae979e8fcde5ebc4dacce5a0",
+   "s": 15284
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-800.woff2",
+   "h": "6ed8549a606ad21113e05f26a7996f19a4b462a48012f39e5c95e40c458a3b0a",
+   "s": 15320
+  },
+  {
+   "p": "tools/subs/assets/fonts/cairo/latin-900.woff2",
+   "h": "3cf51437d7bc8d0d7badc0e72b25074627049156a931a7d414d3f854c95d32a6",
+   "s": 15240
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/OFL.txt",
+   "h": "1fba06f1720c6609df808d4618f34bae55c47613cda0d1cddee392de787a42b3",
+   "s": 4384
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-200.woff2",
+   "h": "ca591005cee40e3c9fe90ad4df81ef1fd52c342c41b263e17d1d727d27f5d670",
+   "s": 11332
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-300.woff2",
+   "h": "865f0e555912959891c83000f6a575ca0b2d75844890acdadeffb0abe7af746f",
+   "s": 11244
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-400.woff2",
+   "h": "94f8d19e8934652b575b1382b521b053b686a68dcd31b0ec0e84dd60c0f5d38c",
+   "s": 10900
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-500.woff2",
+   "h": "78616b8fa451def239b3f0c0ed92d963589038fe3a04a0453444091fcf3b5cb7",
+   "s": 11288
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-600.woff2",
+   "h": "c2169e26ea3818f0b8751a45d9b76fcfe4cd178e540bd2f64152365ceecfd609",
+   "s": 11400
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-700.woff2",
+   "h": "4b3ade5ae457b79c65923ffccc3cc842a5d6ad0ee425e7fdabbfec1aad3bcacb",
+   "s": 11320
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/arabic-800.woff2",
+   "h": "6ba974c014d922f15eb07e42d1605bba046cd2b36e1a68489a8ed3ac102b1587",
+   "s": 11076
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-200.woff2",
+   "h": "affb9f867b72dc2b76fb6e63016fb33d02dfa76fb475663e938d1524dd30495a",
+   "s": 10124
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-300.woff2",
+   "h": "27f8553e41f088bbf045f5defd9387e49fa5d7bb7fcd4090aa87c8487e146779",
+   "s": 10180
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-400.woff2",
+   "h": "7f0ba165df2963164dcb3afcc6b731d5dc0030262f04bbd825c1bf036f9067b9",
+   "s": 10012
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-500.woff2",
+   "h": "aac4eb60b1ee445f8c72092ed9a6a3400a9858a393b0d9c41fe5dee2d57a62d3",
+   "s": 10228
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-600.woff2",
+   "h": "aaedece9cbf4f2a54992db2e6e44cbd9b1781bbc94624136688385d938422989",
+   "s": 10400
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-700.woff2",
+   "h": "815914aac3f462b25e8aa0de59ac0612f8fe0d1fe6f4bf5784e5fe74018ac063",
+   "s": 10332
+  },
+  {
+   "p": "tools/subs/assets/fonts/changa/latin-800.woff2",
+   "h": "4aca1bad3a93974952cbd8403694fc84537ec38d15e0311ec21b6e04969c74f9",
+   "s": 10080
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/OFL.txt",
+   "h": "629addc96c58661f8edf8301500ed947a1c7867784ce76d2f0b0134c97408fce",
+   "s": 4389
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/arabic-400.woff2",
+   "h": "1132f86f15bd538d7072e4ae4db3a64fe036ad05d6780d9d78b588f127b23d5f",
+   "s": 12016
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/arabic-500.woff2",
+   "h": "5b11eac550d69a6299bc983b3c66d640f992d8c736b81e334bdaf0c6ce712bb1",
+   "s": 12876
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/arabic-600.woff2",
+   "h": "e20c4e05192c754e1f391ede017192e31be935c8b55e4ad4f25b9f309bc76697",
+   "s": 12916
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/arabic-700.woff2",
+   "h": "c4e333be8a1cc44153d960d7072d1b07b858f9a63ace05ec314dbfbf6609b1b5",
+   "s": 12212
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/latin-400.woff2",
+   "h": "cc0f2239cf4f4492915b5c7258c5df12fac5721797803962ffd4ea8e3b369ce5",
+   "s": 13680
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/latin-500.woff2",
+   "h": "15df1e091b2bff0d1d481b02240734308df16635133d4f7558eb876ffd401542",
+   "s": 14180
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/latin-600.woff2",
+   "h": "db21563d08d1780b3b6bbfb79c8118cc1b52814c678ee2d45979aa354eca9a9b",
+   "s": 14192
+  },
+  {
+   "p": "tools/subs/assets/fonts/el-messiri/latin-700.woff2",
+   "h": "81db2a64f20f5065f9a684e63de1e55ed140274837b38c8ce4e7c166746e8b59",
+   "s": 13956
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/OFL.txt",
+   "h": "1c32ddc3fc6efd167cdcbe475195287f2dc26ed1a4c92fbe31c87ceaffe44f98",
+   "s": 4808
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-100.woff2",
+   "h": "b42250d693ed778072349ebb15f5ee88f9e362630a3d3bae889912d352604be8",
+   "s": 43452
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-200.woff2",
+   "h": "2578ef8f697ede9023f0e9c8b1147a9cfc4d8a92ce44a41504aa9c0ea5f5572b",
+   "s": 45456
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-300.woff2",
+   "h": "441410df8013ca6c9a732c0497bb65aa6c9fc4abeb917b907a38fabe44263e2c",
+   "s": 45048
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-400.woff2",
+   "h": "6010e7fd0dce5d527583951750728cbe3c895efbd16aa0f809ab8c824878c9d8",
+   "s": 42848
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-500.woff2",
+   "h": "90aef64fea9794f232332e907d45810ab268d1a11721340025eba2a2cdb36d5c",
+   "s": 45296
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-600.woff2",
+   "h": "16734a5adb27b0f363e566cbbeacec480da0dc0baa19c8f0053251c2e2bc0eac",
+   "s": 45688
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/arabic-700.woff2",
+   "h": "04c730b4292731ccedadd5bd80756124364ae4923895145d9cd7b1f28e443de1",
+   "s": 44280
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-100.woff2",
+   "h": "50bbbda77a7de7f48887a6d90092dbdb64a2d073a78922f8a94c4b3e1d150b0a",
+   "s": 19548
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-200.woff2",
+   "h": "74205e5808cde9ad2bcd80b17b5d0d213e78921ba7a06a7119b0897c659912e1",
+   "s": 20484
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-300.woff2",
+   "h": "dde6d3b23792b89c365f557d8af5fac776118517e1aa20921a3e0ed67b1d7ef8",
+   "s": 20284
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-400.woff2",
+   "h": "9ed8dcb02e6c7246de4c120295fafa39a7bb73085f4951a4524a07dc911069f2",
+   "s": 19164
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-500.woff2",
+   "h": "be6a3b2e37f3ad67aa822a55ce356d28c416331c97530a1ec076c2118240ca2d",
+   "s": 20088
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-600.woff2",
+   "h": "63f4757271e403f7baec0862f284ffaa4560ea6096ba9fe8bc6e585ca656e724",
+   "s": 20500
+  },
+  {
+   "p": "tools/subs/assets/fonts/ibm-plex-sans-arabic/latin-700.woff2",
+   "h": "ae2d59f91ecf9f7ed279e4a1fc1a9da8170fb0ce5b9152917a8f759033f5777c",
+   "s": 19504
+  },
+  {
+   "p": "tools/subs/assets/fonts/lalezar/OFL.txt",
+   "h": "20e0312119bbd1a4131195811928878de5bcb893b5572cc535010aa3a0899d96",
+   "s": 4382
+  },
+  {
+   "p": "tools/subs/assets/fonts/lalezar/arabic-400.woff2",
+   "h": "661cc9e7a8587ed75167fb58907ee8a016b9c95fedf9a78d0fa94f6250116af7",
+   "s": 52128
+  },
+  {
+   "p": "tools/subs/assets/fonts/lalezar/latin-400.woff2",
+   "h": "226ae39f5275dcfee3c298317d16bdd20dbc81186b9935151c782ee6e354b6ae",
+   "s": 16572
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/OFL.txt",
+   "h": "64a0aca7ba4a35a92e519c4de47f420c9f900c30acdbca2316aac870d71ac399",
+   "s": 4385
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/arabic-300.woff2",
+   "h": "2bb394dcc832b05b11ae4b83472123bc7c1d5617cf69f097b47a61b1b24672ab",
+   "s": 13448
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/arabic-400.woff2",
+   "h": "75b90e8257a111f85105f8a74f1eae894093d8bc5dae488b5242a5e5f0115c32",
+   "s": 14176
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/arabic-500.woff2",
+   "h": "0935236d2ea8a5b1f2a28dcaa9355e75890794ae662413a866aff79b30916f1a",
+   "s": 14884
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/arabic-600.woff2",
+   "h": "f79c96e8de0bde396bdbaf6f590d87807187840ecc5a56a1c4a71d551d131658",
+   "s": 14796
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/arabic-700.woff2",
+   "h": "506a65d8c70f6b2ae3e620a254e84317c5ce809d2519cb941a19bb802162845d",
+   "s": 13712
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/latin-300.woff2",
+   "h": "98356fb166fb28d7d1d1293b3ac94aff3df1599b45844a40baa8f774d8acf050",
+   "s": 15064
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/latin-400.woff2",
+   "h": "aa7873fc53f686462598e185697a3fa71fc1fb8fcec8de4806b5818cbbcbde1e",
+   "s": 15160
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/latin-500.woff2",
+   "h": "8915e51bb39746b184e5fe307b194b263108d331aabf29e4ffc70f1f25d1d340",
+   "s": 15300
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/latin-600.woff2",
+   "h": "ccac5a7dc4b17d0887ce58b5853da76048e5f8127a8688a303f62a9eb78d6e7b",
+   "s": 15268
+  },
+  {
+   "p": "tools/subs/assets/fonts/lemonada/latin-700.woff2",
+   "h": "1c082f4467528d014f7f1d353c4be29c4364d4559c41817a1a3760ba8220a1ee",
+   "s": 14768
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/OFL.txt",
+   "h": "0086ef81b17105a5c77220838ed7ab181890a2b67c50fb43a6d494dc1ebe215a",
+   "s": 4417
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-200.woff2",
+   "h": "2b455c731fe8cf679643987745ca76df923d1bdca9d04a4910a1941add9bfbc7",
+   "s": 11176
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-300.woff2",
+   "h": "967624210c25290ea91a08afcdcdf757abf0637028092bae6b8c9098e9aa632f",
+   "s": 11660
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-400.woff2",
+   "h": "dc8782ab6ae6c435d2932c36f11bd434d082c56943c2472ee7a546c0c52f4aa3",
+   "s": 11316
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-500.woff2",
+   "h": "ef224493b41622f2f911df9920f2a9aef5733a4e9e4888fa3f37306aefd70904",
+   "s": 11804
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-600.woff2",
+   "h": "eea7a1460da70770a9e402b813d190bb6e783f4776c753757647c15ec375f9e3",
+   "s": 11952
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-700.woff2",
+   "h": "35f2f13847dc65750ee0d9b2b9f55514c399b9d1ce62404be7d3faf266d9e19f",
+   "s": 11804
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-800.woff2",
+   "h": "205c35b506bcb30b25f33a6de77f9002a383038b8b4c365154595c5c5aaf1abb",
+   "s": 11900
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/arabic-900.woff2",
+   "h": "6cce9613bd1240639ccf9b024a1d6043f48e746e8c17f8f02d76d4b6e637180d",
+   "s": 11296
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-200.woff2",
+   "h": "df272c29785037dc8cc0bff74ad7a235d392c3286f5c7be32340e2bc72f6a614",
+   "s": 11324
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-300.woff2",
+   "h": "fb422edb1ad9f35fa1b2e071c4abf7b23dd4649e35b8732cb2fc5612ad2d5ecd",
+   "s": 11704
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-400.woff2",
+   "h": "85a76ca521c8f57ac0bf2e1347b0b2824969d28dfb606b0aa94973fa4dc7795e",
+   "s": 11664
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-500.woff2",
+   "h": "81c777a2ef24525043d8686675bdf513961474665c75b2650735d6ae97a442e8",
+   "s": 11728
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-600.woff2",
+   "h": "17e3f14ce7fc7fb96b6579d8572e3dbbf7ca84ed3a55f6968af4d9e347b2174e",
+   "s": 11776
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-700.woff2",
+   "h": "8753b0d56aed045530b9c0f9307256e375a35fc600e1c87571b78904c88b73ff",
+   "s": 11760
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-800.woff2",
+   "h": "bda108bfd50679c643426d8edaaccfdbc4a714b36ec81116a2eed4a52dd16515",
+   "s": 11720
+  },
+  {
+   "p": "tools/subs/assets/fonts/mada/latin-900.woff2",
+   "h": "7516217e59f6f787d2badc9a757acfe1e81122f54b2b123422019052b56d6ea1",
+   "s": 11168
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/OFL.txt",
+   "h": "0efe4e46a8ed128ba546a5ac3a333351e7f17ce8825a4fac4f36bfdb982f2fd9",
+   "s": 4383
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/arabic-300.woff2",
+   "h": "ebd5a9c7072c0739ce43ad2ce22e9cb827e4209a891fd3f4fea21375a2813a16",
+   "s": 15448
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/arabic-400.woff2",
+   "h": "242aa67c2afc68a67c33d78a970bdef8efbe50ef905f86b3562ef2edd4367309",
+   "s": 16288
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/arabic-500.woff2",
+   "h": "340217f3a6c77e836e0b5265d38b58f72aca80d2d22f86b9b3621e73af5bfc07",
+   "s": 16040
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/arabic-600.woff2",
+   "h": "a2e4e095c5c89e24c7d004e4d847f57213a2dcc61046e4c552e3403385286e2a",
+   "s": 16316
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/arabic-700.woff2",
+   "h": "4bfd783519a3e301c50595a1f207a1a8457592a3f27016b6fe33cdc1d2f963da",
+   "s": 15460
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/latin-300.woff2",
+   "h": "fe97eafc886fec6873d267f4f0e6810090e4fe9af70c9f9d00bea08ea1b44b16",
+   "s": 14944
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/latin-400.woff2",
+   "h": "4978185a2b00dd335978ebc7068c9525aaad66eb34bcce4bd3049bbfdbbe29e1",
+   "s": 15784
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/latin-500.woff2",
+   "h": "540f5c953ed7cc6c0c5ae00f9c0ff3c386b18a0cd987a5848a2a938902da6891",
+   "s": 15624
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/latin-600.woff2",
+   "h": "ea351bde10522e32e035c8f1628459576239aa04bd462ce52bf4c0cf55d3b2b1",
+   "s": 15788
+  },
+  {
+   "p": "tools/subs/assets/fonts/marhey/latin-700.woff2",
+   "h": "433a954a301690046fd7f507653195677fe2684ac6f48916ddb1677eb13d372a",
+   "s": 15096
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/OFL.txt",
+   "h": "631533375088e28d798f82977538c4f7219740de80569f24007efda3632945c6",
+   "s": 4355
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-100.woff2",
+   "h": "07c242b80661c0529ffb434f5356661788ede03b33d3aa7ae488563515323f68",
+   "s": 44064
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-200.woff2",
+   "h": "60b00a5ee759c4d4e7dd70dfcbb2ad74bed94a55d9ea9e46790d4ace60f756f3",
+   "s": 45588
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-300.woff2",
+   "h": "db7707e572cb4952789757870caf1f437af1dce1dde52cf8df6bbd2f8fe729dc",
+   "s": 45528
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-400.woff2",
+   "h": "d287128ffedd6cab026665c63e580d6fa397fbc47286fa47edd446482cffc5e5",
+   "s": 43940
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-500.woff2",
+   "h": "4f4ac23c4e3e4d7bd907630fdbf5689da2c05d115fc76546b93919b27ea6d731",
+   "s": 47396
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-600.woff2",
+   "h": "2273ed03fcd74389f3527b2f64b4d131cca308be76b50b11a85858df47bcd226",
+   "s": 47416
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-700.woff2",
+   "h": "c964525ff0ef5e1005c41f68fcb8937da8bad92cffc51a6464c20cf470b532a5",
+   "s": 43872
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-800.woff2",
+   "h": "25eee9d3e8475bf4045b9cdd51a02931ef05bca31b2a797cfb2fcebfc7ff69d7",
+   "s": 46184
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/arabic-900.woff2",
+   "h": "0ab79ff91a8caef89b9b2dd5a0e047faafd28178124a9de60324b50137107ba8",
+   "s": 45448
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-100.woff2",
+   "h": "7fc05a48405fc5573788ac3de56483d3937ce0627fefb529935d6d90e9c207eb",
+   "s": 10356
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-200.woff2",
+   "h": "57fdc005ea0ea7c65313d042f6c454903d443e4f08f030d9dae8f27d9e1a20dc",
+   "s": 10532
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-300.woff2",
+   "h": "d7f2919d8adcf0f10ccb45e6f47e0179831f861251513110089c53e1a5576817",
+   "s": 10584
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-400.woff2",
+   "h": "fc19e68a1020e106099eb6d53a5adcee74329043b42c755c0d1c0f78a96a21a1",
+   "s": 10448
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-500.woff2",
+   "h": "998c85aa03a04f6df42c5d0fc959c64306c46ac2f9c8266c33e03129f64adeb6",
+   "s": 10572
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-600.woff2",
+   "h": "c347879a7bf417d4dadc912460b3437c0b1f09cb261e184abda8d657a322a2d2",
+   "s": 10468
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-700.woff2",
+   "h": "d096450fc5f521ae97ce715d616bbfe6a29b65f09fdac114ff2a967477592fac",
+   "s": 10384
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-800.woff2",
+   "h": "1c7f22e9dbf8d75f1f7179107c203000c50919c67ba78d3972fb3837c2782d7e",
+   "s": 10584
+  },
+  {
+   "p": "tools/subs/assets/fonts/noto-kufi-arabic/latin-900.woff2",
+   "h": "357bd6f3225ef217a5827cc72eac85b72e749226f06f4abeec1241e4ef5cebe7",
+   "s": 10456
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/OFL.txt",
+   "h": "3c9ee4cebc80a5fbdffbdbee28290ce0d3f359dbf4262fec4f80f6eb81a67ff7",
+   "s": 4392
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-200.woff2",
+   "h": "202c5ed9080e6b268a201ff50c7a0da30493b0200d70466cc279b964a1370943",
+   "s": 10268
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-300.woff2",
+   "h": "747389ffc2f4e42897bdc89cbfd646e167045a1ba920e019a9fbcbe876597b59",
+   "s": 10328
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-400.woff2",
+   "h": "2c23706a72ee0b7d4624679dbfb0dde263638c307e2a1a5280b0bfcb985ac691",
+   "s": 9776
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-500.woff2",
+   "h": "5e3d5d429fd4f903a6ffa88f7183d6643b9122fff439a7181c52f2e8216b4807",
+   "s": 10452
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-600.woff2",
+   "h": "39fb881337d3851641a90884a0ef4666ab426627bb03871cd03f875b16b1bb54",
+   "s": 10404
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/arabic-700.woff2",
+   "h": "eb35ca966ffdecae54bfa1216bc4b0611e2939e66cb551924d24d9747e0d7283",
+   "s": 10360
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-200.woff2",
+   "h": "21566d011b99e7ad1ed01fb6c14037bab16e8ff20ce5b6e2d05bf5f77a8bebc1",
+   "s": 14848
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-300.woff2",
+   "h": "0ec0bc33917bf11df7bd5ffcc09e5f010d0d8628f332eb09e4b50168d710aae5",
+   "s": 14900
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-400.woff2",
+   "h": "e846a3aa9fd67bbc09e2ecef4e3f74577fae05053815636a21eb77d06533f062",
+   "s": 14420
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-500.woff2",
+   "h": "c555ffb8c674e5919b3fc2be46724fca0da8036e4b5b08245089b2ba1d7db2ef",
+   "s": 14976
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-600.woff2",
+   "h": "d6318c6fc4b259ecad6c62f16b8ece2ed62e7e3a12da66920a67b2994be4260e",
+   "s": 15084
+  },
+  {
+   "p": "tools/subs/assets/fonts/readex-pro/latin-700.woff2",
+   "h": "35fe80e4cad469d60ed5b63485556b2719143e09cfdecc1f247f5fb2215c336f",
+   "s": 14976
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/OFL.txt",
+   "h": "4acf8b5c574cab02c3e270d18ede94b72e66928024ea9ee072b05eb03fe01c6e",
+   "s": 4393
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/arabic-400.woff2",
+   "h": "eae8038d7ebbe29d4a6e2bb1942e8b7e1688767dcf6d8af4f1474f5c73f47e08",
+   "s": 8948
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/arabic-500.woff2",
+   "h": "474d6088df966006402c3a9aceaf9775c3525ac84974b82131b345b92a8a351c",
+   "s": 9232
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/arabic-600.woff2",
+   "h": "f74548fa37c5736246a6a4bb480c606b764f65051843a09b6262d2b9457b8dff",
+   "s": 9228
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/arabic-700.woff2",
+   "h": "83476ed9efbae512f34a50166f9b992584674e14045bea4d1da698e4ae64a661",
+   "s": 9092
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/latin-400.woff2",
+   "h": "289b5fb554af190c8f7ace7dabff4c54d4e88a51a92f798ee30f8c1e25fc68e2",
+   "s": 12056
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/latin-500.woff2",
+   "h": "4520efa2ccae45e6afea97dafbbc832d16237c6f424abf7a775c20913c60f383",
+   "s": 12128
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/latin-600.woff2",
+   "h": "ed76b6795d8a246daac5f410c95942e2aceb84ac4cfc1dfc36be1e83f4207383",
+   "s": 12180
+  },
+  {
+   "p": "tools/subs/assets/fonts/reem-kufi/latin-700.woff2",
+   "h": "ac8ec5e8f22704ec3d441440bc00b5ee7cc3b6ac39d5d433df9b434d66e08533",
+   "s": 11776
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/OFL.txt",
+   "h": "46a250495a963b0b84f2736c0185d0e3af8df9d23427bd425b92a8ece020283c",
+   "s": 4486
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-300.woff2",
+   "h": "c7037f04365f698204b52357a1a04c4cc88bf59d7d04dc72371ae930283bdbbf",
+   "s": 15740
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-400.woff2",
+   "h": "1e1a701be3e361cc048e788a09cf16ac7e051f15e2dcd43c45433ab1e5e03d10",
+   "s": 17400
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-500.woff2",
+   "h": "d6477ecd14242ac2a8b2063067f53340ad0efb4d0ad1fadcec77a53e39290799",
+   "s": 17692
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-600.woff2",
+   "h": "f60c6ef1b75cff9cf94fd00f896a8ba2f411bbe7599b5fbb5569103aac1575a7",
+   "s": 17496
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-700.woff2",
+   "h": "5cab633c7644d8683dd78ca3fd63d05fa9ee2cc57b3401df7af6fcb62c83d4fa",
+   "s": 17660
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-800.woff2",
+   "h": "f24bb6923ffc4c30414fa0c9de946c0ff2c138cd749eebdfa7054e897c0eac6d",
+   "s": 17564
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/arabic-900.woff2",
+   "h": "bd8c4ce6b60dc7eb25ed8050b079fa529fe8f337a5ed4c0f141404e3197d725b",
+   "s": 15956
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-300.woff2",
+   "h": "0e5f00fa0d53d31d213370e03af3899e809f04a921760c94a1825a376d971864",
+   "s": 17556
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-400.woff2",
+   "h": "82ac0e78285c43d0cd203427c57ab30fb07b18f8e6166045f729442eb1abfa26",
+   "s": 18936
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-500.woff2",
+   "h": "54ad302324aa8000449efd8643186deb46777f0ca4d97f10deb9333536933613",
+   "s": 19036
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-600.woff2",
+   "h": "6182043a20faf3fe1a8f0e2c7c964009e11de5e09852617fef3517cbf3c35513",
+   "s": 19060
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-700.woff2",
+   "h": "e423f8ae1668156addf5e32f1056d5b22b5b113a9a23afd364df84a6fa88602d",
+   "s": 19112
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-800.woff2",
+   "h": "8329d791ea5bc0ec67b2a01465a751e37f6699fc14ef45baac618c0b7c0789b3",
+   "s": 19060
+  },
+  {
+   "p": "tools/subs/assets/fonts/rubik/latin-900.woff2",
+   "h": "9ab80489aea97335ef86ea6d7386e5ffbf57a2abeeaea8da6f84c694c87792ad",
+   "s": 17820
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/OFL.txt",
+   "h": "18aabf190848725e2576eefb5c29ba06aac1029d02132252a7f312eac2e50cf3",
+   "s": 4314
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-200.woff2",
+   "h": "3f3204106adc577617aad93ea0485407e5737aa45d140c5e030342d26523f04d",
+   "s": 8992
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-300.woff2",
+   "h": "5d193428e0bb76ca068ded1de74c6365adf14390d69dba944061ff6969a72977",
+   "s": 8296
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-400.woff2",
+   "h": "6c9081fd00db08800850fa7d214593aa94992be5159e97557aa60197252cb95a",
+   "s": 8932
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-500.woff2",
+   "h": "4255019c1cd986f7cda7869df69baf72730d61304ae14baba4acfeb13085da54",
+   "s": 8940
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-700.woff2",
+   "h": "fa5e72326681abee3a4952be582e1c2c2abb27932ef262610c078ce89541f919",
+   "s": 9024
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-800.woff2",
+   "h": "5fa525682b4805d95c59943bc4405b993dc9e028fd93cb96f4b50911f3b428b7",
+   "s": 9448
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/arabic-900.woff2",
+   "h": "4d7f3fca4a75b2bd4291bf1b8c2fddfd86170993938a8a9b436fc0d7ec9ae3ae",
+   "s": 8700
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-200.woff2",
+   "h": "350afd4fd9191d2a31296497562cc15ca32b71e8436c18b3c926845d4735d7e8",
+   "s": 9720
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-300.woff2",
+   "h": "d2c657214a232704251c3ad2733fefde88159c61e9b30b424502acabd6ff7427",
+   "s": 9896
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-400.woff2",
+   "h": "b081f7bf790678b56a2c0502651d6873cbabc09e78fe40655df15f918b1e369b",
+   "s": 10256
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-500.woff2",
+   "h": "9986de5db80ec050300f1cea25d651a5779ae62b91a39b5667ac23d0c7668cbb",
+   "s": 9900
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-700.woff2",
+   "h": "de8f431c146ab1feb612cb7ced0842ae5c4e2f12067d13db0badeca73977200b",
+   "s": 9996
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-800.woff2",
+   "h": "00241262004f96088a827ad4c5d423dbbc0648224e1cd990e5e5ff8e912157c9",
+   "s": 10584
+  },
+  {
+   "p": "tools/subs/assets/fonts/tajawal/latin-900.woff2",
+   "h": "518d9efed800bdd33e0b5b09b2fe59debfff6656e5ea6e3b7169b26cbad269bc",
+   "s": 10224
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/OFL.txt",
+   "h": "e6f4ce7b6c830d5a25a4f8ac777c267cd7d3c180bc2a7150ca57cbb9b280c4b7",
+   "s": 4390
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-100.woff2",
+   "h": "a55a1c4c44845ace4669d73e6a0c59b234e8d6dd3820b40de27358b746e60a5b",
+   "s": 20952
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-200.woff2",
+   "h": "02987936614cfc4d89d71278155199f7565e913f28157e20f85c3ca6daca509d",
+   "s": 21456
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-300.woff2",
+   "h": "7d5b104b7b71f0b8ee0b46bda9cbe0c598f59849567b2378c473df6b6c9e21ec",
+   "s": 21700
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-400.woff2",
+   "h": "e31830d3a52e0259b176326385d82bc469581a9898046300de46e5c00f6b7064",
+   "s": 21088
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-500.woff2",
+   "h": "d3bc3b18900b56552fe1e02f899a22a4fc34203f6fb65218d482afaa6deb46a0",
+   "s": 21792
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-600.woff2",
+   "h": "98a9ca6ced63728b3b407877eda9896ccc9d88e3fc19a469e4e590cc40499605",
+   "s": 21792
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-700.woff2",
+   "h": "aa79f9419fa0f5efcf301158b7405d188c4d434c86c32efad1e8669752feb344",
+   "s": 21728
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-800.woff2",
+   "h": "63d5a16d0e9741a61628af09df781d4419010ec098445c7b236d6ba4da300f16",
+   "s": 21816
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/arabic-900.woff2",
+   "h": "d944ad60e47cf2aa8bec49ed7d8c1bcafc4ab30c887446c967f6baa58f1f7274",
+   "s": 21256
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-100.woff2",
+   "h": "0c4472c782039ee062e7ee62bff2ea93a0c476fd059f531006fadbdd5c4210cd",
+   "s": 15832
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-200.woff2",
+   "h": "1f83046c70eb7de15268e912acff611314ac9f539509bf4f55b8de5234f26ae5",
+   "s": 16188
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-300.woff2",
+   "h": "d58a595f5c326e7a667f2fc36de9342f193bfca7781efa3100c5084f19d7e9d2",
+   "s": 16288
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-400.woff2",
+   "h": "a650d62e37f036d53367b383e7c723c2efd426baf74ee8ccb95b634974955f49",
+   "s": 16068
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-500.woff2",
+   "h": "2068010db5eca825c06ed04c20eb6f675f4903aa12a74815040b19934c93c1cf",
+   "s": 16356
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-600.woff2",
+   "h": "502567cbd09bcf7037b66e84ab84eb792d6cd95f3f351dfcade4c63ef678c300",
+   "s": 16328
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-700.woff2",
+   "h": "a1d13d1cf4cd1ec6af4623ccdacff9cc7beedd6d9cbc4944b56faf59da95478b",
+   "s": 16420
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-800.woff2",
+   "h": "c2694ad9e553d900c5cc3b64a063cef42ce7714f3518ebb73fe9b82334f3194f",
+   "s": 16360
+  },
+  {
+   "p": "tools/subs/assets/fonts/vazirmatn/latin-900.woff2",
+   "h": "165780b47556f6cc30b7b94d51e8bf66d55b831128c5cc0584e717b9f23cc9d0",
+   "s": 16152
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/OFL.txt",
+   "h": "6002ad82bdc406a7755c2379ca2d1fe3deb3ff2f4d1b6aaf37ca59204f60d57c",
+   "s": 5050
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-200.woff2",
+   "h": "513da4f225cbc1165e439a0e4c89ea9f0f1700fbfc90e8d90180f9e59c6e449c",
+   "s": 27924
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-300.woff2",
+   "h": "55aaab4fe8fc4d88512f1a8c222323dd4b2905b46dd3e59dd482afefdbfa6b80",
+   "s": 29868
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-400.woff2",
+   "h": "c88c951eaccee149f1c77627871c072abd928db76e1867213ed58c8d4e197ea7",
+   "s": 29908
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-700.woff2",
+   "h": "223acac06d8d59c10a2bbd71a42cf7d70917875122b88f2ca7395773fe42ba54",
+   "s": 29616
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-800.woff2",
+   "h": "c3faf20b9541323ecc41887c62f54c854aef1e407c95bb23e8bf8aceb809a47d",
+   "s": 30120
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/arabic-900.woff2",
+   "h": "feddc581180c78b8a2d7209a322cee67d118b196ce64f8a93ff9982199a64060",
+   "s": 30176
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-200.woff2",
+   "h": "12656d8d0ebb656dfe30cb442f931b6a684a31e98ddecc0561493ae6fee5afcd",
+   "s": 20712
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-300.woff2",
+   "h": "b82e685cb94990be96e1d9b2483b030a766f5584a40259df4425853d285e5c1e",
+   "s": 20688
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-400.woff2",
+   "h": "639db307264be456e9cd2bec14141fca234a2d41f8384de25591759cce1e4839",
+   "s": 20852
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-700.woff2",
+   "h": "ffb9144e4a5424f00c55a3146d384ed5d81e71593d0d2c24cd4c8eb41aa5f510",
+   "s": 21156
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-800.woff2",
+   "h": "bea4b45eecf70254bfbd0eabfb29575b5f75bd4a7313ed8ddb0115f786a81e24",
+   "s": 20788
+  },
+  {
+   "p": "tools/subs/assets/fonts/zain/latin-900.woff2",
+   "h": "01842f9c20faeee8b19b94abc011bd0c9949f09f24cfd551669d15f1ea65f4c0",
+   "s": 21432
+  },
+  {
+   "p": "tools/subs/css/style.css",
+   "h": "7bf1e2f60d858f54f896794381a0074c09980d4fb17180669cd1657605fdc395",
+   "s": 31820
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/bin/whisper-cli",
+   "h": "7d86d4faa7d00095087ff2fd4f78e4cf17ffec50726e4b65cf010d0cc934edc8",
+   "s": 863264
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libc++.1.dylib",
+   "h": "d452b5aa703e32b736c35328dfce31d4852c167b8d64b2bdecf235d74ac8b5ec",
+   "s": 1152256
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libggml-base.0.dylib",
+   "h": "bff5b1158480179f8928b72a6ba398e604ef779de2b1dd7731475ceeeb4ba71a",
+   "s": 753920
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libggml-blas.0.dylib",
+   "h": "5de5aaca416ec4368ded43d0954d6bbb26374e82c02d2b4e7339dff3c7576cae",
+   "s": 77120
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libggml-cpu.0.dylib",
+   "h": "a32d836e1b59c71a7144935504fa1799c9f979bc7ef142e8b32be9c429d9d31b",
+   "s": 830640
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libggml-metal.0.dylib",
+   "h": "fa756789956560a0ad5ec69e03f06cf7b37298603d218255ed61d7cf92283786",
+   "s": 912368
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libggml.0.dylib",
+   "h": "951bbce83013491bab3c9cb0a1764487fc0648cbc631554a0d5457fcfa4ffc82",
+   "s": 94640
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libomp.dylib",
+   "h": "015ce6ce40691aaa793fcab7517701e95672aee255c11db0ba5adb1cdb15eacd",
+   "s": 844912
+  },
+  {
+   "p": "tools/subs/engine/mac-arm64/lib/libwhisper.1.dylib",
+   "h": "1fa8c9be3a2fd3c2787cf78271b62149f823b12c0839b2078e5af17e39b5d1f1",
+   "s": 459904
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/bin/whisper-cli",
+   "h": "52d0c0cdfd3000708e6b59c5d20b6c8bdd5e4ddc87102a35cade8f8ded05b22d",
+   "s": 916032
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libc++.1.dylib",
+   "h": "996ed309660b46b90a1a1555ca2c632e3f610541b9e8b06ea5c9770d9c2e009f",
+   "s": 1108768
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libggml-base.0.dylib",
+   "h": "a9a50e30853a7ffa06921cc007af521f6339dfc065f1ac691d68c5e3e8f844c1",
+   "s": 775520
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libggml-blas.0.dylib",
+   "h": "41a3156a5ee02117bfe8ed8bf9b5f37c4a8c5b164cf7cf0b6078cd2c226586e9",
+   "s": 56752
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libggml-cpu.0.dylib",
+   "h": "4581bb0d8a7d048d3eee2d7edcdfb5e5f5f98df9ff112ace10df670d6c620d69",
+   "s": 1032304
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libggml.0.dylib",
+   "h": "4c3fd14953124a59ff972ff422d77570940aeca97120fc2fb126302ab88311d0",
+   "s": 65840
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libomp.dylib",
+   "h": "deb6a0bbf001f9b57476ce9b52a8ac78aa70720c4cbf7189f6c549dd1db001b9",
+   "s": 857008
+  },
+  {
+   "p": "tools/subs/engine/mac-x64/lib/libwhisper.1.dylib",
+   "h": "cb1da7029ede782c335e7c0501ef23fa159ea445ddbcf6f533482f7bdbd83d83",
+   "s": 475408
+  },
+  {
+   "p": "tools/subs/js/app.js",
+   "h": "5752f19068f9a69bb324936047c77904ae579f1eef12f1a382b709cdb55c785c",
+   "s": 27102
+  },
+  {
+   "p": "tools/subs/js/bridge.js",
+   "h": "5666ff1a8037623301943af54d4e8f25dd8d2ff929c037a01efb2ded628e47f0",
+   "s": 8296
+  },
+  {
+   "p": "tools/subs/js/design.js",
+   "h": "337eebee5d13caf1249b050396d8e5b34d2da577d33dc3488f5ff928606b55b8",
+   "s": 30409
+  },
+  {
+   "p": "tools/subs/js/edit.js",
+   "h": "c9ead517d0f49d97f6d04dbe8159b4b56523c7a3e84463c6b3bbd525348e5a6d",
+   "s": 9477
+  },
+  {
+   "p": "tools/subs/js/history.js",
+   "h": "375931995d80b74ce4eb91d654a6e8f2699d69ee3bf4ca210915b0d99add0a7e",
+   "s": 6206
+  },
+  {
+   "p": "tools/subs/js/i18n.js",
+   "h": "1e150a4dcdf89d56f16fcee19e90076441b8cb6db4ae6b897f327675f20e7561",
+   "s": 20458
+  },
+  {
+   "p": "tools/subs/js/icons.js",
+   "h": "5a738afb7b014bce03cce1c15167cf2a73f09fcb97ab1d9bead246ba5442c6c7",
+   "s": 12925
+  },
+  {
+   "p": "tools/subs/js/engine/asr.js",
+   "h": "faa44f570363b677f79c40f4b9c91cc5a2e33df9aede276cb56f1f088ab2833a",
+   "s": 4420
+  },
+  {
+   "p": "tools/subs/js/engine/captions.js",
+   "h": "0efbda0cd1be94e80e06088ab4aeb413a451e1ab246e36fa555cfa63f2bab034",
+   "s": 21695
+  },
+  {
+   "p": "tools/subs/js/engine/export.js",
+   "h": "a330efb1a62a8f08b6c3bcb7a36ea70b47f9c304417ce8fa95cde52c9bdf52ce",
+   "s": 3856
+  },
+  {
+   "p": "tools/subs/js/engine/fonts.js",
+   "h": "1e2c87b8a18e9f2be44ad2f5102335769caa1c28830a9aa8c97126f6aa78325c",
+   "s": 10363
+  },
+  {
+   "p": "tools/subs/js/engine/models.js",
+   "h": "49105130704ed9fb12547e9b65f98dc168c7c0a697fa6bf9a4421753f40723a7",
+   "s": 7266
+  },
+  {
+   "p": "tools/subs/js/engine/mov.js",
+   "h": "02a0be4c8e950e977c4f05df8aa07a1c7633c5c8dd95ce3c46d9adb30373e1d8",
+   "s": 15855
+  },
+  {
+   "p": "tools/subs/js/engine/place.js",
+   "h": "3554b20dfae7e6a5a5459874e1e355ca201e25fe12bb0d9855f1a2b73d315381",
+   "s": 2843
+  },
+  {
+   "p": "tools/subs/js/engine/render.js",
+   "h": "f819f720f02f631d2d65ccb9863abe334bf7b7e6b6505da661a6ad4ee6e392cc",
+   "s": 16681
+  },
+  {
+   "p": "tools/subs/js/engine/runner.js",
+   "h": "34a5b648decb0dd191c69f77cb5147c0df4271c43755b8c3c7c1295e3b1d057c",
+   "s": 9580
+  },
+  {
+   "p": "tools/subs/js/engine/sfx.js",
+   "h": "476433ace0c2cc2d99779812b6ca3337d6c8d964786c73ff51694a5db0834910",
+   "s": 3233
+  },
+  {
+   "p": "tools/subs/js/engine/wav.js",
+   "h": "8f46e243bac5348edcb191d14403d0ff0c38a0b798126de1ad86d6e9bd0d1bb2",
+   "s": 10996
+  },
+  {
+   "p": "tools/subs/js/engine/words.js",
+   "h": "4a5f471682dc3d2d9831ac2aca41ab8c27beda2f2a1cbe32db72aa8dbbb334b2",
+   "s": 10343
+  },
+  {
+   "p": "tools/subs/js/lib/CSInterface.js",
+   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
+   "s": 42759
+  },
+  {
+   "p": "tools/subs/jsx/host.jsx",
+   "h": "b2e2fc1dfd06c03e19ae521effe0f55fb31ce4a0e2c9b36488d52eb2e7d39790",
+   "s": 34747
+  },
+  {
+   "p": "tools/subs/presets/cc_wav_mono_16k.epr",
+   "h": "79362410444098bcec52660331ff496c9c9e02d7db661af8132959726ea58c02",
+   "s": 27274
+  },
+  {
+   "p": "tools/sync/index.html",
+   "h": "8eedd536ac8c606b4a296bb526b51eeb8bed06612859e92baa3766b4c6052433",
+   "s": 3364
+  },
+  {
+   "p": "tools/sync/css/app.css",
+   "h": "2fb4f254f87f6bcce1c7deb416f484001dbc5caf66b93a0a3a214358a29379aa",
+   "s": 26255
+  },
+  {
+   "p": "tools/sync/img/logo.svg",
+   "h": "5eec24099f6c4a23e045e29d68d99f1fb31eed577cca0d817809c2591258d13a",
+   "s": 718
+  },
+  {
+   "p": "tools/sync/img/flags/gb.svg",
+   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
+   "s": 479
+  },
+  {
+   "p": "tools/sync/img/flags/sa.svg",
+   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
+   "s": 9968
+  },
+  {
+   "p": "tools/sync/js/app.js",
+   "h": "3fe4dfb5a4f19e2acdf7c1c4aec44b5ebab1cfd5a3f6ef2634e9629d1d63ced7",
+   "s": 36680
+  },
+  {
+   "p": "tools/sync/js/bridge.js",
+   "h": "7e9d4fc29c098e080e3edc4712b05e21e9974dbad7ab09b75cc8e7716a319a4c",
+   "s": 3084
+  },
+  {
+   "p": "tools/sync/js/i18n.js",
+   "h": "bab740064af66a33abf1f2d2f847830ff5f99969e105cda646fc61c8fab8f1a0",
+   "s": 21296
+  },
+  {
+   "p": "tools/sync/js/icons.js",
+   "h": "48645577b37fa8647018c50ff7a9279217360c1b07a8264044ec1aeb3c27a421",
+   "s": 2321
+  },
+  {
+   "p": "tools/sync/js/pipeline.js",
+   "h": "cd3914d9a53690cdf055ecd4e13fb1971e644b21a84937d197a283b768b66b65",
+   "s": 13201
+  },
+  {
+   "p": "tools/sync/js/engine/audio.js",
+   "h": "c240aa3eb3774f125192427b84ae521e2de4c25f25571c8341716846714671ce",
+   "s": 15015
+  },
+  {
+   "p": "tools/sync/js/engine/fft.js",
+   "h": "712508b12ea73924b67e2d5b952fe5f473a40ef3ca87bb57c8c28e85d19f681e",
+   "s": 5712
+  },
+  {
+   "p": "tools/sync/js/engine/layout.js",
+   "h": "6c7f40244d3b98f38f238bcfd71ef51d007e40cdf0e34b6c7440128e1fed7b67",
+   "s": 19024
+  },
+  {
+   "p": "tools/sync/js/engine/sync.js",
+   "h": "88ccd75c46823f32fdb5b54b8bddfa494f95322b1781fdc6bd8d74ea596aca6b",
+   "s": 21618
+  },
+  {
+   "p": "tools/sync/js/lib/CSInterface.js",
+   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
+   "s": 42759
+  },
+  {
+   "p": "tools/sync/jsx/host.jsx",
+   "h": "a8b4b055def9d9899c10351c1b6e59f183d3d99b502efb2dfb87abb1d615ffb0",
+   "s": 29290
+  },
+  {
+   "p": "tools/sync/licenses/flag-icons-MIT.txt",
+   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
+   "s": 1087
+  }
+ ]
+}

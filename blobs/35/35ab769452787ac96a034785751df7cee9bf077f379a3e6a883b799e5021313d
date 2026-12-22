@@ -1,0 +1,137 @@
+/*
+ * Creative Tools — activation codes.
+ *
+ * A code is "CT" + base58( payload | signature ), signed with SELF's Ed25519 key (only the Code Maker has the private half).
+ *   payload: [0] version 1 · [1..6] id · [7..8] issued day · [9..10] last day (0 = no end) · [11] flags · [12..] name (UTF-8)
+ *   Days count from 2026-01-01 (UTC). The signature covers "CTL1" + payload.
+ * Codes are checked here, on the computer, with no internet. A code can still be stopped: the updates repository has
+ * licenses/revoked.json ({ ids: [...], names: [...] }), which the home screen reads when it checks for updates.
+ * Needs window.nacl (shared/vendor/nacl.js) loaded first.
+ */
+(function (root) {
+  'use strict';
+  var PUBLIC_KEY = 'hOUDcTEvH8wENDog4nOWUAwZLG93qOcYaJ6FGqvjAfs=';
+  var EPOCH = Date.UTC(2026, 0, 1), DAY = 86400000;
+  var B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var DOMAIN = [67, 84, 76, 49];   // "CTL1"
+  var MAX_NAME = 48;
+
+  function nacl() { return root.nacl; }
+  function b64(s) {
+    if (typeof root.atob === 'function') { var bin = root.atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+    return new Uint8Array(Buffer.from(s, 'base64'));
+  }
+  var PUB = null;
+  function pub() { return PUB || (PUB = b64(PUBLIC_KEY)); }
+
+  function b58decode(s) {
+    var bytes = [0], i, j, c, carry;
+    for (i = 0; i < s.length; i++) {
+      c = B58.indexOf(s.charAt(i)); if (c < 0) return null;
+      carry = c;
+      for (j = 0; j < bytes.length; j++) { carry += bytes[j] * 58; bytes[j] = carry & 255; carry >>= 8; }
+      while (carry) { bytes.push(carry & 255); carry >>= 8; }
+    }
+    for (i = 0; i < s.length && s.charAt(i) === '1'; i++) bytes.push(0);
+    return new Uint8Array(bytes.reverse());
+  }
+  function b58encode(u8) {
+    var digits = [0], i, j, carry, out = '';
+    for (i = 0; i < u8.length; i++) {
+      carry = u8[i];
+      for (j = 0; j < digits.length; j++) { carry += digits[j] << 8; digits[j] = carry % 58; carry = (carry / 58) | 0; }
+      while (carry) { digits.push(carry % 58); carry = (carry / 58) | 0; }
+    }
+    for (i = 0; i < u8.length && u8[i] === 0; i++) out += '1';
+    for (j = digits.length - 1; j >= 0; j--) out += B58.charAt(digits[j]);
+    return out;
+  }
+
+  function utf8(s) {
+    if (typeof root.TextEncoder === 'function') return new root.TextEncoder().encode(s);
+    var e = unescape(encodeURIComponent(s)), o = new Uint8Array(e.length);
+    for (var i = 0; i < e.length; i++) o[i] = e.charCodeAt(i);
+    return o;
+  }
+  function fromUtf8(u8) {
+    try { if (typeof root.TextDecoder === 'function') return new root.TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { return null; }
+    var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+    try { return decodeURIComponent(escape(s)); } catch (e2) { return null; }
+  }
+  function hex(u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16); return s; }
+
+  /** Drops spaces, line breaks and invisible direction marks that WhatsApp and RTL text boxes add around a pasted code. */
+  function clean(code) {
+    return String(code || '').replace(/[\s\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff"'«»“”]/g, '');
+  }
+  /** Same spelling of a name always gives the same key, so a name can be stopped without listing the name itself. */
+  function nameKey(name) {
+    var n = String(name || '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return hex(nacl().hash(utf8(n)).subarray(0, 8));
+  }
+
+  function message(payload) { var m = new Uint8Array(DOMAIN.length + payload.length); m.set(DOMAIN, 0); m.set(payload, DOMAIN.length); return m; }
+  function day(u8, i) { return (u8[i] << 8) | u8[i + 1]; }
+
+  /** Reads a code without trusting it. null when it isn't a Creative Tools code at all. */
+  function parse(code) {
+    var c = clean(code);
+    if (c.slice(0, 2) !== 'CT') return null;
+    var all = b58decode(c.slice(2));
+    if (!all || all.length < 12 + 1 + 64 || all.length > 12 + MAX_NAME + 64 || all[0] !== 1) return null;
+    var payload = all.subarray(0, all.length - 64), sig = all.subarray(all.length - 64);
+    var name = fromUtf8(payload.subarray(12));
+    if (name === null) return null;
+    var issued = day(payload, 7), last = day(payload, 9);
+    return { code: c, id: hex(payload.subarray(1, 7)), name: name, issued: EPOCH + issued * DAY, ends: last ? EPOCH + (last + 1) * DAY : 0,
+      lastDay: last ? EPOCH + last * DAY : 0, payload: payload, sig: sig };
+  }
+
+  /**
+   * Is this code good on this computer now?
+   *   { ok, reason: 'none'|'bad'|'ended'|'stopped'|'nolib', name, id, issued, ends, lastDay, code }
+   * revoked: the stopped list last read from the updates repository ({ ids, names }), if any.
+   */
+  function check(code, revoked, now) {
+    if (!code) return { ok: false, reason: 'none' };
+    if (!nacl() || !nacl().sign) return { ok: false, reason: 'nolib' };
+    var p = parse(code);
+    if (!p) return { ok: false, reason: 'bad' };
+    var good = false;
+    try { good = nacl().sign.detached.verify(message(p.payload), p.sig, pub()); } catch (e) { good = false; }
+    var out = { ok: false, reason: 'bad', name: p.name, id: p.id, issued: p.issued, ends: p.ends, lastDay: p.lastDay, code: p.code };
+    if (!good) return out;
+    var r = revoked || {};
+    if ((r.ids && r.ids.indexOf(p.id) >= 0) || (r.names && r.names.indexOf(nameKey(p.name)) >= 0)) { out.reason = 'stopped'; return out; }
+    if (p.ends && (now || Date.now()) >= p.ends) { out.reason = 'ended'; return out; }
+    out.ok = true; out.reason = '';
+    return out;
+  }
+
+  /**
+   * Makes a code. Only the Code Maker and the codes tool call this: it needs the private key's 32-byte seed.
+   *   o: { name, lastDay (ms, 0 or missing = no end), issued (ms, default now), id (6 bytes, default random) }
+   */
+  function make(seed, o) {
+    var name = String(o.name || '').replace(/\s+/g, ' ').trim(), nb = utf8(name);
+    if (!name) throw new Error('A code needs a name.');
+    if (nb.length > MAX_NAME) throw new Error('The name is too long for a code (' + nb.length + ' of ' + MAX_NAME + ' bytes).');
+    var issued = Math.max(0, Math.floor(((o.issued || Date.now()) - EPOCH) / DAY));
+    var last = o.lastDay ? Math.floor((o.lastDay - EPOCH) / DAY) : 0;
+    if (o.lastDay && last < issued) throw new Error('The last day is before today.');
+    if (last > 65535) throw new Error('The last day is too far away.');
+    var id = o.id || nacl().randomBytes(6);
+    var payload = new Uint8Array(12 + nb.length);
+    payload[0] = 1; payload.set(id, 1);
+    payload[7] = issued >> 8; payload[8] = issued & 255; payload[9] = last >> 8; payload[10] = last & 255; payload[11] = 0;
+    payload.set(nb, 12);
+    var kp = nacl().sign.keyPair.fromSeed(seed);
+    if (hex(kp.publicKey) !== hex(pub())) throw new Error('This key does not belong to Creative Tools.');
+    var sig = nacl().sign.detached(message(payload), kp.secretKey);
+    var all = new Uint8Array(payload.length + 64); all.set(payload, 0); all.set(sig, payload.length);
+    return 'CT' + b58encode(all);
+  }
+
+  var api = { check: check, parse: parse, clean: clean, nameKey: nameKey, make: make, b64: b64, PUBLIC_KEY: PUBLIC_KEY };
+  root.CT_LICENSE = api;
+})(typeof window !== 'undefined' ? window : globalThis);

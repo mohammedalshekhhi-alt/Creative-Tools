@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Creative Tools</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="shared/ct.css">
+  <link rel="stylesheet" href="css/home.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar home-bar">
+      <span class="ct-mark" aria-label="Creative Tools"><span class="a">Creative</span> <span class="b">Tools</span></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ruler" aria-hidden="true"></div>
+
+    <main class="scroll">
+      <div class="upd" id="upd" role="status" hidden></div>
+      <section class="gate" id="gate" hidden aria-labelledby="gateTitle">
+        <h1 class="ct-gh gate-t" id="gateTitle"></h1>
+        <p class="gate-p" id="gateText"></p>
+        <label class="gate-box ct-vf" for="code">
+          <textarea id="code" rows="3" dir="ltr" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea>
+        </label>
+        <p class="gate-err" id="gateErr" role="alert" hidden></p>
+        <div class="gate-row">
+          <button type="button" class="gate-go" id="gateGo"></button>
+          <button type="button" class="gate-back" id="gateBack" hidden></button>
+        </div>
+        <p class="gate-help" id="gateHelp"></p>
+      </section>
+      <div class="list" id="list"></div>
+    </main>
+
+    <footer class="foot"><button class="licbtn" id="lic" type="button" hidden></button><button class="verbtn" id="ver" type="button"></button></footer>
+  </div>
+
+  <script src="js/lib/CSInterface.js"></script>
+  <script src="shared/vendor/nacl.js"></script>
+  <script src="shared/license.js"></script>
+  <script src="shared/ct.js"></script>
+  <script src="shared/tools.js"></script>
+  <script src="shared/updater.js"></script>
+  <script src="js/glyphs.js"></script>
+  <script src="js/home.js"></script>
+</body>
+</html>
