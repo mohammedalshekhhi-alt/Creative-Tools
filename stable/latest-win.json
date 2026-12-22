@@ -1,15 +1,15 @@
 {
- "version": "1.2.0",
+ "version": "1.2.1",
  "date": "2026-12-22",
  "notes": {
-  "ar": "Creative Tools صار يحتاج كود تفعيل. الصق الكود اللي وصلك من SELF في الشاشة الرئيسية.",
-  "en": "Creative Tools now needs an activation code. Paste the code you got from SELF on the home screen."
+  "ar": "Creative Tools صار يحتاج كود تفعيل: الصق الكود اللي وصلك في الشاشة الرئيسية.",
+  "en": "Creative Tools now needs an activation code: paste the code you were given on the home screen."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "e9375cfcde0c5d234bd5e3ef9f3608eecd40e430509b958e98712324afc55557",
+   "h": "d01df6b849f442cb304ac53d9dc80d607e203bdbe8320bcd3680d5ed5379359a",
    "s": 2390
   },
   {
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "11be2a8ed2160a27073074eabc6cb617692942196546dd45544b22a211270826",
-   "s": 19108
+   "h": "94b22382b0100e938f626bacac96ba0d1bbcc71b92a6655d3768986cc61b6538",
+   "s": 19116
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -94,8 +94,8 @@
   },
   {
    "p": "shared/ct.css",
-   "h": "6d11b59debff11c1fef3a942ec1638dffe5a414dc709c461e43a020ebe120bf6",
-   "s": 11573
+   "h": "bfb612f828d041ec04150d383d42019faa07885b59a03c2418a510d2beaaf6ec",
+   "s": 11565
   },
   {
    "p": "shared/ct.js",
@@ -104,8 +104,8 @@
   },
   {
    "p": "shared/license.js",
-   "h": "35ab769452787ac96a034785751df7cee9bf077f379a3e6a883b799e5021313d",
-   "s": 7428
+   "h": "41e009ab5d0e74c8d7a229bdae4128c4a8213d45fc6a3ba421207d8a99c8f5e1",
+   "s": 7440
   },
   {
    "p": "shared/tools.js",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "e2e3416c028ab6208a60323ab0cd716901a6b5017b05b64d103211e878b8eb73",
+   "h": "a39f8a492facc191d72b67bb628ff82b4242ab527a17056e709f937e681f5f19",
    "s": 44
   },
   {
@@ -1789,8 +1789,8 @@
   },
   {
    "p": "tools/sync/js/engine/audio.js",
-   "h": "c240aa3eb3774f125192427b84ae521e2de4c25f25571c8341716846714671ce",
-   "s": 15015
+   "h": "bb0f3c0300a0c5656e1fa3152364fcd1c080ec0704db1d7d963e722c1a1ba3f3",
+   "s": 15089
   },
   {
    "p": "tools/sync/js/engine/fft.js",
