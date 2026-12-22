@@ -1,0 +1,216 @@
+/*
+ * Creative Tools — activation codes.
+ *
+ * A code is "CT" + base58( payload | signature ), signed with the Creative Tools Ed25519 key (only the Code Maker has the private half).
+ *   version 2 (from 1.3.0, one computer): [0] 2 · [1..6] id · [7..8] issued day · [9..10] last day (0 = no end) · [11] flags
+ *                                         · [12..18] the computer (55 bits) · [19..] name (UTF-8)
+ *   version 1 (1.2.x, any computer):      the same without [12..18]. From 1.3.0 a version-1 code only keeps working on the
+ *                                         computer it was already activated on (the caller says so with legacy: true).
+ *   Days count from 2026-01-01 (UTC). The signature covers "CTL1" + payload.
+ * The computer's number ("XXXX-XXXX-XXXX", 11 base32 characters + 1 check character) comes from the machine's own id
+ * (Windows MachineGuid, Mac IOPlatformUUID), hashed, so it says nothing about the machine.
+ * Codes are checked here, on the computer, with no internet. A code can still be stopped: the updates repository has
+ * licenses/revoked.json ({ ids: [...], names: [...] }), which the home screen reads when it checks for updates.
+ * Needs window.nacl (shared/vendor/nacl.js) loaded first.
+ */
+(function (root) {
+  'use strict';
+  var PUBLIC_KEY = 'hOUDcTEvH8wENDog4nOWUAwZLG93qOcYaJ6FGqvjAfs=';
+  var EPOCH = Date.UTC(2026, 0, 1), DAY = 86400000;
+  var B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+  var DOMAIN = [67, 84, 76, 49];   // "CTL1"
+  var MAX_NAME = 48, DEV = 7, CROCK = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+  function nacl() { return root.nacl; }
+  function b64(s) {
+    if (typeof root.atob === 'function') { var bin = root.atob(s), out = new Uint8Array(bin.length); for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; }
+    return new Uint8Array(Buffer.from(s, 'base64'));
+  }
+  var PUB = null;
+  function pub() { return PUB || (PUB = b64(PUBLIC_KEY)); }
+
+  function b58decode(s) {
+    var bytes = [0], i, j, c, carry;
+    for (i = 0; i < s.length; i++) {
+      c = B58.indexOf(s.charAt(i)); if (c < 0) return null;
+      carry = c;
+      for (j = 0; j < bytes.length; j++) { carry += bytes[j] * 58; bytes[j] = carry & 255; carry >>= 8; }
+      while (carry) { bytes.push(carry & 255); carry >>= 8; }
+    }
+    for (i = 0; i < s.length && s.charAt(i) === '1'; i++) bytes.push(0);
+    return new Uint8Array(bytes.reverse());
+  }
+  function b58encode(u8) {
+    var digits = [0], i, j, carry, out = '';
+    for (i = 0; i < u8.length; i++) {
+      carry = u8[i];
+      for (j = 0; j < digits.length; j++) { carry += digits[j] << 8; digits[j] = carry % 58; carry = (carry / 58) | 0; }
+      while (carry) { digits.push(carry % 58); carry = (carry / 58) | 0; }
+    }
+    for (i = 0; i < u8.length && u8[i] === 0; i++) out += '1';
+    for (j = digits.length - 1; j >= 0; j--) out += B58.charAt(digits[j]);
+    return out;
+  }
+
+  function utf8(s) {
+    if (typeof root.TextEncoder === 'function') return new root.TextEncoder().encode(s);
+    var e = unescape(encodeURIComponent(s)), o = new Uint8Array(e.length);
+    for (var i = 0; i < e.length; i++) o[i] = e.charCodeAt(i);
+    return o;
+  }
+  function fromUtf8(u8) {
+    try { if (typeof root.TextDecoder === 'function') return new root.TextDecoder('utf-8', { fatal: true }).decode(u8); } catch (e) { return null; }
+    var s = ''; for (var i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+    try { return decodeURIComponent(escape(s)); } catch (e2) { return null; }
+  }
+  function hex(u8) { var s = ''; for (var i = 0; i < u8.length; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16); return s; }
+
+  /** Drops spaces, line breaks and invisible direction marks that WhatsApp and RTL text boxes add around a pasted code. */
+  function clean(code) {
+    return String(code || '').replace(/[\s\u00a0\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff"'«»“”]/g, '');
+  }
+  /** Same spelling of a name always gives the same key, so a name can be stopped without listing the name itself. */
+  function nameKey(name) {
+    var n = String(name || '').replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return hex(nacl().hash(utf8(n)).subarray(0, 8));
+  }
+
+  // ---- the computer
+  /** 7 bytes (55 bits used) for a machine id string. */
+  function deviceFromSource(src) { var h = nacl().hash(utf8('CT device 1|' + src)), d = new Uint8Array(DEV); d.set(h.subarray(0, DEV)); d[DEV - 1] &= 0xfe; return d; }
+  function checkChar(s11) { return CROCK.charAt(nacl().hash(utf8('CT check|' + s11))[0] & 31); }
+  /** 7 bytes → "ABCD-EFGH-JKMN" (the last character catches typing mistakes). */
+  function deviceNumber(d) {
+    var bits = '', i, s = '';
+    for (i = 0; i < DEV; i++) bits += ('0000000' + d[i].toString(2)).slice(-8);
+    for (i = 0; i < 11; i++) s += CROCK.charAt(parseInt(bits.substr(i * 5, 5), 2));
+    s += checkChar(s);
+    return s.slice(0, 4) + '-' + s.slice(4, 8) + '-' + s.slice(8);
+  }
+  /** What someone typed or pasted (a whole WhatsApp message is fine) → the 12 characters, or ''. */
+  function normDevice(t) {
+    var u = String(t || '').toUpperCase(), m = u.match(/[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}/);   // inside a message: the dashed form only
+    var s = (m ? m[0] : u).replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
+    return s.length === 12 && /^[0-9A-HJKMNP-TV-Z]+$/.test(s) ? s : '';
+  }
+  /** "ABCD-EFGH-JKMN" → 7 bytes, or null when it isn't a computer number (wrong length, wrong check character). */
+  function deviceFromNumber(t) {
+    var s = normDevice(t); if (!s || checkChar(s.slice(0, 11)) !== s.charAt(11)) return null;
+    var bits = '', i, d = new Uint8Array(DEV);
+    for (i = 0; i < 11; i++) bits += ('0000' + CROCK.indexOf(s.charAt(i)).toString(2)).slice(-5);
+    bits += '0';
+    for (i = 0; i < DEV; i++) d[i] = parseInt(bits.substr(i * 8, 8), 2);
+    return d;
+  }
+  function same(a, b) { if (!a || !b || a.length !== b.length) return false; for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; }
+  /**
+   * The machine's own id as a string, from what Node can see inside Premiere.
+   *   o: { platform, run(file, args) → stdout (may throw), os, env }
+   */
+  function machineSource(o) {
+    var out, m;
+    if (o.run) {
+      try {
+        if (o.platform === 'win32') {
+          var args = ['query', 'HKLM\\SOFTWARE\\Microsoft\\Cryptography', '/v', 'MachineGuid', '/reg:64'];
+          var exe = ((o.env && o.env.SystemRoot) || 'C:\\Windows') + '\\System32\\reg.exe';
+          try { out = o.run(exe, args); } catch (e0) { out = o.run('reg', args); }     // the full path first, so PATH can't change the answer
+          m = String(out).match(/MachineGuid\s+REG_\w+\s+([0-9A-Fa-f-]{20,})/); if (m) return 'win:' + m[1].toLowerCase();
+        } else if (o.platform === 'darwin') {
+          out = o.run('/usr/sbin/ioreg', ['-rd1', '-c', 'IOPlatformExpertDevice']);
+          m = String(out).match(/"IOPlatformUUID"\s*=\s*"([0-9A-Fa-f-]{20,})"/); if (m) return 'mac:' + m[1].toUpperCase();
+        }
+      } catch (e) { /* fall back to the name and the network card */ }
+    }
+    try {
+      var nets = o.os && o.os.networkInterfaces ? o.os.networkInterfaces() : null, macs = [];
+      if (nets) Object.keys(nets).forEach(function (k) { (nets[k] || []).forEach(function (n) { if (!n.internal && n.mac && !/^(00:){5}00$/.test(n.mac)) macs.push(n.mac.toLowerCase()); }); });
+      macs.sort();
+      if (o.os && o.os.hostname && macs.length) return 'host:' + String(o.os.hostname()).toLowerCase() + '|' + macs[0];
+    } catch (e2) { /* nothing more to read */ }
+    return null;
+  }
+
+  function message(payload) { var m = new Uint8Array(DOMAIN.length + payload.length); m.set(DOMAIN, 0); m.set(payload, DOMAIN.length); return m; }
+  function day(u8, i) { return (u8[i] << 8) | u8[i + 1]; }
+
+  /** Reads a code without trusting it. null when it isn't a Creative Tools code at all. */
+  function parse(code) {
+    var c = clean(code);
+    if (c.slice(0, 2) !== 'CT') return null;
+    var all = b58decode(c.slice(2));
+    if (!all || (all[0] !== 1 && all[0] !== 2)) return null;
+    var head = all[0] === 2 ? 12 + DEV : 12;
+    if (all.length < head + 1 + 64 || all.length > head + MAX_NAME + 64) return null;
+    var payload = all.subarray(0, all.length - 64), sig = all.subarray(all.length - 64);
+    var name = fromUtf8(payload.subarray(head));
+    if (name === null) return null;
+    var issued = day(payload, 7), last = day(payload, 9), dev = all[0] === 2 ? payload.subarray(12, 12 + DEV) : null;
+    return { v: all[0], code: c, id: hex(payload.subarray(1, 7)), name: name, issued: EPOCH + issued * DAY, ends: last ? EPOCH + (last + 1) * DAY : 0,
+      lastDay: last ? EPOCH + last * DAY : 0, device: dev, deviceNo: dev ? deviceNumber(dev) : '', payload: payload, sig: sig };
+  }
+
+  /**
+   * Is this code good on this computer now?
+   *   { ok, reason: 'none'|'bad'|'ended'|'stopped'|'otherdevice'|'nodevice'|'old'|'nolib', v, name, id, issued, ends, lastDay, deviceNo, code }
+   * revoked: the stopped list last read from the updates repository ({ ids, names }), if any.
+   * o: { device: this computer's 7 bytes, legacy: true when a version-1 code was already activated on this computer,
+   *      ignoreDevice: true to judge only the signature and dates (the Code Maker's list) }
+   */
+  function check(code, revoked, now, o) {
+    o = o || {};
+    if (!code) return { ok: false, reason: 'none' };
+    if (!nacl() || !nacl().sign) return { ok: false, reason: 'nolib' };
+    var p = parse(code);
+    if (!p) return { ok: false, reason: 'bad' };
+    var good = false;
+    try { good = nacl().sign.detached.verify(message(p.payload), p.sig, pub()); } catch (e) { good = false; }
+    var out = { ok: false, reason: 'bad', v: p.v, name: p.name, id: p.id, issued: p.issued, ends: p.ends, lastDay: p.lastDay, deviceNo: p.deviceNo, code: p.code };
+    if (!good) return out;
+    var r = revoked || {};
+    if ((r.ids && r.ids.indexOf(p.id) >= 0) || (r.names && r.names.indexOf(nameKey(p.name)) >= 0)) { out.reason = 'stopped'; return out; }
+    if (p.ends && (now || Date.now()) >= p.ends) { out.reason = 'ended'; return out; }
+    if (!o.ignoreDevice) {
+      if (p.v === 2 && !o.device) { out.reason = 'nodevice'; return out; }
+      if (p.v === 2 && !same(p.device, o.device)) { out.reason = 'otherdevice'; return out; }
+      if (p.v === 1 && !o.legacy) { out.reason = 'old'; return out; }
+    }
+    out.ok = true; out.reason = '';
+    return out;
+  }
+
+  /**
+   * Makes a code. Only the Code Maker and the codes tool call this: it needs the private key's 32-byte seed.
+   *   o: { name, device (the computer's number or its 7 bytes), lastDay (ms, 0 or missing = no end), issued (ms, default now),
+   *        id (6 bytes, default random), legacy: true for an old any-computer code (tests only) }
+   */
+  function make(seed, o) {
+    var name = String(o.name || '').replace(/\s+/g, ' ').trim(), nb = utf8(name);
+    if (!name) throw new Error('A code needs a name.');
+    if (nb.length > MAX_NAME) throw new Error('The name is too long for a code (' + nb.length + ' of ' + MAX_NAME + ' bytes).');
+    var issued = Math.max(0, Math.floor(((o.issued || Date.now()) - EPOCH) / DAY));
+    var last = o.lastDay ? Math.floor((o.lastDay - EPOCH) / DAY) : 0;
+    if (o.lastDay && last < issued) throw new Error('The last day is before today.');
+    if (last > 65535) throw new Error('The last day is too far away.');
+    var dev = null;
+    if (!o.legacy) {
+      dev = typeof o.device === 'string' ? deviceFromNumber(o.device) : o.device;
+      if (!dev || dev.length !== DEV) throw new Error('A code needs the computer\'s number (XXXX-XXXX-XXXX).');
+    }
+    var id = o.id || nacl().randomBytes(6), head = dev ? 12 + DEV : 12;
+    var payload = new Uint8Array(head + nb.length);
+    payload[0] = dev ? 2 : 1; payload.set(id, 1);
+    payload[7] = issued >> 8; payload[8] = issued & 255; payload[9] = last >> 8; payload[10] = last & 255; payload[11] = 0;
+    if (dev) payload.set(dev, 12);
+    payload.set(nb, head);
+    var kp = nacl().sign.keyPair.fromSeed(seed);
+    if (hex(kp.publicKey) !== hex(pub())) throw new Error('This key does not belong to Creative Tools.');
+    var sig = nacl().sign.detached(message(payload), kp.secretKey);
+    var all = new Uint8Array(payload.length + 64); all.set(payload, 0); all.set(sig, payload.length);
+    return 'CT' + b58encode(all);
+  }
+
+  var api = { check: check, parse: parse, clean: clean, nameKey: nameKey, make: make, b64: b64, PUBLIC_KEY: PUBLIC_KEY,
+    deviceFromSource: deviceFromSource, deviceNumber: deviceNumber, deviceFromNumber: deviceFromNumber, normDevice: normDevice, machineSource: machineSource };
+  root.CT_LICENSE = api;
+})(typeof window !== 'undefined' ? window : globalThis);

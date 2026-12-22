@@ -1,21 +1,21 @@
 {
- "version": "1.2.0",
+ "version": "1.3.0",
  "date": "2026-12-22",
  "notes": {
-  "ar": "Creative Tools صار يحتاج كود تفعيل. الصق الكود اللي وصلك من SELF في الشاشة الرئيسية.",
-  "en": "Creative Tools now needs an activation code. Paste the code you got from SELF on the home screen."
+  "ar": "كل كود صار يشتغل على جهاز واحد. إذا Creative Tools متفعّل عندك، يكمل عادي. وإذا تحتاج كود، رقم جهازك موجود في شاشة التفعيل.",
+  "en": "Each code now works on one computer. If Creative Tools is already activated, nothing changes; if you need a code, the activation screen shows this computer's number."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "e9375cfcde0c5d234bd5e3ef9f3608eecd40e430509b958e98712324afc55557",
+   "h": "678a9de49a83ba781b67cc39d6373788f267b6b86f3c7c68173fd9cc345ebc9c",
    "s": 2390
   },
   {
    "p": "index.html",
-   "h": "5ba4e532b31b01929c98e1da0d55b6af834650eb0cd46e2ab2e0d3613e286e89",
-   "s": 2263
+   "h": "7396996662b728b378d30440aab23e727d9c9ddc550e5e593acd8b77fe96b486",
+   "s": 2499
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,8 +39,8 @@
   },
   {
    "p": "css/home.css",
-   "h": "4dd8d73e9efcbe6b50cddd74503b60fd73dfdda35eeba851d21408ad6a4abeee",
-   "s": 8419
+   "h": "01f9a7c348be5ccd2407d90a95fd90a63ba984223f678fbe62b9b4762bbdf605",
+   "s": 9412
   },
   {
    "p": "js/glyphs.js",
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "11be2a8ed2160a27073074eabc6cb617692942196546dd45544b22a211270826",
-   "s": 19108
+   "h": "f6dd77dc189e03cd177adb3c9086be1662f98e5366e6a55e2d095b93dc997602",
+   "s": 22504
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -94,18 +94,18 @@
   },
   {
    "p": "shared/ct.css",
-   "h": "6d11b59debff11c1fef3a942ec1638dffe5a414dc709c461e43a020ebe120bf6",
-   "s": 11573
+   "h": "bfb612f828d041ec04150d383d42019faa07885b59a03c2418a510d2beaaf6ec",
+   "s": 11565
   },
   {
    "p": "shared/ct.js",
-   "h": "764e445cd5d48de70244fba8065b160f071f23b96f1e5d1409745bbea9166f17",
-   "s": 5875
+   "h": "f338aa01c71c39a87f2165e7d435f0b9faeb61dcbbd5833bfaa2ccc108fd037f",
+   "s": 8444
   },
   {
    "p": "shared/license.js",
-   "h": "35ab769452787ac96a034785751df7cee9bf077f379a3e6a883b799e5021313d",
-   "s": 7428
+   "h": "3a48aae2bfacff128918b2bdbf296f22afadf8c438ef177b250694a1367281e8",
+   "s": 12858
   },
   {
    "p": "shared/tools.js",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "e2e3416c028ab6208a60323ab0cd716901a6b5017b05b64d103211e878b8eb73",
+   "h": "4e6d3f66af6a0f485070b0e4ebe0a30661173779e707a42dbd7aad4fb6030062",
    "s": 44
   },
   {
@@ -1789,8 +1789,8 @@
   },
   {
    "p": "tools/sync/js/engine/audio.js",
-   "h": "c240aa3eb3774f125192427b84ae521e2de4c25f25571c8341716846714671ce",
-   "s": 15015
+   "h": "bb0f3c0300a0c5656e1fa3152364fcd1c080ec0704db1d7d963e722c1a1ba3f3",
+   "s": 15089
   },
   {
    "p": "tools/sync/js/engine/fft.js",

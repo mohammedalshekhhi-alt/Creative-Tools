@@ -1,0 +1,171 @@
+/*
+ * Creative Tools — what every tool page shares with the home screen:
+ *   one language for the whole app, the button back to all tools, a guard so a tool is never left mid-job,
+ *   and the activation check (shared/license.js), which sends a tool page back home when there is no good code.
+ * A tool page links this file before its own scripts and marks itself with <html data-ct-tool="<id>">.
+ */
+(function (root) {
+  'use strict';
+  if (root.CT) return;
+  var doc = root.document;
+  var script = doc.currentScript;
+  var base = script ? script.src.replace(/shared\/ct\.js(\?.*)?$/, '') : '';
+
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var fs = null, path = null, os = null;
+  try { if (req) { fs = req('fs'); path = req('path'); os = req('os'); } } catch (e) { fs = null; }
+
+  function dataFile() {
+    var dir;
+    try {
+      var cs = root.__adobe_cep__ && root.CSInterface ? new root.CSInterface() : null;
+      dir = path.join(cs ? cs.getSystemPath(root.SystemPath.USER_DATA) : os.homedir(), 'CreativeTools');
+      fs.mkdirSync(dir, { recursive: true });
+    } catch (e) { /* exists or no access */ }
+    return dir ? path.join(dir, 'settings.json') : null;
+  }
+
+  var cache = null;
+  function read() {
+    if (cache) return cache;
+    var v = null;
+    try {
+      if (fs) { var f = dataFile(); if (f && fs.existsSync(f)) v = JSON.parse(fs.readFileSync(f, 'utf8')); }
+      else v = JSON.parse(root.localStorage.getItem('ct.settings') || 'null');
+    } catch (e) { v = null; }
+    cache = v && typeof v === 'object' ? v : {};
+    if (!cache.opened || typeof cache.opened !== 'object') cache.opened = {};
+    return cache;
+  }
+  function write() {
+    var s = JSON.stringify(cache || {});
+    try {
+      if (fs) { var f = dataFile(), tmp = f + '.tmp'; fs.writeFileSync(tmp, s, 'utf8'); fs.renameSync(tmp, f); }
+      else root.localStorage.setItem('ct.settings', s);
+    } catch (e) { /* settings are a convenience */ }
+  }
+
+  function lang() { var l = read().lang; return l === 'ar' || l === 'en' ? l : null; }
+  function setLang(l) { if (l !== 'ar' && l !== 'en') return; read().lang = l; write(); }
+
+  var tool = doc.documentElement.getAttribute('data-ct-tool');
+  if (tool) { read().opened[tool] = Date.now(); write(); }
+
+  var api = {
+    tool: tool,
+    lang: lang,
+    setLang: setLang,
+    settings: read,
+    save: write,
+    /** A tool sets this to a function that says whether it is in the middle of a job. */
+    busy: function () { return false; },
+    url: function (rel) { return base + rel; },
+    open: function (id) { root.location.href = base + 'tools/' + id + '/index.html'; },
+    home: function () {
+      var b = false;
+      try { b = !!api.busy(); } catch (e) { b = false; }
+      if (b) { note(lang() === 'en' ? 'Wait until this finishes, then go back to all tools.' : 'استنى لين يخلص الشغل، بعدين ارجع لكل الأدوات.'); return false; }
+      root.location.href = base + 'index.html';
+      return true;
+    }
+  };
+
+  // ---- this computer: its number comes from the machine's own id (read once per panel session)
+  var dev = null;
+  function device() {
+    var L = root.CT_LICENSE, src = null;
+    if (dev || !L) return dev;
+    try { var c = JSON.parse(root.sessionStorage.getItem('ct.dev') || 'null'); if (c && c.src) src = c.src; } catch (e) { src = null; }
+    if (!src && req) {
+      try {
+        var cp = null; try { cp = req('child_process'); } catch (e1) { cp = null; }
+        var run = cp && cp.execFileSync ? function (f, a) { return String(cp.execFileSync(f, a, { timeout: 4000, windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })); } : null;
+        var proc = root.process || null; try { proc = proc || req('process'); } catch (e2) { proc = null; }
+        src = L.machineSource({ platform: proc && proc.platform, run: run, os: os, env: proc && proc.env });
+      } catch (e3) { src = null; }
+    }
+    if (!src) {   // a plain browser (the previews): an id this browser keeps
+      try {
+        var id = root.localStorage.getItem('ct.device');
+        if (!id) { id = ''; for (var i = 0; i < 16; i++) id += Math.floor(Math.random() * 16).toString(16); root.localStorage.setItem('ct.device', id); }
+        src = 'web:' + id;
+      } catch (e4) { src = null; }
+    }
+    if (!src) return null;
+    try { root.sessionStorage.setItem('ct.dev', JSON.stringify({ src: src })); } catch (e5) { /* read again next page */ }
+    var bytes = L.deviceFromSource(src);
+    dev = { bytes: bytes, no: L.deviceNumber(bytes) };
+    return dev;
+  }
+
+  // ---- activation: a tool works only with a good code for this computer; without one its page goes back to the home screen
+  function opts(code) {
+    var s = read(), d = device(), L = root.CT_LICENSE;
+    // a version-1 code (1.2.x, any computer) keeps working only on the computer it was activated on before 1.3.0
+    var legacy = !!(d && s.license && s.licenseDevice === d.no && L && L.clean(code) === L.clean(s.license));
+    return { device: d ? d.bytes : null, legacy: legacy };
+  }
+  function license() {
+    var s = read(), L = root.CT_LICENSE;
+    return L ? L.check(s.license, s.revoked, null, opts(s.license)) : { ok: false, reason: 'nolib' };
+  }
+  /** Checks a pasted code and keeps it if it is good on this computer. Returns what license() would. */
+  function activate(code) {
+    var L = root.CT_LICENSE, r = L ? L.check(code, read().revoked, null, opts(code)) : { ok: false, reason: 'nolib' };
+    if (r.ok) { var s = read(); s.license = r.code; if (r.v === 2) delete s.licenseDevice; write(); }
+    return r;
+  }
+  // first run of 1.3.0 with an old code saved: tie it to this computer, so it keeps working here and nowhere else
+  (function () {
+    var s = read(), L = root.CT_LICENSE;
+    if (!L || !s.license || s.licenseDevice) return;
+    var p = L.parse(s.license), d = device();
+    if (!p || p.v !== 1 || !d) return;
+    if (L.check(s.license, null, null, { ignoreDevice: true }).reason === 'bad') return;
+    s.licenseDevice = d.no; write();
+  })();
+  api.license = license;
+  api.activate = activate;
+  api.device = function () { var d = device(); return d ? d.no : ''; };
+  if (tool && !license().ok) {
+    doc.documentElement.style.visibility = 'hidden';
+    try { root.stop(); } catch (e) { /* the tool's own scripts may still load; the page is leaving anyway */ }   // first: stop() would also cancel the trip home
+    root.location.replace(base + 'index.html');
+  }
+
+  var noteTimer = null;
+  function note(msg) {
+    var el = doc.getElementById('ctNote');
+    if (!el) { el = doc.createElement('div'); el.id = 'ctNote'; el.className = 'ct-note'; el.setAttribute('role', 'status'); doc.body.appendChild(el); }
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(noteTimer); noteTimer = setTimeout(function () { el.hidden = true; }, 3200);
+  }
+  api.note = note;
+
+  var HOME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>' +
+    '<rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>';
+
+  /** Fills and wires every .ct-home button; keeps its label in the app language and dims it while the tool works. */
+  function wire() {
+    var btns = doc.querySelectorAll('.ct-home');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (!b.firstChild) b.innerHTML = HOME_ICON;
+      if (b.getAttribute('data-ct-wired')) continue;
+      b.setAttribute('data-ct-wired', '1');
+      b.addEventListener('click', function (e) { e.preventDefault(); api.home(); });
+    }
+    label();
+  }
+  function label() {
+    var t = doc.documentElement.lang === 'en' ? 'All tools' : 'كل الأدوات', btns = doc.querySelectorAll('.ct-home'), b = false;
+    try { b = !!api.busy(); } catch (e) { b = false; }
+    for (var i = 0; i < btns.length; i++) { btns[i].title = t; btns[i].setAttribute('aria-label', t); btns[i].classList.toggle('wait', b); }
+  }
+  api.wire = wire;
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', wire); else wire();
+  setInterval(label, 700);
+
+  root.CT = api;
+})(typeof window !== 'undefined' ? window : this);
