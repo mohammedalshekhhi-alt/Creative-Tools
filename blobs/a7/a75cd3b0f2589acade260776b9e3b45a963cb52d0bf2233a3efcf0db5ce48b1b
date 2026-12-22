@@ -1,0 +1,125 @@
+/*
+ * Safe zones — bridge to Premiere (CSInterface) and to the computer (Node, CEP mixed context).
+ * A browser preview can install its own window.SZ.bridge before this file runs.
+ */
+(function (root) {
+  'use strict';
+  root.SZ = root.SZ || {};
+  if (root.SZ.bridge) return;
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var node = null;
+  try {
+    if (req) {
+      var proc = root.process || req('process');
+      node = { fs: req('fs'), path: req('path'), os: req('os'), Buffer: req('buffer').Buffer, platform: proc.platform };
+      node.home = node.os.homedir();
+    }
+  } catch (e) { node = null; }
+  var fs = node && node.fs, path = node && node.path;
+
+  var log = [];
+  function note(line) { log.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (log.length > 300) log.shift(); }
+
+  function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+  function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var t0 = Date.now();
+    return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/guides/
+  function extDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/guides' : '.'; }
+
+  /** Loads host.jsx if Premiere has not (another panel may have reset the engine). */
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof sz_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extDir() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof sz_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  function mkdir(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } return d; }
+  /** Where the guide pictures live: <user data>/CreativeTools/guides. Premiere keeps using them, so they stay. */
+  function guidesDir() {
+    if (!fs) return '';
+    var base = cs ? cs.getSystemPath(SystemPath.USER_DATA) : node.home;
+    return mkdir(path.join(base, 'CreativeTools', 'guides'));
+  }
+  function tempDir() { return mkdir(path.join(node.os.tmpdir(), 'CreativeTools-guides')); }
+
+  /** Writes a PNG data URL once under its name. → the file, or null. */
+  function writePng(name, dataUrl) {
+    try {
+      var f = path.join(guidesDir(), name);
+      if (fs.existsSync(f) && fs.statSync(f).size > 100) return f;
+      var b = node.Buffer.from(String(dataUrl).replace(/^data:image\/png;base64,/, ''), 'base64');
+      if (b.length < 100) return null;
+      var tmp = f + '.part';
+      fs.writeFileSync(tmp, b); fs.renameSync(tmp, f);
+      return f;
+    } catch (e) { note('write guide: ' + e.message); return null; }
+  }
+
+  /** Removes our temporary frames older than a day (left behind by a crash). */
+  function sweepTemp() {
+    if (!fs) return;
+    try {
+      var d = tempDir(), now = Date.now();
+      fs.readdirSync(d).forEach(function (n) { var p = path.join(d, n); try { if (now - fs.statSync(p).mtimeMs > 864e5) fs.unlinkSync(p); } catch (e) { /* in use */ } });
+    } catch (e2) { /* ignore */ }
+  }
+
+  /** Premiere writes an exported frame a moment later, sometimes adding ".png": waits for a complete file. */
+  function waitFrame(base, ms) {
+    var t0 = Date.now(), last = -1;
+    return new Promise(function (resolve) {
+      (function poll() {
+        var f = null, size = -1;
+        [base + '.png', base].forEach(function (c) { if (!f) { try { var st = fs.statSync(c); if (st.isFile() && st.size > 8) { f = c; size = st.size; } } catch (e) { /* not yet */ } } });
+        if (f && size === last) return resolve(f);
+        last = f ? size : -1;
+        if (Date.now() - t0 > (ms || 6000)) return resolve(null);
+        setTimeout(poll, 120);
+      })();
+    });
+  }
+
+  function fileUrl(f) {
+    var parts = String(f).replace(/\\/g, '/').split('/');
+    var enc = parts.map(function (seg, i) { return (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg); }).join('/');
+    return 'file://' + (enc.charAt(0) === '/' ? '' : '/') + enc;
+  }
+
+  var lastFrame = null;
+  /** The frame under the playhead → a file URL, or null (no QE, nothing on the timeline). */
+  function exportFrame() {
+    if (!cs || !fs) return Promise.resolve(null);
+    var base = path.join(tempDir(), 'frame_' + Date.now());
+    return call('sz_exportFrame', { path: base }).then(function (r) {
+      if (!r.ok) return null;
+      return waitFrame(base).then(function (f) {
+        if (!f) return null;
+        if (lastFrame && lastFrame !== f) { try { fs.unlinkSync(lastFrame); } catch (e) { /* in use */ } }
+        lastFrame = f;
+        return fileUrl(f) + '?t=' + Date.now();
+      });
+    });
+  }
+
+  root.SZ.bridge = { inCEP: inCEP, hasNode: !!node, call: call, ensureHost: ensureHost, guidesDir: guidesDir, writePng: writePng,
+    exportFrame: exportFrame, sweepTemp: sweepTemp, log: log };
+})(window);

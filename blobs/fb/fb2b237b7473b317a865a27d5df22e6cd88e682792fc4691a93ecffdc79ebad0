@@ -1,0 +1,229 @@
+/* CreativeSubs — UI strings (English / Arabic). */
+(function (root) {
+  'use strict';
+
+  var S = {
+    en: {
+      dir: 'ltr',
+      history: 'History', langSwitch: 'Switch language', refresh: 'Refresh',
+      grpCaptions: 'Captions', grpAudio: 'Speech', grpExtras: 'Extras',
+      noProject: 'Open a project in Premiere Pro to start.',
+      noSequence: 'Open a sequence in the timeline to start.',
+      noSeqPill: 'No sequence',
+      notInPremiere: 'Open Creative Tools inside Premiere Pro (Window → Extensions → Creative Tools).',
+
+      wordsPer: 'Words per caption', wordsPerSub: 'About this many words, without cutting a sentence in the wrong place',
+      less: 'Fewer words', more: 'More words',
+      fillGaps: 'Fill gaps', fillGapsSub: 'Extend each caption until the next one',
+      punct: 'Punctuation', punctSub: 'Choose which marks to include in captions',
+      inOut: 'In / Out only', inOutSub: 'Transcribe only the selected range',
+      inOutNone: 'No In/Out points set — the whole sequence will be used.',
+      tracks: 'Audio tracks', tracksSub: 'Choose which tracks to transcribe',
+      trackEmpty: 'empty', trackMuted: 'muted', noAudioTracks: 'This sequence has no audio tracks.',
+      language: 'Language', languageSub: 'Choose language to transcribe', langAuto: 'Detect automatically',
+      sfx: 'Sound effects', sfxSub: 'A soft sound at the start of each caption',
+      sfxSound: 'Sound', sfxVolume: 'Volume', sfxPlay: 'Play the sound',
+      sounds: { pop: 'Pop', whoosh: 'Whoosh', click: 'Click', bubble: 'Bubble' },
+      create: 'Create Captions', editCaptions: 'Edit Captions',
+      modelLine: 'Speech model: {name}', modelNone: 'Speech model: not downloaded yet', change: 'Change',
+      stExport: 'Exporting audio…', stListen: 'Listening to every word…', stListenP: 'Listening to every word… {p}%',
+      stLoad: 'Getting the speech model ready…', stWrite: 'Writing captions…', cancel: 'Cancel', cancelled: 'Stopped.',
+
+      models: { turbo: 'Turbo', small: 'Small', large: 'Large', custom: 'Your model file' },
+      modelsSub: { turbo: 'Best balance of accuracy and speed', small: 'Fastest, for older computers', large: 'Most accurate, slower' },
+      mTitle: 'Download a speech model',
+      mSub: 'CreativeSubs turns speech into text on your own computer. It needs one model file — free, no account.',
+      mRecommended: 'Recommended', mDownload: 'Download', mUse: 'Use', mInUse: 'In use', mDelete: 'Delete',
+      mProgress: '{done} of {total} MB', mResume: 'Continue download ({done} MB done)',
+      mPick: 'I already have a model file', mLink: 'Get it in your browser', mClose: 'Close', mStop: 'Stop',
+      mNotModel: 'That file is not a speech model (a whisper.cpp .bin file).',
+      mFailed: 'The download stopped. Check your internet and try again — it continues from where it stopped.',
+      mDisk: 'Not enough free disk space for this model.',
+      mSize: '{mb} MB',
+
+      undo: 'Undo', close: 'Close', back: 'Back',
+      editTitle: 'Edit Captions', capCount: '{n} captions', capCount1: '1 caption',
+      delCap: 'Delete caption', timing: 'Edit timing', lineBreak: 'Line break', split: 'Split in two',
+      pullFirst: 'Pull first word', moveLast: 'Move last word', addWord: 'Add a word', editWord: 'Edit word',
+      tStart: 'Start', tEnd: 'End', spread: 'Spread words evenly', done: 'Done', jumpHint: 'Click a caption’s time to jump there in Premiere',
+      noCaps: 'No captions left. Go back and create them again.',
+      editAnimation: 'Edit Animation', designInPremiere: 'Design in premiere',
+
+      designTitle: 'Caption Design',
+      infoTitle: 'Style the first caption, then send the rest',
+      infoSub: 'Drag each value to reach the perfect design, then click Send to Premiere when done',
+      previewOf: 'Caption {i} of {n}', prevCap: 'Previous caption', nextCap: 'Next caption', playPause: 'Play / pause',
+      previewNoFrame: 'Preview over your video appears when Premiere shares a frame.',
+      animStyle: 'Animation style', clickToSelect: 'Click to select',
+      styles: { none: 'No animation', jumpUp: 'Jump up', fadeIn: 'Fade in', zoomIn: 'Zoom in', smoothJump: 'Smooth jump', smoothJump2: 'Smooth jump 2', typewriter: 'Typewriter', wbw2: 'Word by word 2', wbwCenter2: 'WBW center 2', wbwOpacity2: 'WBW opacity 2', wbwColor2: 'WBW color 2' },
+      sampleWord: 'Caption',
+      font: 'Font', weight: 'Weight', fill: 'Fill', size: 'Size', letterSpacing: 'Letter spacing', lineSpacing: 'Line spacing',
+      outline: 'Outline thickness', outlineColor: 'Outline color', highlight: 'Highlight color', dim: 'Other words',
+      center: 'Center', colorHex: 'Color code', moreColors: 'More colors',
+      weights: { 100: 'Thin', 200: 'ExtraLight', 300: 'Light', 400: 'Regular', 500: 'Medium', 600: 'SemiBold', 700: 'Bold', 800: 'ExtraBold', 900: 'Black' },
+      fontsBundled: 'Included', fontsSystem: 'On this computer', fontsAdded: 'Added by you', addFont: 'Add a font file…', scanning: 'Looking for fonts on this computer…',
+      fontBad: 'That file is not a font CreativeSubs can read.', fontFailed: 'This font could not be loaded. Pick another one.',
+      designInside: 'Want to design inside Premiere?', clickHere: 'Click here',
+      designInsideSub: 'Create a caption (CC) track and style it in the Essential Graphics panel.',
+      send: 'Send to Premiere', stRender: 'Rendering captions… {p}%', stPlace: 'Placing captions… {p}%', stSounds: 'Adding sound effects…',
+      stRemoveOld: 'Replacing the earlier captions…', ccDone: 'Caption track created. Style it in the Essential Graphics panel.',
+
+      doneTitle: 'captions created', doneSub: 'You can edit any of them anytime',
+      doneTip: 'renders the animations once so playback stays smooth', backMain: 'Back to main screen', editAgain: 'Edit captions',
+      doneWarn: '{n} captions could not be placed.',
+
+      hTitle: 'History', hEmpty: 'Captions you create show up here.', hOpen: 'Open', hRemove: 'Remove from timeline', hDelete: 'Delete',
+      hOnTimeline: 'On the timeline', hNotSent: 'Not sent to Premiere yet', hRemoved: 'Removed from the timeline', hSeqGone: 'Sequence deleted',
+      hOtherProject: 'Another project', hConfirmRemove: 'Remove these captions from the timeline?', hConfirmDelete: 'Delete this entry? The captions stay on the timeline.',
+      hYesRemove: 'Remove', hYesDelete: 'Delete', hKeep: 'Keep', hRemovedToast: 'Captions removed from the timeline.',
+      hSummary: '{n} captions · {style}',
+
+      err: {
+        NO_SPEECH: 'No speech was found in the chosen range and tracks.',
+        NO_TRACKS: 'Choose at least one audio track.',
+        RENDER_FAILED: 'Premiere couldn’t export the audio. Check that the sequence has audio, then try again.',
+        ENGINE_MISSING: 'The speech engine is missing from the extension folder. Install CreativeSubs again.',
+        ENGINE_BLOCKED: 'macOS blocked the speech engine. Run the installer again, or allow it in System Settings → Privacy & Security.',
+        ENGINE_START: 'The speech engine couldn’t start. Install CreativeSubs again.',
+        ENGINE_CRASH: 'The speech engine stopped. Try the Small model, or close other heavy apps.',
+        ENGINE_LOAD: 'The speech model couldn’t be loaded. Download it again or try another model.',
+        OUT_OF_MEMORY: 'Not enough memory for this model. Try the Small model.',
+        MODEL_BAD: 'The speech model file is damaged. Download it again.',
+        AUDIO: 'The exported audio couldn’t be read. Try again.',
+        NO_SEQUENCE: 'Open a sequence in the timeline first.',
+        NO_PROJECT: 'Open a project in Premiere Pro first.',
+        IMPORT_FAILED: 'Premiere couldn’t import the captions video.',
+        NO_TRACK: 'No free video track. Unlock a track or add one, then try again.',
+        DISK_FULL: 'The disk is full. Free some space and try again.',
+        BAD_SIZE: 'This sequence’s frame size isn’t supported.',
+        NO_CAPTIONS_API: 'This Premiere version can’t create caption tracks from extensions. Update Premiere Pro, or use Send to Premiere.',
+        NO_HOST: 'Open this panel inside Premiere Pro.',
+        NO_NODE: 'This panel needs Node.js support, which Premiere didn’t turn on. Install CreativeSubs again.',
+        SEQ_GONE: 'That sequence no longer exists.',
+        generic: 'Something went wrong: {msg}'
+      }
+    },
+    ar: {
+      dir: 'rtl',
+      grpCaptions: 'الكابشن', grpAudio: 'الكلام', grpExtras: 'إضافات',
+      history: 'السجل', langSwitch: 'تغيير اللغة', refresh: 'تحديث',
+      noProject: 'افتح مشروع في بريمير عشان تبدأ.',
+      noSequence: 'افتح تسلسل (Sequence) في التايم لاين عشان تبدأ.',
+      noSeqPill: 'ما فيه تسلسل',
+      notInPremiere: 'افتح Creative Tools من داخل بريمير (⁦Window → Extensions → Creative Tools⁩).',
+
+      wordsPer: 'عدد الكلمات في الكابشن', wordsPerSub: 'تقريباً، والجملة ما تنقطع في مكان غلط',
+      less: 'كلمات أقل', more: 'كلمات أكثر',
+      fillGaps: 'سدّ الفراغات', fillGapsSub: 'كل كابشن يكمّل لين يبدأ اللي بعده',
+      punct: 'علامات الترقيم', punctSub: 'اختر العلامات اللي تظهر في الكابشن',
+      inOut: 'من In إلى Out بس', inOutSub: 'يفرّغ النطاق المحدد بس',
+      inOutNone: 'ما فيه نقاط In/Out — بيشتغل على التسلسل كامل.',
+      tracks: 'مسارات الصوت', tracksSub: 'اختر المسارات اللي يتفرّغ كلامها',
+      trackEmpty: 'فاضي', trackMuted: 'مكتوم', noAudioTracks: 'هذا التسلسل ما فيه مسارات صوت.',
+      language: 'اللغة', languageSub: 'لغة الكلام في الفيديو', langAuto: 'تلقائي',
+      sfx: 'مؤثرات صوتية', sfxSub: 'يحط صوت خفيف مع بداية كل كابشن',
+      sfxSound: 'الصوت', sfxVolume: 'مستوى الصوت', sfxPlay: 'شغّل الصوت',
+      sounds: { pop: 'بوب', whoosh: 'ووش', click: 'كليك', bubble: 'فقاعة' },
+      create: 'إنشاء الكابشن', editCaptions: 'تعديل الكابشن',
+      modelLine: 'نموذج التفريغ: {name}', modelNone: 'نموذج التفريغ: ما انتزّل للحين', change: 'تغيير',
+      stExport: 'جاري تصدير الصوت…', stListen: 'يسمع كل كلمة…', stListenP: 'يسمع كل كلمة… {p}%',
+      stLoad: 'يجهّز نموذج التفريغ…', stWrite: 'يكتب الكابشن…', cancel: 'إلغاء', cancelled: 'وقّفناه.',
+
+      models: { turbo: 'توربو', small: 'صغير', large: 'كبير', custom: 'ملف النموذج حقك' },
+      modelsSub: { turbo: 'أفضل توازن بين الدقة والسرعة', small: 'الأسرع، يناسب الأجهزة القديمة', large: 'الأدق، بس أبطأ' },
+      mTitle: 'نزّل نموذج التفريغ',
+      mSub: 'CreativeSubs يحوّل الكلام لنص على جهازك نفسه، ويحتاج ملف نموذج مرة وحدة بس — مجاناً وبدون حساب.',
+      mRecommended: 'ننصح فيه', mDownload: 'تنزيل', mUse: 'استخدمه', mInUse: 'مستخدم', mDelete: 'حذف',
+      mProgress: '{done} من {total} ميجا', mResume: 'كمّل التنزيل (نزل {done} ميجا)',
+      mPick: 'عندي ملف نموذج جاهز', mLink: 'نزّله من المتصفح', mClose: 'إغلاق', mStop: 'إيقاف',
+      mNotModel: 'هذا الملف مو نموذج تفريغ (ملف ‎.bin حق whisper.cpp).',
+      mFailed: 'وقف التنزيل. تأكد من الإنترنت وجرّب مرة ثانية — بيكمل من المكان اللي وقف فيه.',
+      mDisk: 'المساحة في جهازك ما تكفي لهذا النموذج.',
+      mSize: '{mb} ميجا',
+
+      undo: 'تراجع', close: 'إغلاق', back: 'رجوع',
+      editTitle: 'تعديل الكابشن', capCount: '{n} كابشن', capCount1: 'كابشن واحد',
+      delCap: 'حذف الكابشن', timing: 'تعديل التوقيت', lineBreak: 'سطر جديد', split: 'قسّمه لنصين',
+      pullFirst: 'اسحب أول كلمة', moveLast: 'انقل آخر كلمة', addWord: 'أضف كلمة', editWord: 'عدّل الكلمة',
+      tStart: 'البداية', tEnd: 'النهاية', spread: 'وزّع الكلمات بالتساوي', done: 'تم', jumpHint: 'اضغط على وقت أي كابشن عشان تروح له في بريمير',
+      noCaps: 'ما بقى ولا كابشن. ارجع وأنشئها من جديد.',
+      editAnimation: 'تعديل الحركة', designInPremiere: 'صمّم في بريمير',
+
+      designTitle: 'تصميم الكابشن',
+      infoTitle: 'صمّم أول كابشن، والباقي يمشي على نفس التصميم',
+      infoSub: 'اسحب أي قيمة لين توصل للتصميم اللي تبيه، وبعدين اضغط إرسال لبريمير',
+      previewOf: 'كابشن {i} من {n}', prevCap: 'الكابشن اللي قبل', nextCap: 'الكابشن اللي بعد', playPause: 'تشغيل / إيقاف',
+      previewNoFrame: 'المعاينة فوق الفيديو تظهر لما بريمير يعطينا لقطة.',
+      animStyle: 'نوع الحركة', clickToSelect: 'اضغط للاختيار',
+      styles: { none: 'بدون حركة', jumpUp: 'قفزة', fadeIn: 'ظهور تدريجي', zoomIn: 'تكبير', smoothJump: 'قفزة ناعمة', smoothJump2: 'قفزة ناعمة 2', typewriter: 'آلة كاتبة', wbw2: 'كلمة كلمة 2', wbwCenter2: 'كلمة كلمة بالنص 2', wbwOpacity2: 'كلمة كلمة شفافة 2', wbwColor2: 'كلمة كلمة ملوّنة 2' },
+      sampleWord: 'كابشن',
+      font: 'الخط', weight: 'السماكة', fill: 'التعبئة', size: 'الحجم', letterSpacing: 'تباعد الحروف', lineSpacing: 'تباعد الأسطر',
+      outline: 'سماكة الإطار', outlineColor: 'لون الإطار', highlight: 'لون الكلمة الحالية', dim: 'باقي الكلمات',
+      center: 'توسيط', colorHex: 'كود اللون', moreColors: 'ألوان أكثر',
+      weights: { 100: 'رفيع جداً', 200: 'رفيع', 300: 'خفيف', 400: 'عادي', 500: 'متوسط', 600: 'شبه عريض', 700: 'عريض', 800: 'عريض جداً', 900: 'ثقيل' },
+      fontsBundled: 'مدمجة مع الإضافة', fontsSystem: 'على جهازك', fontsAdded: 'أضفتها أنت', addFont: 'أضف ملف خط…', scanning: 'يدوّر على الخطوط في جهازك…',
+      fontBad: 'هذا الملف مو خط يقدر CreativeSubs يقراه.', fontFailed: 'ما قدرنا نحمّل هذا الخط. اختر خط ثاني.',
+      designInside: 'تبي تصمّم داخل بريمير؟', clickHere: 'اضغط هنا',
+      designInsideSub: 'يسوي مسار كابشن (CC) وتقدر تنسّقه من لوحة Essential Graphics.',
+      send: 'إرسال لبريمير', stRender: 'يجهّز الكابشن… {p}%', stPlace: 'يحط الكابشن في التايم لاين… {p}%', stSounds: 'يضيف المؤثرات الصوتية…',
+      stRemoveOld: 'يبدّل الكابشن القديم…', ccDone: 'انسوى مسار الكابشن. نسّقه من لوحة Essential Graphics.',
+
+      doneTitle: 'كابشن جاهز', doneSub: 'تقدر تعدّل أي واحد فيها بأي وقت',
+      doneTip: 'يرندر الحركة مرة وحدة عشان التشغيل يكون سلس', backMain: 'الرجوع للشاشة الرئيسية', editAgain: 'تعديل الكابشن',
+      doneWarn: '{n} كابشن ما قدرنا نحطها.',
+
+      hTitle: 'السجل', hEmpty: 'الكابشنات اللي تسويها تظهر هنا.', hOpen: 'فتح', hRemove: 'شيلها من التايم لاين', hDelete: 'حذف',
+      hOnTimeline: 'موجودة في التايم لاين', hNotSent: 'ما انرسلت لبريمير للحين', hRemoved: 'انشالت من التايم لاين', hSeqGone: 'التسلسل انحذف',
+      hOtherProject: 'مشروع ثاني', hConfirmRemove: 'تبي تشيل هذي الكابشنات من التايم لاين؟', hConfirmDelete: 'تحذف هذا من السجل؟ الكابشن يبقى في التايم لاين.',
+      hYesRemove: 'شيلها', hYesDelete: 'احذف', hKeep: 'خلّها', hRemovedToast: 'انشالت الكابشنات من التايم لاين.',
+      hSummary: '{n} كابشن · {style}',
+
+      err: {
+        NO_SPEECH: 'ما لقينا كلام في النطاق والمسارات اللي اخترتها.',
+        NO_TRACKS: 'اختر مسار صوت واحد على الأقل.',
+        RENDER_FAILED: 'بريمير ما قدر يصدّر الصوت. تأكد إن التسلسل فيه صوت وجرّب مرة ثانية.',
+        ENGINE_MISSING: 'محرك التفريغ ناقص من مجلد الإضافة. ثبّت CreativeSubs من جديد.',
+        ENGINE_BLOCKED: 'نظام ماك منع محرك التفريغ. شغّل ملف التثبيت مرة ثانية، أو اسمح له من إعدادات النظام ← الخصوصية والأمان.',
+        ENGINE_START: 'محرك التفريغ ما اشتغل. ثبّت CreativeSubs من جديد.',
+        ENGINE_CRASH: 'محرك التفريغ وقف. جرّب النموذج الصغير أو سكّر البرامج الثقيلة.',
+        ENGINE_LOAD: 'ما قدرنا نحمّل نموذج التفريغ. نزّله مرة ثانية أو جرّب نموذج ثاني.',
+        OUT_OF_MEMORY: 'الذاكرة ما تكفي لهذا النموذج. جرّب النموذج الصغير.',
+        MODEL_BAD: 'ملف نموذج التفريغ تالف. نزّله مرة ثانية.',
+        AUDIO: 'ما قدرنا نقرا الصوت اللي تصدّر. جرّب مرة ثانية.',
+        NO_SEQUENCE: 'افتح تسلسل في التايم لاين أول.',
+        NO_PROJECT: 'افتح مشروع في بريمير أول.',
+        IMPORT_FAILED: 'بريمير ما قدر يستورد فيديو الكابشن.',
+        NO_TRACK: 'ما فيه مسار فيديو فاضي. افتح قفل مسار أو أضف مسار وجرّب.',
+        DISK_FULL: 'المساحة خلصت. فضّ مساحة وجرّب مرة ثانية.',
+        BAD_SIZE: 'مقاس الإطار في هذا التسلسل غير مدعوم.',
+        NO_CAPTIONS_API: 'نسخة بريمير هذي ما تسمح بإنشاء مسار كابشن من الإضافات. حدّث بريمير، أو استخدم إرسال لبريمير.',
+        NO_HOST: 'افتح اللوحة من داخل بريمير.',
+        NO_NODE: 'اللوحة تحتاج Node.js وبريمير ما شغّله. ثبّت CreativeSubs من جديد.',
+        SEQ_GONE: 'هذا التسلسل ما عاد موجود.',
+        generic: 'صار خطأ: {msg}'
+      }
+    }
+  };
+
+  var LANGS = [
+    ['auto', null], ['ar', 'العربية'], ['en', 'English'], ['fr', 'Français'], ['es', 'Español'], ['de', 'Deutsch'], ['tr', 'Türkçe'],
+    ['ur', 'اردو'], ['fa', 'فارسی'], ['hi', 'हिन्दी'], ['id', 'Bahasa Indonesia'], ['ms', 'Bahasa Melayu'], ['ru', 'Русский'],
+    ['pt', 'Português'], ['it', 'Italiano'], ['nl', 'Nederlands'], ['zh', '中文'], ['ja', '日本語'], ['ko', '한국어'], ['bn', 'বাংলা'], ['sw', 'Kiswahili']
+  ];
+
+  var cur = 'en';
+  function t(key, vars) {
+    var v = key.split('.').reduce(function (o, k) { return o && o[k] !== undefined ? o[k] : undefined; }, S[cur]);
+    if (v === undefined) v = key.split('.').reduce(function (o, k) { return o && o[k] !== undefined ? o[k] : undefined; }, S.en);
+    if (typeof v !== 'string') return v === undefined ? key : v;
+    return vars ? v.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] !== undefined ? vars[k] : m; }) : v;
+  }
+  function caps(n) { return n === 1 ? t('capCount1') : t('capCount', { n: n }); }
+
+  root.CM = root.CM || {};
+  root.CM.i18n = {
+    S: S, LANGS: LANGS, t: t, caps: caps,
+    set: function (l) { cur = S[l] ? l : 'en'; return cur; },
+    get: function () { return cur; }
+  };
+})(this);

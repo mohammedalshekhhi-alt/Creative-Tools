@@ -1,0 +1,333 @@
+/* Safe zones — the panel: choose an app and lines, see them on the real frame, put the guide on the sequence. */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, D = root.SZ_DRAW, B = root.SZ.bridge;
+
+  var S = {
+    ar: { dir: 'rtl', mark: 'مناطق الأمان', title: 'مناطق الأمان',
+      reels: 'ريلز', tiktok: 'تيك توك', shorts: 'شورتس', snap: 'سناب', none: 'بدون',
+      reelsSub: 'إنستقرام', tiktokSub: 'لك', shortsSub: 'يوتيوب', snapSub: 'سبوتلايت', noneSub: 'خطوط بس', plats: 'المنصة',
+      hShow: 'شكل التطبيق', ui: 'أزرار التطبيق والكتابة', shade: 'ظلّل اللي يتغطى', mirror: 'اعكس الاتجاه', mirrorSub: 'إذا جمهورك يشوف أزرار التطبيق على اليسار',
+      hLines: 'خطوط', thirds: 'الأثلاث', center: 'علامة الوسط', action: 'منطقة الحركة \u206690%\u2069', title_: 'منطقة النص \u206680%\u2069', grid: 'شبكة', rows: 'صفوف', cols: 'أعمدة',
+      margin: 'هامش', color: 'لون الخطوط', cyan: 'سماوي', gold: 'ذهبي', white: 'أبيض', magenta: 'وردي',
+      hLook: 'على التسلسل', opacity: 'الشفافية', src: 'المناطق من مواصفات المنصات نفسها (ديسمبر 2026)، على أي مقاس طولي \u20669:16\u2069.',
+      notVertical: 'مناطق التطبيقات للفيديو الطولي \u20669:16\u2069، وتسلسلك \u2066{w}×{h}\u2069. الخطوط تشتغل على أي مقاس.',
+      noSeq: 'افتح تسلسل في بريمير', refresh: 'حدّث', frame: 'جيب الإطار اللي عند المؤشر',
+      apply: 'حط الدليل', update: 'حدّث الدليل', hide: 'أخفِ', show: 'أظهر', remove: 'شيل',
+      none_: 'ما فيه دليل على هذا التسلسل', pick: 'اختر منصة أو خط', onTrack: 'الدليل على V{n}', hiddenTrack: 'الدليل مخفي على V{n}',
+      shorter: 'التسلسل صار أطول من الدليل. حدّثه.', resized: 'مقاس التسلسل تغيّر. حدّث الدليل.',
+      remind: 'الدليل يطلع في التصدير. أخفِه أو شيله قبل ما تصدّر.',
+      added: 'انحط الدليل على V{n}. أخفِه قبل التصدير.', updated: 'تحدّث الدليل.', partial: 'انحط الدليل، بس آخر {s} ثانية بدونه: بريمير ما سمح يطوّله.',
+      removed: 'انشال الدليل.', hidden: 'انخفى الدليل، وما بيطلع في التصدير.', shown: 'رجع الدليل.',
+      opFail: 'بريمير ما سمح نغيّر الشفافية. غيّرها من Effect Controls.', hideFail: 'بريمير ما سمح نخفيه. شيله قبل التصدير.',
+      eEMPTY: 'التسلسل فاضي. حط فيه مقطع أول.', eNO_TRACK: 'ما لقينا مسار فيديو فاضي، وبريمير ما سمح نضيف واحد. أضف مسار فيديو فوق وجرّب.',
+      eLOCKED: 'الدليل القديم على مسار مقفل. افتح القفل وجرّب.', eIMPORT_FAILED: 'بريمير ما قدر يستورد صورة الدليل.',
+      eTOO_LONG: 'التسلسل قصير، وبريمير ما سمح نقصّر الدليل عليه. طوّل التسلسل وجرّب.', ePLACE_FAILED: 'بريمير ما حط الدليل. جرّب مرة ثانية.',
+      eNO_SEQUENCE: 'التسلسل اللي كان مفتوح تسكّر.', eWRITE: 'ما قدرنا نحفظ صورة الدليل على الجهاز.', eTOO_BIG: 'التسلسل أكبر من \u20668192\u2069 بكسل. الدليل يشتغل لين هذا المقاس.',
+      eNO_HOST: 'افتح Creative Tools داخل بريمير.', eAny: 'صار خطأ: {m}', langSwitch: 'غيّر اللغة للإنجليزي' },
+    en: { dir: 'ltr', mark: 'Safe zones', title: 'Safe zones',
+      reels: 'Reels', tiktok: 'TikTok', shorts: 'Shorts', snap: 'Snapchat', none: 'None',
+      reelsSub: 'Instagram', tiktokSub: 'For You', shortsSub: 'YouTube', snapSub: 'Spotlight', noneSub: 'Lines only', plats: 'Platform',
+      hShow: 'The app', ui: 'App buttons and text', shade: 'Shade what gets covered', mirror: 'Flip sides', mirrorSub: 'If your audience sees the app’s buttons on the left',
+      hLines: 'Lines', thirds: 'Rule of thirds', center: 'Centre cross', action: 'Action safe 90%', title_: 'Title safe 80%', grid: 'Grid', rows: 'Rows', cols: 'Columns',
+      margin: 'Margin', color: 'Line colour', cyan: 'Cyan', gold: 'Gold', white: 'White', magenta: 'Pink',
+      hLook: 'On the sequence', opacity: 'Opacity', src: 'Zones from the platforms’ own specs (December 2026), at any vertical 9:16 size.',
+      notVertical: 'App zones are for vertical 9:16 video, and this sequence is {w}×{h}. Lines work at any size.',
+      noSeq: 'Open a sequence in Premiere Pro', refresh: 'Refresh', frame: 'Show the frame at the playhead',
+      apply: 'Add the guide', update: 'Update the guide', hide: 'Hide', show: 'Show', remove: 'Remove',
+      none_: 'No guide on this sequence', pick: 'Pick a platform or a line', onTrack: 'Guide on V{n}', hiddenTrack: 'Guide hidden on V{n}',
+      shorter: 'The sequence is now longer than the guide. Update it.', resized: 'The sequence size changed. Update the guide.',
+      remind: 'The guide shows up in exports. Hide or remove it before you export.',
+      added: 'Guide added on V{n}. Hide it before you export.', updated: 'Guide updated.', partial: 'Guide added, but the last {s} seconds have none: Premiere would not make it longer.',
+      removed: 'Guide removed.', hidden: 'Guide hidden. It won’t be in the export.', shown: 'Guide shown again.',
+      opFail: 'Premiere would not change the opacity. Change it in Effect Controls.', hideFail: 'Premiere would not hide it. Remove it before you export.',
+      eEMPTY: 'The sequence is empty. Put a clip in it first.', eNO_TRACK: 'No empty video track, and Premiere would not add one. Add a video track on top and try again.',
+      eLOCKED: 'The old guide is on a locked track. Unlock it and try again.', eIMPORT_FAILED: 'Premiere could not import the guide picture.',
+      eTOO_LONG: 'The sequence is short, and Premiere would not trim the guide to it. Make the sequence longer and try again.', ePLACE_FAILED: 'Premiere did not place the guide. Try again.',
+      eNO_SEQUENCE: 'The sequence that was open has closed.', eWRITE: 'Couldn’t save the guide picture on this computer.', eTOO_BIG: 'The sequence is larger than 8192 pixels. Guides work up to that size.',
+      eNO_HOST: 'Open Creative Tools inside Premiere Pro.', eAny: 'Something went wrong: {m}', langSwitch: 'Switch language to Arabic' }
+  };
+  var NAMES = { reels: 'Instagram Reels', tiktok: 'TikTok', shorts: 'YouTube Shorts', snap: 'Snapchat' };
+
+  var lang = CT.lang() || 'ar';
+  function t(k, v) { var s = S[lang][k]; if (s === undefined) s = k; if (v) Object.keys(v).forEach(function (n) { s = s.split('{' + n + '}').join(v[n]); }); return s; }
+  function $(id) { return doc.getElementById(id); }
+
+  // ------------------------------------------------------------------ what is chosen (kept for next time)
+  var saved = (CT.settings().guides) || {};
+  var opts = D.defaults(), opacity = 100;
+  Object.keys(opts).forEach(function (k) { if (saved.o && saved.o[k] !== undefined && typeof saved.o[k] === typeof opts[k]) opts[k] = saved.o[k]; });
+  if (opts.platform !== 'none' && !D.PLATFORMS[opts.platform]) opts.platform = 'reels';
+  if (!D.COLORS[opts.color]) opts.color = 'cyan';
+  if (typeof saved.opacity === 'number' && saved.opacity >= 10 && saved.opacity <= 100) opacity = saved.opacity;
+  function save() { var s = CT.settings(); s.guides = { o: opts, opacity: opacity }; CT.save(); }
+
+  var ctx = null, guides = [], busy = false, frameImg = null, sig = '', seqId = '', lastFrameSeq = '';
+  CT.busy = function () { return busy; };
+
+  function size() { return ctx && ctx.seq && ctx.seq.width > 0 && ctx.seq.height > 0 ? { W: ctx.seq.width, H: ctx.seq.height } : { W: 1080, H: 1920 }; }
+  function vertical() { var s = size(); return D.isVertical(s.W, s.H); }
+  function effective() { var o = JSON.parse(JSON.stringify(opts)); if (!vertical()) o.platform = 'none'; return o; }
+  function hasSeq() { return !!(ctx && ctx.seq); }
+
+  // ------------------------------------------------------------------ drawing
+  function checker(c, w, h, s) {
+    c.fillStyle = '#1a2029'; c.fillRect(0, 0, w, h); c.fillStyle = '#212833';
+    for (var y = 0; y < h; y += s) for (var x = (y / s) % 2 ? s : 0; x < w; x += 2 * s) c.fillRect(x, y, s, s);
+  }
+  function previewBox() {
+    var vw = doc.documentElement.clientWidth || 400, narrow = vw <= 340, s = size(), ar = s.W / s.H;
+    var w = narrow ? Math.min(210, vw - 60) : Math.max(110, Math.min(200, Math.round((vw - 28) * 0.42))), h = Math.round(w / ar);
+    var maxH = narrow ? 300 : 330;
+    if (h > maxH) { h = maxH; w = Math.round(h * ar); }
+    return { w: w, h: h };
+  }
+  function drawPreview() {
+    var b = previewBox(), cv = $('pv'), dpr = root.devicePixelRatio || 1, W = Math.round(b.w * dpr), H = Math.round(b.h * dpr);
+    if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; cv.style.width = b.w + 'px'; cv.style.height = b.h + 'px'; }
+    var c = cv.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
+    if (frameImg && frameImg.naturalWidth) c.drawImage(frameImg, 0, 0, W, H); else checker(c, W, H, Math.max(6, Math.round(W / 14)));
+    var g = doc.createElement('canvas'); g.width = W; g.height = H;
+    D.render(g.getContext('2d'), W, H, effective());
+    c.globalAlpha = opacity / 100; c.drawImage(g, 0, 0); c.globalAlpha = 1;
+  }
+  function drawThumb(cv, id) {
+    var dpr = root.devicePixelRatio || 1, w = 22, h = 39, W = Math.round(w * dpr), H = Math.round(h * dpr);
+    cv.width = W; cv.height = H; cv.style.width = w + 'px'; cv.style.height = h + 'px';
+    var c = cv.getContext('2d'), gr = c.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#2a3340'); gr.addColorStop(1, '#141a22'); c.fillStyle = gr; c.fillRect(0, 0, W, H);
+    if (id !== 'none') {
+      var o = D.defaults(); o.platform = id; o.ui = false; o.mirror = opts.mirror;
+      D.render(c, W, H, o);
+      c.fillStyle = gr; c.globalCompositeOperation = 'destination-over'; c.fillRect(0, 0, W, H); c.globalCompositeOperation = 'source-over';
+    } else {
+      c.strokeStyle = 'rgba(56,199,255,.8)'; c.lineWidth = Math.max(1, dpr * 0.75);
+      for (var k = 1; k <= 2; k++) { c.beginPath(); c.moveTo(Math.round(W * k / 3) + 0.5, 0); c.lineTo(Math.round(W * k / 3) + 0.5, H); c.stroke(); c.beginPath(); c.moveTo(0, Math.round(H * k / 3) + 0.5); c.lineTo(W, Math.round(H * k / 3) + 0.5); c.stroke(); }
+    }
+  }
+
+  // ------------------------------------------------------------------ the options
+  var SW = { sUi: 'ui', sShade: 'shade', sMirror: 'mirror', sThirds: 'thirds', sCenter: 'center', sAction: 'action', sTitle: 'title', sGrid: 'grid' };
+  function buildPlats() {
+    var box = $('plats'); box.innerHTML = '';
+    D.ORDER.concat(['none']).forEach(function (id) {
+      var b = doc.createElement('button');
+      b.type = 'button'; b.className = 'plat'; b.setAttribute('role', 'radio'); b.setAttribute('data-id', id);
+      b.innerHTML = '<canvas aria-hidden="true"></canvas><span class="pn"><b></b><small></small></span>';
+      b.addEventListener('click', function () { if (b.disabled) return; opts.platform = id; save(); renderAll(); });
+      b.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+        e.preventDefault();
+        var all = Array.prototype.slice.call(box.querySelectorAll('.plat:not(:disabled)')), i = all.indexOf(b);
+        var next = all[(i + ((e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : all.length - 1)) % all.length];
+        if (next) { next.click(); next.focus(); }
+      });
+      box.appendChild(b);
+    });
+  }
+  function buildColors() {
+    var box = $('colors'); box.innerHTML = '';
+    Object.keys(D.COLORS).forEach(function (k) {
+      var b = doc.createElement('button');
+      b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-c', k); b.style.background = D.COLORS[k];
+      b.addEventListener('click', function () { opts.color = k; save(); renderAll(); });
+      box.appendChild(b);
+    });
+  }
+  function renderOptions() {
+    var v = vertical(), plat = effective().platform !== 'none';
+    var plats = $('plats').querySelectorAll('.plat');
+    for (var i = 0; i < plats.length; i++) {
+      var b = plats[i], id = b.getAttribute('data-id'), on = (v ? opts.platform : 'none') === id;
+      b.disabled = id !== 'none' && !v;
+      b.setAttribute('aria-checked', on ? 'true' : 'false'); b.tabIndex = on ? 0 : -1;
+      b.querySelector('b').textContent = t(id); b.querySelector('small').textContent = t(id + 'Sub');
+      b.title = id === 'none' ? t('noneSub') : NAMES[id];
+      drawThumb(b.querySelector('canvas'), id);
+    }
+    $('plats').setAttribute('aria-label', t('plats'));
+    $('notVertical').hidden = v || !hasSeq(); if (!v) $('notVertical').textContent = t('notVertical', { w: size().W, h: size().H });
+    Object.keys(SW).forEach(function (id) { var el = $(id); el.setAttribute('aria-checked', opts[SW[id]] ? 'true' : 'false'); });
+    ['sUi', 'sShade', 'sMirror'].forEach(function (id) { $(id).disabled = !plat; });
+    $('gridRow').hidden = !opts.grid;
+    $('vRows').textContent = opts.rows; $('vCols').textContent = opts.cols; $('vMargin').textContent = '\u2066' + opts.margin + '%\u2069';
+    var steps = doc.querySelectorAll('.step');
+    for (var j = 0; j < steps.length; j++) {
+      var st = steps[j], k = st.getAttribute('data-k'), mn = +st.getAttribute('data-min'), mx = +st.getAttribute('data-max');
+      st.children[0].disabled = opts[k] <= mn; st.children[2].disabled = opts[k] >= mx;
+      st.children[0].setAttribute('aria-label', t(k) + ' −'); st.children[2].setAttribute('aria-label', t(k) + ' +');
+    }
+    var cs = $('colors').children;
+    for (var c = 0; c < cs.length; c++) { var key = cs[c].getAttribute('data-c'), sel = key === opts.color; cs[c].setAttribute('aria-checked', sel ? 'true' : 'false'); cs[c].title = t(key); cs[c].setAttribute('aria-label', t(key)); }
+    var r = $('opacity'); r.value = opacity; r.style.setProperty('--p', ((opacity - 10) / 90 * 100) + '%'); $('vOpacity').textContent = opacity + '%';
+  }
+
+  // ------------------------------------------------------------------ the sequence and its guide
+  function guideSize(p) { var m = /-(\d+)x(\d+)-[0-9a-f]{8}\.png$/i.exec(String(p || '')); return m ? { W: +m[1], H: +m[2] } : null; }
+  function renderContext() {
+    var on = hasSeq();
+    $('dot').className = 'dot' + (on ? '' : ' off');
+    $('seqName').textContent = on ? ctx.seq.name : t('noSeq');
+    $('seqMeta').textContent = on ? ctx.seq.width + '×' + ctx.seq.height + '  ·  ' + (Math.round(ctx.seq.fps * 100) / 100) + ' fps' : '';
+    $('refreshBtn').title = t('refresh'); $('refreshBtn').setAttribute('aria-label', t('refresh'));
+    $('frameBtn').title = t('frame'); $('frameBtn').setAttribute('aria-label', t('frame')); $('frameBtn').hidden = !on || !B.inCEP;
+  }
+  function renderDock() {
+    var st = $('state'), txt = '', cls = 'state', has = guides.length > 0, empty = D.empty(effective());
+    var allHidden = has && guides.every(function (g) { return g.off; });
+    if (!hasSeq()) txt = t('noSeq');
+    else if (!has) txt = empty ? t('pick') : t('none_');
+    else {
+      txt = t(allHidden ? 'hiddenTrack' : 'onTrack', { n: guides[0].t + 1 });
+      cls += allHidden ? ' hidden' : ' on';
+      var end = Math.max.apply(null, guides.map(function (g) { return g.e; })), gs = guideSize(guides[0].path), s = size();
+      var frame = ctx.seq.fps > 0 ? 1 / ctx.seq.fps : 0.04;
+      if (end < ctx.seq.dur - frame * 1.5) { txt += '  ·  ' + t('shorter'); cls = 'state stale'; }
+      else if (gs && (gs.W !== s.W || gs.H !== s.H)) { txt += '  ·  ' + t('resized'); cls = 'state stale'; }
+    }
+    st.className = cls; $('stateTxt').textContent = txt;
+    $('remind').hidden = !(has && !allHidden); $('remind').textContent = t('remind');
+    var go = $('applyBtn');
+    go.disabled = busy || !hasSeq() || empty;
+    go.classList.toggle('busy', busy);
+    $('applyTxt').textContent = t(has ? 'update' : 'apply');
+    $('hideBtn').hidden = !has; $('removeBtn').hidden = !has;
+    $('hideBtn').textContent = t(allHidden ? 'show' : 'hide'); $('removeBtn').textContent = t('remove');
+    $('hideBtn').disabled = busy; $('removeBtn').disabled = busy;
+  }
+  function renderTexts() {
+    var h = doc.documentElement; h.lang = lang; h.dir = t('dir');
+    $('mark').innerHTML = lang === 'ar' ? '<span class="b"></span>' : '<span class="a">Safe</span><span class="b">zones</span>';
+    if (lang === 'ar') $('mark').querySelector('.b').textContent = t('mark');
+    $('mark').setAttribute('aria-label', t('title')); doc.title = t('title');
+    [['hShow', 'hShow'], ['lUi', 'ui'], ['lShade', 'shade'], ['lMirror', 'mirror'], ['lMirrorSub', 'mirrorSub'], ['hLines', 'hLines'], ['lThirds', 'thirds'], ['lCenter', 'center'],
+      ['lAction', 'action'], ['lTitle', 'title_'], ['lGrid', 'grid'], ['lRows', 'rows'], ['lCols', 'cols'], ['lMargin', 'margin'], ['lColor', 'color'], ['hLook', 'hLook'],
+      ['lOpacity', 'opacity'], ['srcNote', 'src']].forEach(function (p) { $(p[0]).textContent = t(p[1]); });
+    Object.keys(SW).forEach(function (id) { $(id).setAttribute('aria-label', $(id).closest('.row').querySelector('span').textContent); });
+    $('opacity').setAttribute('aria-label', t('opacity'));
+    var sw = $('langSwitch'); sw.setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false'); sw.setAttribute('aria-label', t('langSwitch'));
+    CT.wire();
+  }
+  function renderAll() { renderTexts(); renderOptions(); renderContext(); renderDock(); drawPreview(); }
+
+  // ------------------------------------------------------------------ Premiere
+  function dir() { return B.guidesDir(); }
+  function failMsg(r) { return S[lang]['e' + r.code] ? t('e' + r.code) : t('eAny', { m: r.msg || r.code }); }
+  function refresh() {
+    return B.call('sz_context', { dir: dir(), tracks: guideTracks() }).then(function (r) {
+      ctx = r.ok ? r : null; guides = r.ok ? r.guides : [];
+      var id = ctx ? ctx.seq.id : '';
+      if (id !== seqId) { seqId = id; if (id && id !== lastFrameSeq) grabFrame(); else if (!id) { frameImg = null; } }
+      renderOptions(); renderContext(); renderDock(); drawPreview();
+      return r;
+    });
+  }
+  function grabFrame() {
+    if (!B.inCEP) return Promise.resolve();
+    var want = seqId;
+    $('frameBtn').classList.add('spin');
+    return B.exportFrame().then(function (url) {
+      $('frameBtn').classList.remove('spin');
+      if (!url || want !== seqId) return;
+      lastFrameSeq = want;
+      var img = new root.Image();
+      img.onload = function () { if (want === seqId) { frameImg = img; drawPreview(); } };
+      img.src = url;
+    });
+  }
+  function guideTracks() { return guides.map(function (g) { return g.t; }).filter(function (x, i, a) { return a.indexOf(x) === i; }); }
+  function poll() {
+    if (doc.hidden || busy || !B.inCEP) return;
+    B.call('sz_sig', { tracks: guideTracks() }).then(function (r) { if (r.ok && r.sig !== sig) { sig = r.sig; refresh(); } });
+  }
+
+  function clipName(o) {
+    var what = o.platform !== 'none' ? NAMES[o.platform] : 'Lines', lines = o.thirds || o.center || o.action || o.title || o.grid || o.margin > 0;
+    return 'GUIDE · ' + what + (o.platform !== 'none' && lines ? ' + lines' : '') + ' — hide before export';
+  }
+  function setBusy(v) { busy = v; renderDock(); }
+
+  function apply() {
+    if (busy || !hasSeq()) return;
+    var o = effective(), s = size(), had = guides.length > 0, id = ctx.seq.id;
+    if (D.empty(o)) return;
+    if (s.W > 8192 || s.H > 8192) { CT.note(t('eTOO_BIG')); return; }
+    setBusy(true);
+    setTimeout(function () {                                         // let the spinner show before the full-size drawing
+      B.ensureHost().then(function (ok) {
+        if (!ok) return { ok: false, code: 'NO_HOST' };
+        var cv = doc.createElement('canvas'); cv.width = s.W; cv.height = s.H;
+        D.render(cv.getContext('2d'), s.W, s.H, o);
+        var name = 'ct-guide-' + (o.platform === 'none' ? 'lines' : o.platform) + '-' + s.W + 'x' + s.H + '-' + D.key(o, s.W, s.H) + '.png';
+        var file = B.writePng(name, cv.toDataURL('image/png'));
+        cv.width = cv.height = 0;
+        if (!file) return { ok: false, code: 'WRITE' };
+        return B.call('sz_apply', { seqId: id, path: file, dir: dir(), tracks: guideTracks(), name: clipName(o), opacity: opacity });
+      }).then(function (r) {
+        if (!r.ok) { CT.note(failMsg(r)); return; }
+        if (!r.covered) CT.note(t('partial', { s: Math.max(1, Math.round(r.durSec - r.coveredSec)) }));
+        else if (!r.opacitySet) CT.note(t('opFail'));
+        else CT.note(had ? t('updated') : t('added', { n: r.trackIndex + 1 }));
+      }).catch(function (e) { CT.note(t('eAny', { m: e && e.message || e })); })
+        .then(function () { setBusy(false); return refresh(); });
+    }, 30);
+  }
+  function toggleHide() {
+    if (busy || !guides.length) return;
+    var hide = !guides.every(function (g) { return g.off; });
+    setBusy(true);
+    B.call('sz_setHidden', { seqId: ctx.seq.id, dir: dir(), tracks: guideTracks(), hidden: hide }).then(function (r) {
+      if (!r.ok) CT.note(failMsg(r)); else if (r.set < r.clips) CT.note(t('hideFail')); else CT.note(t(hide ? 'hidden' : 'shown'));
+    }).then(function () { setBusy(false); return refresh(); });
+  }
+  function removeGuide() {
+    if (busy || !guides.length) return;
+    setBusy(true);
+    B.call('sz_remove', { seqId: ctx.seq.id, dir: dir(), tracks: guideTracks() }).then(function (r) {
+      if (!r.ok) CT.note(failMsg(r)); else if (r.left) CT.note(t('eLOCKED')); else CT.note(t('removed'));
+    }).then(function () { setBusy(false); return refresh(); });
+  }
+  var opTimer = null;
+  function opacityChanged(final) {
+    clearTimeout(opTimer);
+    if (!guides.length || !hasSeq()) return;
+    opTimer = setTimeout(function () {
+      B.call('sz_setOpacity', { seqId: ctx.seq.id, dir: dir(), tracks: guideTracks(), value: opacity }).then(function (r) {
+        if (r.ok && r.set < r.clips) CT.note(t('opFail'));
+        return refresh();
+      });
+    }, final ? 0 : 350);
+  }
+
+  // ------------------------------------------------------------------ wiring
+  buildPlats(); buildColors();
+  Object.keys(SW).forEach(function (id) {
+    $(id).addEventListener('click', function () { if (this.disabled) return; opts[SW[id]] = !opts[SW[id]]; save(); renderAll(); });
+  });
+  Array.prototype.forEach.call(doc.querySelectorAll('.step'), function (st) {
+    var k = st.getAttribute('data-k'), mn = +st.getAttribute('data-min'), mx = +st.getAttribute('data-max');
+    Array.prototype.forEach.call(st.querySelectorAll('button'), function (b) {
+      b.addEventListener('click', function () { opts[k] = Math.max(mn, Math.min(mx, (+opts[k] || 0) + (+b.getAttribute('data-d')))); save(); renderAll(); });
+    });
+  });
+  $('opacity').addEventListener('input', function () { opacity = Math.max(10, Math.min(100, +this.value)); save(); renderOptions(); drawPreview(); opacityChanged(false); });
+  $('opacity').addEventListener('change', function () { opacityChanged(true); });
+  $('applyBtn').addEventListener('click', apply);
+  $('hideBtn').addEventListener('click', toggleHide);
+  $('removeBtn').addEventListener('click', removeGuide);
+  $('refreshBtn').addEventListener('click', function () { lastFrameSeq = ''; refresh().then(grabFrame); });
+  $('frameBtn').addEventListener('click', function () { grabFrame(); });
+  $('stage').addEventListener('dblclick', function () { grabFrame(); });
+  $('langSwitch').addEventListener('click', function () { lang = lang === 'ar' ? 'en' : 'ar'; CT.setLang(lang); renderAll(); });
+  var rz = null;
+  root.addEventListener('resize', function () { clearTimeout(rz); rz = setTimeout(drawPreview, 60); });
+  doc.addEventListener('visibilitychange', function () { if (!doc.hidden) refresh(); });
+
+  if (!CT.lang()) CT.setLang(lang);
+  renderAll();
+  B.sweepTemp();
+  B.ensureHost().then(refresh);
+  setInterval(poll, 1500);
+  root.SZ.app = { refresh: refresh, apply: apply, state: function () { return { opts: opts, opacity: opacity, ctx: ctx, guides: guides, busy: busy }; } };
+})(window);

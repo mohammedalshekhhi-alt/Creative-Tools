@@ -1,21 +1,21 @@
 {
- "version": "1.3.0",
+ "version": "1.4.0",
  "date": "2026-12-22",
  "notes": {
-  "ar": "كل كود صار يشتغل على جهاز واحد. إذا Creative Tools متفعّل عندك، يكمل عادي. وإذا تحتاج كود، رقم جهازك موجود في شاشة التفعيل.",
-  "en": "Each code now works on one computer. If Creative Tools is already activated, nothing changes; if you need a code, the activation screen shows this computer's number."
+  "ar": "جديد: مناطق الأمان — من أيقونة الجوال جنب الأعلام تشوف وش تغطي واجهة ريلز وتيك توك وشورتس وسناب من فيديوك، وتحط الدليل على السيكونس بمسار لحاله. الكود يشتغل على أي جهاز. وتصحيحات في نصوص CreativeCut وCreativeSubs وCreativeLook.",
+  "en": "New: Safe zones — from the phone icon beside the flags, see what Reels, TikTok, Shorts and Snapchat cover on your video and put the guide on its own track in the sequence. Codes work on any computer. Text fixes in CreativeCut, CreativeSubs and CreativeLook."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "678a9de49a83ba781b67cc39d6373788f267b6b86f3c7c68173fd9cc345ebc9c",
+   "h": "b69d7efa37c5a31d07ebee87015f7b22966d4dd3aa7283c9929dcc9b61c3c9dc",
    "s": 2390
   },
   {
    "p": "index.html",
-   "h": "7396996662b728b378d30440aab23e727d9c9ddc550e5e593acd8b77fe96b486",
-   "s": 2499
+   "h": "e3cd6a41627230ed7c14ffa9747648cb0b702f120593abceda3c838a20b69719",
+   "s": 2725
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,8 +39,8 @@
   },
   {
    "p": "css/home.css",
-   "h": "01f9a7c348be5ccd2407d90a95fd90a63ba984223f678fbe62b9b4762bbdf605",
-   "s": 9412
+   "h": "3cc4938b7ac760f394b2f30cd8339a62c5c2f046be6e8d950d2f4b387c6104fd",
+   "s": 8513
   },
   {
    "p": "js/glyphs.js",
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "f6dd77dc189e03cd177adb3c9086be1662f98e5366e6a55e2d095b93dc997602",
-   "s": 22504
+   "h": "7550dc0e6f1fb8897f20f21fb51700a85428a987082878719c45f66990614d28",
+   "s": 19585
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -59,8 +59,8 @@
   },
   {
    "p": "jsx/main.jsx",
-   "h": "93a1b084914c0c67db6f03c0a0801e6b6bbd2d21823ec980a1c41741aa475450",
-   "s": 557
+   "h": "0b26e7500591b083a4138ac5da63f1025e9471388ca304d8e3263d690941d6a7",
+   "s": 567
   },
   {
    "p": "licenses/flag-icons-LICENSE.txt",
@@ -99,13 +99,13 @@
   },
   {
    "p": "shared/ct.js",
-   "h": "f338aa01c71c39a87f2165e7d435f0b9faeb61dcbbd5833bfaa2ccc108fd037f",
-   "s": 8444
+   "h": "764e445cd5d48de70244fba8065b160f071f23b96f1e5d1409745bbea9166f17",
+   "s": 5875
   },
   {
    "p": "shared/license.js",
-   "h": "3a48aae2bfacff128918b2bdbf296f22afadf8c438ef177b250694a1367281e8",
-   "s": 12858
+   "h": "d8f0f63e4b25176934c2682070192bdaf7b12d19c509763fdf7ee52b435c84a3",
+   "s": 7684
   },
   {
    "p": "shared/tools.js",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "4e6d3f66af6a0f485070b0e4ebe0a30661173779e707a42dbd7aad4fb6030062",
+   "h": "815062d386cb6ecc8541b71cc9a0dc2d58cdd6e2457c4ec495147bf97fe2ca58",
    "s": 44
   },
   {
@@ -224,8 +224,8 @@
   },
   {
    "p": "tools/cut/js/i18n.js",
-   "h": "85f1044b315dd26aa758dc6c98b663ef315ae2e43c9988a786ac0a8a0f15dfac",
-   "s": 17570
+   "h": "44832784355c193408861fc43fca375a5a890785f1fc7e4ed0fa6d24849cffb5",
+   "s": 17551
   },
   {
    "p": "tools/cut/js/wave.js",
@@ -261,6 +261,36 @@
    "p": "tools/cut/presets/cc_wav_mono_16k.epr",
    "h": "79362410444098bcec52660331ff496c9c9e02d7db661af8132959726ea58c02",
    "s": 27274
+  },
+  {
+   "p": "tools/guides/index.html",
+   "h": "6cb989ccce57aae0e2f8c49e32f3a36591950d61cd86f266ffda650c42bf7f9e",
+   "s": 5254
+  },
+  {
+   "p": "tools/guides/css/app.css",
+   "h": "33a539e665d8b6839fa11763ce7479a261033f30a8ae65caa94b3397750aee68",
+   "s": 8688
+  },
+  {
+   "p": "tools/guides/js/app.js",
+   "h": "aa877f095f2c7bb8a30e1c6c3ba29ed0f7f82c18993be0689b62660806fac634",
+   "s": 24682
+  },
+  {
+   "p": "tools/guides/js/bridge.js",
+   "h": "a75cd3b0f2589acade260776b9e3b45a963cb52d0bf2233a3efcf0db5ce48b1b",
+   "s": 5691
+  },
+  {
+   "p": "tools/guides/js/draw.js",
+   "h": "4f9b5f0703cbd2bb5912d37927550390c99d75f583ac8a10716e697dd9caa243",
+   "s": 15184
+  },
+  {
+   "p": "tools/guides/jsx/host.jsx",
+   "h": "dd56a26d8167db40738afa9ddea65c69a36f1c9a9cf0af8ca78d96d5bede42ba",
+   "s": 23625
   },
   {
    "p": "tools/look/index.html",
@@ -304,8 +334,8 @@
   },
   {
    "p": "tools/look/js/i18n.js",
-   "h": "8adfe120fc5cfb1181709e5eeba728ed17bfabd863ba1f3deb5b6b107f32c035",
-   "s": 12986
+   "h": "ba04ee61d4c64b3d77a8db544354259c8279191448fcd6052d6346dab8181165",
+   "s": 13004
   },
   {
    "p": "tools/look/js/icons.js",
@@ -1654,8 +1684,8 @@
   },
   {
    "p": "tools/subs/js/i18n.js",
-   "h": "1e150a4dcdf89d56f16fcee19e90076441b8cb6db4ae6b897f327675f20e7561",
-   "s": 20458
+   "h": "fb2b237b7473b317a865a27d5df22e6cd88e682792fc4691a93ecffdc79ebad0",
+   "s": 20467
   },
   {
    "p": "tools/subs/js/icons.js",

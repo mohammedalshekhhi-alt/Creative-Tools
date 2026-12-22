@@ -1,0 +1,298 @@
+/* CreativeCut — UI strings (English / Arabic). */
+(function (root) {
+  'use strict';
+
+  function arCount(n, one, two, few, many) {
+    if (n === 1) return one;
+    if (n === 2) return two;
+    if (n >= 3 && n <= 10) return n + ' ' + few;
+    return n + ' ' + many;
+  }
+  var LRI = '\u2066', PDI = '\u2069';
+
+  function enDur(sec) {
+    var s = Math.max(1, Math.round(sec)), m = Math.floor(s / 60), r = s % 60;
+    if (!m) return s + (s === 1 ? ' second' : ' seconds');
+    return m + (m === 1 ? ' minute' : ' minutes') + (r ? ' ' + r + (r === 1 ? ' second' : ' seconds') : '');
+  }
+  function arDur(sec) {
+    var s = Math.max(1, Math.round(sec)), m = Math.floor(s / 60), r = s % 60;
+    var secs = function (n) { return arCount(n, 'ثانية واحدة', 'ثانيتين', 'ثوانٍ', 'ثانية'); };
+    if (!m) return secs(s);
+    var mins = arCount(m, 'دقيقة واحدة', 'دقيقتين', 'دقائق', 'دقيقة');
+    return r ? mins + ' و' + secs(r) : mins;
+  }
+
+  var S = {
+    en: {
+      dir: 'ltr', sep: ', ',
+      back: 'Back',
+      history: 'History',
+      langSwitch: 'Switch language',
+      stepSections: 'Sections',
+      stepSettings: 'Settings',
+      noSequence: 'Open a sequence in the timeline to start.',
+      noProject: 'Open a project in Premiere Pro to start.',
+      refresh: 'Refresh',
+      defineSections: 'Define sections',
+      defineSub: 'Choose the part of the timeline and the audio tracks CreativeCut should listen to.',
+      rangeEntire: 'Entire timeline',
+      rangeInOut: 'In/Out points',
+      rangeSelection: 'Selected clips',
+      noInOut: 'No In/Out points are set in this sequence.',
+      noSelection: 'Select clips in the timeline first.',
+      selectAll: 'Select all tracks',
+      legendAnalyzed: 'Analyzed sections',
+      legendIgnored: 'Ignored sections for audio analyzing',
+      legendAffected: 'Sections affected by the cut',
+      trackMuted: 'muted', trackLocked: 'locked', trackEmpty: 'empty',
+      noTracks: 'Tick at least one audio track.',
+      validate: 'Validate sections',
+      // analysis
+      analyzing: 'Analyzing audio',
+      aStep1: 'Preparing the tracks',
+      aStep2: 'Rendering audio in Premiere Pro',
+      aStep3: 'Measuring loudness',
+      // settings
+      noiseThreshold: 'Noise threshold',
+      calcAuto: 'Calculate automatically',
+      calculating: 'Calculating…',
+      detected: function (v) { return 'Detected: ' + LRI + v + ' dB' + PDI; },
+      presets: 'Presets',
+      presetNames: { calm: 'Calm', measured: 'Measured', paced: 'Paced', energetic: 'Energetic', jumpy: 'Jumpy' },
+      savePreset: 'Save current settings as a preset',
+      presetNamePrompt: 'Preset name',
+      deletePreset: 'Right-click to delete',
+      minSilence: 'Remove silences longer than',
+      minSilenceTip: 'Pauses shorter than this stay in the video.',
+      minTalk: 'Keep talks longer than',
+      minTalkTip: 'Sounds shorter than this (clicks, breaths) count as silence.',
+      padBefore: 'Margin before by',
+      padBeforeTip: 'Silence kept before speech starts, so words are not clipped.',
+      padAfter: 'Margin after by',
+      padAfterTip: 'Silence kept after speech ends.',
+      minGap: 'Minimum time between cuts',
+      minGapTip: 'Skips a cut if it would leave a clip shorter than this.',
+      ms: 'milliseconds',
+      silenceMgmt: 'Silence management',
+      modes: {
+        remove: 'Remove silences',
+        cut: 'Keep silences',
+        mute: 'Mute silences',
+        gaps: 'Remove silences but keep spaces'
+      },
+      modeTips: {
+        remove: 'Deletes every silence and closes the gaps.',
+        cut: 'Only splits the clips at each silence. Nothing is deleted.',
+        mute: 'Splits at each silence and mutes those audio pieces.',
+        gaps: 'Deletes every silence but leaves an empty space in its place.'
+      },
+      // waveform
+      play: 'Play', pause: 'Pause', speed: 'Playback speed',
+      skipSilences: 'Skip silences while playing',
+      followPlayhead: 'Move Premiere\u2019s playhead with the preview',
+      legendMargins: 'Margins', legendSilences: 'Silences', legendPlayhead: 'Playhead', legendThreshold: 'Noise threshold',
+      waveHint: 'Drag the red line to change the threshold. Scroll to zoom.',
+      // summary + cut
+      sumSilences: function (n) { return n === 1 ? 'silence' : 'silences'; },
+      sumRemoved: 'removed',
+      sumNew: 'new length',
+      cutBtn: function (mode, n) {
+        if (!n) return 'No silences to cut';
+        if (mode === 'cut') return 'Cut and keep silences';
+        if (mode === 'mute') return 'Cut and mute silences';
+        if (mode === 'gaps') return 'Cut and delete silences, keep spaces';
+        return 'Cut and delete silences';
+      },
+      noSpeech: 'No speech found on the chosen tracks. Tick the voice track or lower the threshold.',
+      tooMuch: 'That would delete almost everything. Raise the threshold or tick the track with the voice.',
+      // processing
+      working: 'CreativeCut is working',
+      cStages: { begin: 'Making a backup copy', razor: 'Splitting clips', apply: 'Removing silences', compact: 'Closing gaps', relink: 'Relinking audio and video', verify: 'Checking the result' },
+      cancelProcess: 'Cancel process',
+      dontTouch: 'Please don\u2019t use Premiere Pro until CreativeCut has finished.',
+      // done
+      finished: 'CreativeCut finished',
+      stopped: 'CreativeCut stopped',
+      dur: enDur,
+      finishedBody: function (took, saved, mode) {
+        if (mode === 'remove' && saved) return 'The process took ' + took + ' and removed ' + saved + ' of silence.';
+        return 'The process took ' + took + '.';
+      },
+      doneCount: function (n, mode) {
+        var w = n === 1 ? 'silence' : 'silences';
+        if (mode === 'cut') return 'Split at ' + n + ' ' + w + '.';
+        if (mode === 'mute') return n + ' ' + w + ' muted.';
+        return n + ' ' + w + ' removed.';
+      },
+      newLength: function (a, b) { return 'Timeline ' + LRI + a + PDI + ' \u2192 ' + LRI + b + PDI; },
+      restoreBackup: 'Restore backup',
+      restoreHint: 'Puts the timeline back exactly as it was before this cut.',
+      close: 'Close',
+      restored: 'Restored. The timeline is back to how it was before the cut.',
+      warnLocked: function (list) { return 'Locked tracks were left untouched: ' + list + '.'; },
+      warnVerify: 'Some clips are not where CreativeCut expected. Check the timeline, or restore the backup.',
+      // errors
+      errRender: 'Premiere could not render the audio. Save the project, then try again.',
+      errSeqChanged: 'The sequence changed since the analysis. Validate the sections again.',
+      errRazor: 'Premiere refused to split some clips, so nothing was removed. Unlock all tracks and try again.',
+      errMove: 'Silences were removed but Premiere would not close the gaps. Restore the backup, or choose "Remove silences but keep spaces".',
+      errBackup: 'Could not make a backup copy of the sequence, so nothing was cut.',
+      errBackupGone: 'The backup is no longer in the project.',
+      errGeneric: function (m) { return 'Something went wrong: ' + m; },
+      errNoNode: 'Node.js is disabled for this panel. Reinstall CreativeCut with the installer.',
+      cancelled: 'Cancelled. Nothing was removed.',
+      cancelledSplit: 'Cancelled. Nothing was removed, but some clips were already split. Restore the backup to undo the splits.',
+      staleTimeline: 'The timeline changed. Validate the sections again.',
+      // history
+      historyTitle: 'History',
+      historyEmpty: 'Every cut shows up here, with its backup.',
+      historyClear: 'Clear history',
+      historyClearConfirm: 'Clear all entries? Backups stay in your project.',
+      historyUse: 'Use these settings',
+      historyOpenSeq: 'Open the cut sequence',
+      historyDelete: 'Delete entry',
+      historyBackupGone: 'Backup no longer in the project',
+      historyRestoredTag: 'Restored',
+      historyLine: function (e) {
+        var w = e.count + (e.count === 1 ? ' silence' : ' silences');
+        return w + ', ' + (e.removedSec > 0 ? e.removedStr + ' shorter' : S.en.modes[e.mode].toLowerCase());
+      },
+      yes: 'Yes, clear', no: 'Keep',
+      copyLog: 'Copy diagnostics', copied: 'Copied'
+    },
+
+    ar: {
+      dir: 'rtl', sep: '، ',
+      back: 'رجوع',
+      history: 'السجل',
+      langSwitch: 'تغيير اللغة',
+      stepSections: 'المقاطع',
+      stepSettings: 'الإعدادات',
+      noSequence: 'افتح تسلسلاً في المخطط الزمني للبدء.',
+      noProject: 'افتح مشروعاً في بريمير برو للبدء.',
+      refresh: 'تحديث',
+      defineSections: 'حدّد المقاطع',
+      defineSub: 'اختر جزء المخطط الزمني ومسارات الصوت التي يستمع لها CreativeCut.',
+      rangeEntire: 'التايملاين كامل',
+      rangeInOut: 'نقاط In وOut',
+      rangeSelection: 'المقاطع المحددة',
+      noInOut: 'لا توجد نقاط دخول وخروج في هذا التسلسل.',
+      noSelection: 'حدّد مقاطع في المخطط الزمني أولاً.',
+      selectAll: 'تحديد كل المسارات',
+      legendAnalyzed: 'الأجزاء التي يتم تحليلها',
+      legendIgnored: 'أجزاء لا يشملها التحليل',
+      legendAffected: 'الأجزاء التي يشملها القص',
+      trackMuted: 'مكتوم', trackLocked: 'مقفل', trackEmpty: 'فارغ',
+      noTracks: 'اختر مسار صوت واحداً على الأقل.',
+      validate: 'اعتماد المقاطع',
+      analyzing: 'جارٍ تحليل الصوت',
+      aStep1: 'تجهيز المسارات',
+      aStep2: 'تصدير الصوت من بريمير برو',
+      aStep3: 'قياس مستوى الصوت',
+      noiseThreshold: 'حد الضوضاء',
+      calcAuto: 'احسبه تلقائياً',
+      calculating: 'جارٍ الحساب…',
+      detected: function (v) { return 'المكتشف: ' + LRI + v + ' dB' + PDI; },
+      presets: 'الإعدادات الجاهزة',
+      presetNames: { calm: 'هادئ', measured: 'متزن', paced: 'منتظم', energetic: 'حيوي', jumpy: 'سريع' },
+      savePreset: 'احفظ الإعدادات الحالية',
+      presetNamePrompt: 'اسم الإعداد',
+      deletePreset: 'زر الفأرة الأيمن للحذف',
+      minSilence: 'احذف الصمت الأطول من',
+      minSilenceTip: 'الوقفات الأقصر من هذا تبقى في الفيديو.',
+      minTalk: 'أبقِ الكلام الأطول من',
+      minTalkTip: 'الأصوات الأقصر من هذا (نقرات، أنفاس) تُعتبر صمتاً.',
+      padBefore: 'هامش قبل الكلام',
+      padBeforeTip: 'صمت يُترك قبل بداية الكلام حتى لا تنقطع الكلمات.',
+      padAfter: 'هامش بعد الكلام',
+      padAfterTip: 'صمت يُترك بعد نهاية الكلام.',
+      minGap: 'أقل مدة بين القصّات',
+      minGapTip: 'يتخطى القصّة إذا كانت ستترك مقطعاً أقصر من هذا.',
+      ms: 'ملي ثانية',
+      silenceMgmt: 'التعامل مع الصمت',
+      modes: {
+        remove: 'احذف الصمت',
+        cut: 'أبقِ الصمت',
+        mute: 'اكتم الصمت',
+        gaps: 'احذف الصمت واترك المساحات'
+      },
+      modeTips: {
+        remove: 'يحذف كل صمت ويغلق الفراغات.',
+        cut: 'يقسّم المقاطع عند كل صمت فقط، بدون حذف.',
+        mute: 'يقسّم عند كل صمت ويكتم تلك القطع الصوتية.',
+        gaps: 'يحذف كل صمت ويترك مكانه فارغاً.'
+      },
+      play: 'تشغيل', pause: 'إيقاف مؤقت', speed: 'سرعة التشغيل',
+      skipSilences: 'تخطَّ الصمت أثناء التشغيل',
+      followPlayhead: 'حرّك مؤشر بريمير مع المعاينة',
+      legendMargins: 'الهوامش', legendSilences: 'الصمت', legendPlayhead: 'المؤشر', legendThreshold: 'حد الضوضاء',
+      waveHint: 'اسحب الخط الأحمر لتغيير الحد. استخدم عجلة الفأرة للتكبير.',
+      sumSilences: function (n) { return n === 2 ? 'صمتان' : (n >= 3 && n <= 10 ? 'مواضع صمت' : 'موضع صمت'); },
+      sumRemoved: 'محذوف',
+      sumNew: 'الطول الجديد',
+      cutBtn: function (mode, n) {
+        if (!n) return 'لا يوجد صمت للقص';
+        if (mode === 'cut') return 'قص وأبقِ الصمت';
+        if (mode === 'mute') return 'قص واكتم الصمت';
+        if (mode === 'gaps') return 'قص واحذف الصمت مع ترك المساحات';
+        return 'قص واحذف الصمت';
+      },
+      noSpeech: 'لم نجد كلاماً في المسارات المختارة. اختر مسار الصوت المتكلم أو اخفض الحد.',
+      tooMuch: 'هذا سيحذف كل شيء تقريباً. ارفع الحد أو اختر مسار الصوت المتكلم.',
+      working: 'CreativeCut يعمل الآن',
+      cStages: { begin: 'إنشاء نسخة احتياطية', razor: 'تقسيم المقاطع', apply: 'حذف الصمت', compact: 'إغلاق الفراغات', relink: 'إعادة ربط الصوت بالصورة', verify: 'مراجعة النتيجة' },
+      cancelProcess: 'إلغاء العملية',
+      dontTouch: 'فضلاً لا تستخدم بريمير برو حتى ينتهي CreativeCut.',
+      finished: 'انتهى CreativeCut',
+      stopped: 'توقف CreativeCut',
+      dur: arDur,
+      finishedBody: function (took, saved, mode) {
+        if (mode === 'remove' && saved) return 'استغرقت العملية ' + took + ' وحذفت ' + saved + ' من الصمت.';
+        return 'استغرقت العملية ' + took + '.';
+      },
+      doneCount: function (n, mode) {
+        var c = arCount(n, 'موضع صمت واحد', 'موضعي صمت', 'مواضع صمت', 'موضع صمت');
+        if (mode === 'cut') return 'تم القص عند ' + c + '.';
+        if (mode === 'mute') return 'تم كتم ' + c + '.';
+        return 'تم حذف ' + c + '.';
+      },
+      newLength: function (a, b) { return 'طول التايملاين من ' + LRI + a + PDI + ' إلى ' + LRI + b + PDI; },
+      restoreBackup: 'استرجاع النسخة الاحتياطية',
+      restoreHint: 'يرجّع التايملاين بالضبط كما كان قبل هذا القص.',
+      close: 'إغلاق',
+      restored: 'تم الاسترجاع. رجع التايملاين كما كان قبل القص.',
+      warnLocked: function (list) { return 'المسارات المقفلة لم تُعدّل: ' + list + '.'; },
+      warnVerify: 'بعض المقاطع ليست في المكان المتوقع. راجع التايملاين أو استرجع النسخة الاحتياطية.',
+      errRender: 'لم يتمكن بريمير من تصدير الصوت. احفظ المشروع ثم حاول مرة أخرى.',
+      errSeqChanged: 'تغيّر التسلسل بعد التحليل. اعتمد المقاطع من جديد.',
+      errRazor: 'رفض بريمير تقسيم بعض المقاطع، فلم يُحذف شيء. افتح قفل المسارات وحاول مجدداً.',
+      errMove: 'حُذف الصمت لكن بريمير لم يغلق الفراغات. استرجع النسخة الاحتياطية أو اختر "احذف الصمت واترك المساحات".',
+      errBackup: 'تعذّر إنشاء نسخة احتياطية، فلم يتم أي قص.',
+      errBackupGone: 'النسخة الاحتياطية لم تعد في المشروع.',
+      errGeneric: function (m) { return 'حدث خطأ: ' + m; },
+      errNoNode: 'خاصية Node.js معطلة لهذه اللوحة. أعد تثبيت CreativeCut باستخدام المثبّت.',
+      cancelled: 'تم الإلغاء. لم يُحذف شيء.',
+      cancelledSplit: 'تم الإلغاء ولم يُحذف شيء، لكن بعض المقاطع انقسمت. استرجع النسخة الاحتياطية لإلغاء التقسيم.',
+      staleTimeline: 'تغيّر التايملاين. اعتمد المقاطع من جديد.',
+      historyTitle: 'السجل',
+      historyEmpty: 'كل عملية قص تظهر هنا مع نسختها الاحتياطية.',
+      historyClear: 'امسح السجل',
+      historyClearConfirm: 'مسح كل السجل؟ النسخ الاحتياطية تبقى في مشروعك.',
+      historyUse: 'استخدم هذه الإعدادات',
+      historyOpenSeq: 'افتح التسلسل المقصوص',
+      historyDelete: 'احذف من السجل',
+      historyBackupGone: 'النسخة الاحتياطية لم تعد في المشروع',
+      historyRestoredTag: 'تم الاسترجاع',
+      historyLine: function (e) {
+        var w = arCount(e.count, 'موضع صمت واحد', 'موضعا صمت', 'مواضع صمت', 'موضع صمت');
+        return w + '، ' + (e.removedSec > 0 ? 'أقصر بـ ' + LRI + e.removedStr + PDI : S.ar.modes[e.mode]);
+      },
+      yes: 'نعم، امسح', no: 'تراجع',
+      copyLog: 'انسخ معلومات التشخيص', copied: 'تم النسخ'
+    }
+  };
+
+  root.CC = root.CC || {};
+  root.CC.i18n = { S: S, arCount: arCount };
+})(this);

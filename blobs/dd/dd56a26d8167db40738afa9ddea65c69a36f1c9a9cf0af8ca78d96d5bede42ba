@@ -1,0 +1,506 @@
+/*
+ * Safe zones — Premiere Pro host script (ExtendScript / ES3).
+ *
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Names use the sz_ prefix so they never collide with the other tools (cc_, cm_, clk_, CREATIVESYNC).
+ *  - A guide is one transparent PNG at the sequence's size, on its own top video track, covering the whole sequence.
+ *    Guides are recognised by their file: it lives in the panel's guides folder (args.dir). One guide per sequence.
+ *  - How a still gets the sequence's length differs between Premiere versions: the clip's In/Out on the project item,
+ *    then the track item's end, then copies back to back. Each step is checked, and the sequence never gets longer.
+ */
+
+var SZ_TPS = 254016000000;
+
+function sz__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i);
+        code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) {
+            var h = code.toString(16);
+            while (h.length < 4) h = '0' + h;
+            out += '\\u' + h;
+        } else out += c;
+    }
+    return out;
+}
+
+function sz__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + sz__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(sz__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) {
+        if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + sz__esc(k) + '":' + sz__str(v[k]));
+    }
+    return '{' + parts.join(',') + '}';
+}
+
+function sz__ok(o) { o = o || {}; o.ok = true; return sz__str(o); }
+function sz__fail(code, msg, extra) {
+    var o = extra || {};
+    o.ok = false; o.code = code; o.msg = msg ? String(msg) : code;
+    return sz__str(o);
+}
+
+function sz__ticks(t) {
+    if (t === null || t === undefined) return 0;
+    if (typeof t === 'number') return t;
+    if (typeof t === 'string') return parseFloat(t);
+    if (t.ticks !== undefined) return parseFloat(t.ticks);
+    if (t.seconds !== undefined) return parseFloat(t.seconds) * SZ_TPS;
+    return 0;
+}
+
+function sz__time(ticks) { var t = new Time(); t.ticks = String(Math.round(ticks)); return t; }
+
+function sz__qe() {
+    try { app.enableQE(); } catch (e) { return null; }
+    try { return qe; } catch (e2) { return null; }
+}
+
+function sz__norm(p) { return String(p || '').replace(/\\/g, '/').toLowerCase(); }
+
+function sz__seq(seqId) {
+    if (!app.project) return null;
+    var seq = app.project.activeSequence;
+    if (seqId && (!seq || String(seq.sequenceID) !== String(seqId))) {
+        try { app.project.openSequence(String(seqId)); } catch (e) { /* ignore */ }
+        seq = app.project.activeSequence;
+        if (!seq || String(seq.sequenceID) !== String(seqId)) return null;
+    }
+    return seq;
+}
+
+/** Items are normally zero-based; a sequence with a start timecode may report them absolute (as CreativeSubs finds). */
+function sz__base(seq) {
+    var zp = sz__ticks(seq.zeroPoint), end = sz__ticks(seq.end), i, j, n, e, maxEnd = 0;
+    if (!(zp > 0)) return 0;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) {
+        n = seq.videoTracks[i].clips.numItems;
+        if (n > 0) { e = sz__ticks(seq.videoTracks[i].clips[n - 1].end); if (e > maxEnd) maxEnd = e; }
+    }
+    for (j = 0; j < seq.audioTracks.numTracks; j++) {
+        n = seq.audioTracks[j].clips.numItems;
+        if (n > 0) { e = sz__ticks(seq.audioTracks[j].clips[n - 1].end); if (e > maxEnd) maxEnd = e; }
+    }
+    return (maxEnd > end - zp + parseFloat(seq.timebase)) ? zp : 0;
+}
+
+/** The sequence's length in ticks (end of its last clip). */
+function sz__dur(seq) { return Math.max(0, sz__ticks(seq.end) - sz__ticks(seq.zeroPoint)); }
+
+function sz__isLocked(index) {
+    try {
+        var q = sz__qe(); if (!q) return false;
+        var qs = q.project.getActiveSequence(); if (!qs) return false;
+        var qt = qs.getVideoTrackAt(index);
+        if (qt && typeof qt.isLocked === 'function') return !!qt.isLocked();
+    } catch (e) { /* not available in this version */ }
+    return false;
+}
+
+function sz__mediaPath(clip) {
+    try { return clip.projectItem ? String(clip.projectItem.getMediaPath()) : ''; } catch (e) { return ''; }
+}
+
+/** Is this file one of our guides? (in the guides folder, or named like one) */
+function sz__isGuide(path, dir) {
+    var p = sz__norm(path), d = sz__norm(dir);
+    if (!p) return false;
+    if (d && d.charAt(d.length - 1) !== '/') d += '/';
+    if (d && p.substring(0, d.length) === d) return true;
+    return /\/ct-guide-[a-z]+-\d+x\d+-[0-9a-f]{8}\.png$/.test(p);
+}
+
+/**
+ * Guides on the sequence's video tracks: [{t, i, clip, s, e, path}] (ticks).
+ * Reading a clip's media path is slow on long timelines, so only these clips are looked at: the ones named like a
+ * guide ("GUIDE · …"), every clip on the top track, and every clip on the tracks in hint (where the guide was last seen).
+ */
+function sz__guides(seq, dir, hint) {
+    var out = [], t, k, clips, c, mp, n = seq.videoTracks.numTracks, look = {}, i, nm;
+    if (hint) for (i = 0; i < hint.length; i++) look[hint[i]] = true;
+    for (t = 0; t < n; t++) {
+        clips = seq.videoTracks[t].clips;
+        for (k = 0; k < clips.numItems; k++) {
+            c = clips[k];
+            if (!look[t] && t !== n - 1) { nm = ''; try { nm = String(c.name); } catch (e0) { nm = ''; } if (nm.substring(0, 5) !== 'GUIDE') continue; }
+            mp = sz__mediaPath(c);
+            if (sz__isGuide(mp, dir)) out.push({ t: t, i: k, clip: c, s: sz__ticks(c.start), e: sz__ticks(c.end), path: mp });
+        }
+    }
+    return out;
+}
+
+function sz__opacityParam(clip) {
+    var comps = null, i, j, c, props;
+    try { comps = clip.components; } catch (e) { comps = null; }
+    if (!comps) return null;
+    for (i = 0; i < comps.numItems; i++) {
+        c = comps[i];
+        if (String(c.matchName) === 'AE.ADBE Opacity' || String(c.displayName) === 'Opacity') {
+            props = c.properties;
+            for (j = 0; j < props.numItems; j++) if (String(props[j].displayName) === 'Opacity') return props[j];
+            return props.numItems ? props[0] : null;
+        }
+    }
+    return null;
+}
+function sz__getOpacity(clip) {
+    var p = sz__opacityParam(clip), v;
+    if (!p) return null;
+    try { v = parseFloat(p.getValue()); } catch (e) { return null; }
+    return isFinite(v) ? v : null;
+}
+/** Sets the clip's opacity (0–100) and reads it back. → true when it landed. */
+function sz__setOpacity(clip, value) {
+    var p = sz__opacityParam(clip);
+    if (!p) return false;
+    try { p.setValue(value, 1); } catch (e) { return false; }
+    var got = sz__getOpacity(clip);
+    return got !== null && Math.abs(got - value) <= 0.6;
+}
+
+function sz__setHidden(clip, hidden) {
+    try { clip.disabled = !!hidden; } catch (e) { return false; }
+    try { return !!clip.disabled === !!hidden; } catch (e2) { return false; }
+}
+
+/* ------------------------------------------------------------------ project items */
+
+function sz__isBin(item) {
+    try { return item.type === 2 || (typeof ProjectItemType !== 'undefined' && item.type === ProjectItemType.BIN); } catch (e) { return false; }
+}
+function sz__findBin(parent, name) {
+    var kids = parent.children, i;
+    for (i = 0; i < kids.numItems; i++) if (sz__isBin(kids[i]) && String(kids[i].name) === name) return kids[i];
+    return null;
+}
+function sz__bin(name) {
+    var root = app.project.rootItem, b = sz__findBin(root, name);
+    if (!b) {
+        try { root.createBin(name); } catch (e) { /* read-only project */ }
+        b = sz__findBin(root, name);
+    }
+    return b || root;
+}
+function sz__findByPath(bin, want, depth) {
+    var kids = bin.children, i, it, mp, hit;
+    if (depth > 6) return null;
+    for (i = 0; i < kids.numItems; i++) {
+        it = kids[i];
+        if (sz__isBin(it)) { hit = sz__findByPath(it, want, depth + 1); if (hit) return hit; continue; }
+        mp = '';
+        try { mp = it.getMediaPath(); } catch (e) { mp = ''; }
+        if (mp && sz__norm(mp) === want) return it;
+    }
+    return null;
+}
+function sz__import(path, bin) {
+    var f = new File(path);
+    if (!f.exists) return null;
+    var want = sz__norm(f.fsName), it = sz__findByPath(app.project.rootItem, want, 0);
+    if (it) return it;
+    try { app.project.importFiles([f.fsName], true, bin, false); } catch (e) { return null; }
+    return sz__findByPath(bin, want, 0) || sz__findByPath(app.project.rootItem, want, 0);
+}
+
+/* ------------------------------------------------------------------ tracks */
+
+function sz__counts(seq) {
+    var out = [], i;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) out.push(seq.videoTracks[i].clips.numItems);
+    return out;
+}
+
+/** Adds one empty video track on top (QE). → its index, or -1. */
+function sz__addTrack(seqId) {
+    var seq = sz__seq(seqId), q = sz__qe();
+    if (!seq || !q) return -1;
+    var before = sz__counts(seq), qs = null, j, k, okj;
+    try { qs = q.project.getActiveSequence(); } catch (e0) { qs = null; }
+    if (!qs) return -1;
+    try { qs.addTracks(1, before.length, 0); } catch (e1) { return -1; }
+    seq = sz__seq(seqId);
+    var after = sz__counts(seq);
+    if (after.length !== before.length + 1) return -1;
+    for (j = after.length - 1; j >= 0; j--) {           // the new empty track: removing it gives back the old list
+        if (after[j] !== 0) continue;
+        okj = true;
+        for (k = 0; k < before.length; k++) if (after[k < j ? k : k + 1] !== before[k]) { okj = false; break; }
+        if (okj) return j;
+    }
+    return -1;
+}
+
+function sz__free(track, t0, t1) {
+    var j, c;
+    for (j = 0; j < track.clips.numItems; j++) {
+        c = track.clips[j];
+        if (sz__ticks(c.start) < t1 && sz__ticks(c.end) > t0) return false;
+    }
+    return true;
+}
+
+/** Topmost unlocked video track with nothing between t0 and t1. */
+function sz__freeTrack(seq, t0, t1) {
+    var i;
+    for (i = seq.videoTracks.numTracks - 1; i >= 0; i--) if (sz__free(seq.videoTracks[i], t0, t1) && !sz__isLocked(i)) return i;
+    return -1;
+}
+
+/* ------------------------------------------------------------------ placing */
+
+function sz__secTime(sec) { var t = new Time(); t.seconds = sec; return t; }
+var SZ__IO = [
+    function (item, inS, outS) { item.setInPoint(inS, 4); item.setOutPoint(outS, 4); },
+    function (item, inS, outS) { item.setInPoint(sz__secTime(inS), 4); item.setOutPoint(sz__secTime(outS), 4); },
+    function (item, inS, outS) { item.setInPoint(String(Math.round(inS * SZ_TPS)), 4); item.setOutPoint(String(Math.round(outS * SZ_TPS)), 4); }
+];
+var SZ__OW = [
+    function (track, item, sec, ticks) { track.overwriteClip(item, sec); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, String(Math.round(ticks))); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, sz__time(ticks)); }
+];
+var SZ__END = [
+    function (clip, ticks) { clip.end = sz__time(ticks); },
+    function (clip, ticks) { clip.end = ticks / SZ_TPS; },
+    function (clip, ticks) { clip.end = String(Math.round(ticks)); }
+];
+
+function sz__clipAt(track, ticks, tol) {
+    var clips = track.clips, n = clips.numItems, i;
+    for (i = n - 1; i >= 0; i--) if (Math.abs(sz__ticks(clips[i].start) - ticks) <= tol) return clips[i];
+    return null;
+}
+
+/** Puts one copy of item at ticks; tries the argument kinds Premiere versions expect. → the new clip, or null. */
+function sz__put(seq, st, ticks) {
+    var order = st.ow >= 0 ? [st.ow] : [0, 1, 2], v, clip = null, track;
+    for (v = 0; v < order.length && !clip; v++) {
+        track = seq.videoTracks[st.ti];
+        try { SZ__OW[order[v]](track, st.item, ticks / SZ_TPS, ticks); } catch (e) { continue; }
+        clip = sz__clipAt(seq.videoTracks[st.ti], ticks, st.ft * 0.5);
+        if (clip) st.ow = order[v];
+    }
+    return clip;
+}
+
+/** In/Out on the project item, checked by reading back. → true when it landed (or can't be read back). */
+function sz__setIO(st, inS, outS) {
+    var item = st.item, order = st.io >= 0 ? [st.io] : [0, 1, 2], v, gi, go, tol = st.ft / SZ_TPS * 0.5;
+    for (v = 0; v < order.length; v++) {
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e0) { /* */ }
+        try { SZ__IO[order[v]](item, inS, outS); } catch (e) { continue; }
+        gi = null; go = null;
+        try { gi = sz__ticks(item.getInPoint(4)) / SZ_TPS; } catch (e1) { try { gi = sz__ticks(item.getInPoint()) / SZ_TPS; } catch (e2) { gi = null; } }
+        try { go = sz__ticks(item.getOutPoint(4)) / SZ_TPS; } catch (e3) { try { go = sz__ticks(item.getOutPoint()) / SZ_TPS; } catch (e4) { go = null; } }
+        if ((gi === null || Math.abs(gi - inS) <= tol) && (go === null || Math.abs(go - outS) <= tol)) { st.io = order[v]; return true; }
+    }
+    return false;
+}
+
+/** Makes clip end at ticks. → true when it did. */
+function sz__setEnd(st, clip, ticks) {
+    var order = st.end >= 0 ? [st.end] : [0, 1, 2], v;
+    for (v = 0; v < order.length; v++) {
+        try { SZ__END[order[v]](clip, ticks); } catch (e) { continue; }
+        if (Math.abs(sz__ticks(clip.end) - ticks) <= st.ft * 0.5) { st.end = order[v]; return true; }
+    }
+    return false;
+}
+
+/**
+ * Puts the guide on the sequence, replacing the one already there.
+ * args: {seqId, path, dir, name, opacity (0-100), bin}
+ * → {trackIndex, added, clips, covered, how ('inout'|'end'|'copies'), opacitySet}
+ */
+function sz_apply(args) {
+    try {
+        var seq = sz__seq(args.seqId);
+        if (!seq) return sz__fail('NO_SEQUENCE', 'Sequence not active');
+        var ft = parseFloat(seq.timebase), base = sz__base(seq), dur = sz__dur(seq);
+        if (dur < ft) return sz__fail('EMPTY', 'The sequence is empty');
+        var t0 = base, t1 = base + dur, i, keep = -1, removed = 0;
+
+        // 1. take the old guide off, remembering its track
+        var old = sz__guides(seq, args.dir, args.tracks);
+        for (i = old.length - 1; i >= 0; i--) {
+            if (keep < 0) keep = old[i].t;
+            try { old[i].clip.remove(false, false); removed++; } catch (e0) { /* locked */ }
+        }
+        seq = sz__seq(args.seqId);
+        if (sz__guides(seq, args.dir, args.tracks).length) return sz__fail('LOCKED', 'The old guide is on a locked track');
+
+        // 2. a track: the old guide's, else a new one on top, else the topmost free one
+        var ti = -1, added = false;
+        if (keep >= 0 && keep < seq.videoTracks.numTracks && sz__free(seq.videoTracks[keep], t0, t1) && !sz__isLocked(keep)) ti = keep;
+        if (ti < 0) { ti = sz__addTrack(args.seqId); added = ti >= 0; seq = sz__seq(args.seqId); }
+        if (ti < 0) ti = sz__freeTrack(seq, t0, t1);
+        if (ti < 0) return sz__fail('NO_TRACK', 'No free video track');
+
+        // 3. the picture in the project
+        var item = sz__import(args.path, sz__bin(args.bin || 'Safe zone guides'));
+        if (!item) return sz__fail('IMPORT_FAILED', 'Premiere could not import the guide');
+        if (args.name) { try { item.name = String(args.name); } catch (e1) { /* read-only */ } }
+        try { item.setColorLabel(6); } catch (e2) { /* older versions */ }
+
+        // 4. the whole sequence, without making it longer
+        var st = { item: item, ti: ti, ft: ft, io: -1, ow: -1, end: -1 }, how = 'inout', clips = [];
+        var ioOk = sz__setIO(st, 0, dur / SZ_TPS);
+        var clip = sz__put(seq, st, t0);
+        if (!clip) { try { item.clearInPoint(); item.clearOutPoint(); } catch (e3) { /* */ } return sz__fail('PLACE_FAILED', 'Premiere did not place the guide'); }
+        clips.push(clip);
+        var e = sz__ticks(clip.end);
+        if (Math.abs(e - t1) > ft * 0.5) {
+            how = 'end';
+            if (!sz__setEnd(st, clip, t1)) {
+                how = 'copies';
+                if (e > t1 + ft * 0.5) {                                        // longer than the sequence and can't be trimmed
+                    try { clip.remove(false, false); } catch (e6) { /* */ }
+                    try { item.clearInPoint(); item.clearOutPoint(); } catch (e7) { /* */ }
+                    return sz__fail('TOO_LONG', 'The guide would make the sequence longer');
+                }
+                var guard = 0;
+                while (sz__ticks(clips[clips.length - 1].end) < t1 - ft * 0.5 && guard++ < 400) {
+                    var at = sz__ticks(clips[clips.length - 1].end), left = (t1 - at) / SZ_TPS, len = sz__ticks(clips[0].end) - sz__ticks(clips[0].start);
+                    if (len <= 0) break;
+                    if (at + len > t1 + ft * 0.5) sz__setIO(st, 0, left);         // the last copy: only what is left
+                    var c2 = sz__put(seq, st, at);
+                    if (!c2) break;
+                    if (sz__ticks(c2.end) > t1 + ft * 0.5 && !sz__setEnd(st, c2, t1)) {
+                        try { c2.remove(false, false); } catch (e4) { /* */ }       // would make the sequence longer: leave a short gap
+                        break;
+                    }
+                    clips.push(c2);
+                }
+            }
+        }
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e5) { /* */ }
+
+        // 5. how it looks
+        var opOk = true, v = args.opacity === undefined ? 100 : Math.max(0, Math.min(100, Number(args.opacity)));
+        seq = sz__seq(args.seqId);
+        var now = sz__guides(seq, args.dir, [ti]), covered = 0;
+        for (i = 0; i < now.length; i++) {
+            if (v < 100 || sz__getOpacity(now[i].clip) !== 100) { if (!sz__setOpacity(now[i].clip, v)) opOk = false; }
+            covered += Math.min(now[i].e, t1) - Math.max(now[i].s, t0);
+        }
+        return sz__ok({ trackIndex: ti, added: added, removed: removed, clips: now.length, how: how, ioOk: ioOk,
+            covered: covered >= dur - ft, coveredSec: covered / SZ_TPS, durSec: dur / SZ_TPS, opacitySet: opOk,
+            longer: sz__dur(seq) > dur + ft * 0.5 });
+    } catch (e) { return sz__fail('APPLY', e); }
+}
+
+/* ------------------------------------------------------------------ the guide that is there */
+
+function sz_ping() {
+    try { return sz__ok({ app: String(app.version), hasProject: !!app.project, os: $.os }); } catch (e) { return sz__fail('PING', e); }
+}
+
+/** The active sequence and its guide. args: {dir} */
+function sz_context(args) {
+    try {
+        if (!app.project) return sz__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return sz__fail('NO_SEQUENCE', 'No active sequence');
+        var ft = parseFloat(seq.timebase), base = sz__base(seq), g = sz__guides(seq, args && args.dir, args && args.tracks), out = [], i, hidden = 0;
+        for (i = 0; i < g.length; i++) {
+            var off = false;
+            try { off = !!g[i].clip.disabled; } catch (e1) { off = false; }
+            if (off) hidden++;
+            out.push({ t: g[i].t, s: (g[i].s - base) / SZ_TPS, e: (g[i].e - base) / SZ_TPS, off: off, opacity: sz__getOpacity(g[i].clip), path: g[i].path });
+        }
+        return sz__ok({
+            seq: { id: String(seq.sequenceID), name: String(seq.name), width: Number(seq.frameSizeHorizontal) || 0, height: Number(seq.frameSizeVertical) || 0,
+                fps: SZ_TPS / ft, dur: sz__dur(seq) / SZ_TPS, tracks: seq.videoTracks.numTracks },
+            guides: out, hidden: hidden
+        });
+    } catch (e) { return sz__fail('CONTEXT', e); }
+}
+
+/**
+ * Cheap fingerprint the panel polls every second or so: the sequence, its size and length, how many clips each video
+ * track has, and the clips of the tracks the guide is on (args.tracks). No media paths: those are slow on long timelines.
+ */
+function sz_sig(args) {
+    try {
+        if (!app.project) return sz__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return sz__ok({ sig: 'none' });
+        var parts = [String(seq.sequenceID), String(seq.name), seq.frameSizeHorizontal, seq.frameSizeVertical, String(seq.end), seq.videoTracks.numTracks], i, k, n;
+        for (i = 0; i < seq.videoTracks.numTracks; i++) parts.push(seq.videoTracks[i].clips.numItems);
+        var tr = (args && args.tracks) || [];
+        for (i = 0; i < tr.length; i++) {
+            if (!(tr[i] >= 0 && tr[i] < seq.videoTracks.numTracks)) continue;
+            var clips = seq.videoTracks[tr[i]].clips;
+            n = Math.min(clips.numItems, 50);
+            for (k = 0; k < n; k++) { var off = false; try { off = !!clips[k].disabled; } catch (e1) { off = false; } parts.push(tr[i] + ':' + sz__ticks(clips[k].start) + '-' + sz__ticks(clips[k].end) + (off ? 'x' : '')); }
+        }
+        return sz__ok({ sig: parts.join('|') });
+    } catch (e) { return sz__fail('SIG', e); }
+}
+
+/** args: {seqId, dir, value 0-100} */
+function sz_setOpacity(args) {
+    try {
+        var seq = sz__seq(args.seqId);
+        if (!seq) return sz__fail('NO_SEQUENCE', 'Sequence not active');
+        var g = sz__guides(seq, args.dir, args.tracks), v = Math.max(0, Math.min(100, Number(args.value))), ok = 0, i;
+        for (i = 0; i < g.length; i++) if (sz__setOpacity(g[i].clip, v)) ok++;
+        return sz__ok({ clips: g.length, set: ok });
+    } catch (e) { return sz__fail('OPACITY', e); }
+}
+
+/** Hides (disables) or shows the guide. args: {seqId, dir, hidden} */
+function sz_setHidden(args) {
+    try {
+        var seq = sz__seq(args.seqId);
+        if (!seq) return sz__fail('NO_SEQUENCE', 'Sequence not active');
+        var g = sz__guides(seq, args.dir, args.tracks), ok = 0, i;
+        for (i = 0; i < g.length; i++) if (sz__setHidden(g[i].clip, !!args.hidden)) ok++;
+        return sz__ok({ clips: g.length, set: ok });
+    } catch (e) { return sz__fail('HIDE', e); }
+}
+
+/** Takes the guide off the sequence (the picture stays in the project bin). args: {seqId, dir} */
+function sz_remove(args) {
+    try {
+        var seq = sz__seq(args.seqId);
+        if (!seq) return sz__fail('NO_SEQUENCE', 'Sequence not active');
+        var g = sz__guides(seq, args.dir, args.tracks), removed = 0, i;
+        for (i = g.length - 1; i >= 0; i--) { try { g[i].clip.remove(false, false); removed++; } catch (e1) { /* locked */ } }
+        seq = sz__seq(args.seqId);
+        return sz__ok({ removed: removed, left: sz__guides(seq, args.dir, args.tracks).length });
+    } catch (e) { return sz__fail('REMOVE', e); }
+}
+
+/* ------------------------------------------------------------------ preview frame */
+
+/** The frame under the playhead as a PNG (QE). args: {path (no extension)}. The panel waits for the file. */
+function sz_exportFrame(args) {
+    try {
+        if (!app.project || !app.project.activeSequence) return sz__fail('NO_SEQUENCE', 'No active sequence');
+        var q = sz__qe();
+        if (!q) return sz__fail('NO_QE', 'Frame export is not available');
+        var qs = q.project.getActiveSequence();
+        if (!qs || typeof qs.exportFramePNG !== 'function') return sz__fail('NO_FRAME_EXPORT', 'This Premiere version cannot export frames');
+        var tc = String(qs.CTI.timecode);
+        qs.exportFramePNG(tc, String(args.path));
+        return sz__ok({ tc: tc, path: String(args.path) });
+    } catch (e) { return sz__fail('FRAME', e); }
+}
