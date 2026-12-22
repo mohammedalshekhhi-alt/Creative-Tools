@@ -1,21 +1,21 @@
 {
- "version": "1.1.1",
+ "version": "1.2.0",
  "date": "2026-12-22",
  "notes": {
-  "ar": "تحديثات أسلس، والرسائل صارت تطلع تحت الشريط العلوي بدل ما تغطي سطر الإصدار.",
-  "en": "Smoother updates, and messages now appear under the top bar instead of covering the version line."
+  "ar": "Creative Tools صار يحتاج كود تفعيل. الصق الكود اللي وصلك من SELF في الشاشة الرئيسية.",
+  "en": "Creative Tools now needs an activation code. Paste the code you got from SELF on the home screen."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "fd41b1084ae9f6270e29706f0e5d2952e55c2bda3325aee7dae9cc4961af8030",
-   "s": 2212
+   "h": "ebd9b0ece35adcf2eee40ff05563140d127b392df0d9f1e595c35d36851b8197",
+   "s": 2348
   },
   {
    "p": "index.html",
-   "h": "45f2b7f5dbdabb0de1aad90acda79c5e79a09d8a9a639286968f3f7ceee015d9",
-   "s": 1421
+   "h": "5ba4e532b31b01929c98e1da0d55b6af834650eb0cd46e2ab2e0d3613e286e89",
+   "s": 2263
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,8 +39,8 @@
   },
   {
    "p": "css/home.css",
-   "h": "0ff1c22371e55a18b59b61aa949fc085001bead06a895693b641df2fc67203f6",
-   "s": 6185
+   "h": "4dd8d73e9efcbe6b50cddd74503b60fd73dfdda35eeba851d21408ad6a4abeee",
+   "s": 8419
   },
   {
    "p": "js/glyphs.js",
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "e0f54d220ff3a41eeff3f4bd2254cf436dcc8c5b91a85573b0a171d817edadbf",
-   "s": 13051
+   "h": "11be2a8ed2160a27073074eabc6cb617692942196546dd45544b22a211270826",
+   "s": 19108
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -83,6 +83,11 @@
    "s": 19741
   },
   {
+   "p": "licenses/tweetnacl-LICENSE.txt",
+   "h": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd",
+   "s": 1210
+  },
+  {
    "p": "licenses/whisper.cpp-LICENSE.txt",
    "h": "94f29bbed6a22c35b992c5c6ebf0e7c92f13b836b90f36f461c9cf2f0f1d010d",
    "s": 1078
@@ -94,8 +99,13 @@
   },
   {
    "p": "shared/ct.js",
-   "h": "a4477ae6e43bde3f4045a3471225c517ed5481b1c42edc02fbd2f5e41096afb7",
-   "s": 4873
+   "h": "764e445cd5d48de70244fba8065b160f071f23b96f1e5d1409745bbea9166f17",
+   "s": 5875
+  },
+  {
+   "p": "shared/license.js",
+   "h": "35ab769452787ac96a034785751df7cee9bf077f379a3e6a883b799e5021313d",
+   "s": 7428
   },
   {
    "p": "shared/tools.js",
@@ -109,12 +119,12 @@
   },
   {
    "p": "shared/updater.js",
-   "h": "c0bec574b46a706889151ac3d2ac7437763669a5536f103535951e5d735cef28",
-   "s": 11574
+   "h": "97382b403ac7c999074b78bef387ec9bbffcecd04fbdb22ba2d33c6f502b0f25",
+   "s": 12310
   },
   {
    "p": "shared/version.json",
-   "h": "f86575f14802cff4060089bdc9b45d799a68512d6155c604a0e1b3d0a8e4f703",
+   "h": "5659d0da6301a50bf938fc7031f355faa4fe5ade03e0d3a636051262ee2f53c7",
    "s": 44
   },
   {
@@ -173,9 +183,14 @@
    "s": 14976
   },
   {
+   "p": "shared/vendor/nacl.js",
+   "h": "89d88fe957e08cf509dfd5a290d1e1984fd961e176e8103028159f42b5829c3f",
+   "s": 18763
+  },
+  {
    "p": "tools/cut/index.html",
-   "h": "30ae59b12a30640adf3d1f06a44a1bce4aa0027ebadecfed8370819107ca0cc1",
-   "s": 16382
+   "h": "12c9d722818332a92e1d58be8a2a298fbd6474ae5d28dcd8c7814b7e9a34d8c6",
+   "s": 16482
   },
   {
    "p": "tools/cut/assets/flags/LICENSE-flag-icons.txt",
@@ -249,8 +264,8 @@
   },
   {
    "p": "tools/look/index.html",
-   "h": "783f142e64a24966cf43ac7c57de3b932aaa707ae927094079b32f6095946978",
-   "s": 10336
+   "h": "0403862edf72507fdf71b4e4014ccb9d0c553183b98c56711f40978ea8bd6e3d",
+   "s": 10440
   },
   {
    "p": "tools/look/assets/flags/LICENSE-flag-icons.txt",
@@ -334,8 +349,8 @@
   },
   {
    "p": "tools/subs/index.html",
-   "h": "f237781bc0327bacb47084b3e331e90d1d763df7ba4986b0c5864b8848ce7a02",
-   "s": 14513
+   "h": "24d66bdef57d21cfa90ef83a00157a6798d3ab06c086ca6ae61013c9f0ad8734",
+   "s": 14617
   },
   {
    "p": "tools/subs/assets/flags/LICENSE-flag-icons.txt",
@@ -1789,8 +1804,8 @@
   },
   {
    "p": "tools/sync/index.html",
-   "h": "fb0df36e05c20a3070c44166ff40f5da67553de3fbccfaddb9ddbb783d8f8f46",
-   "s": 3260
+   "h": "8eedd536ac8c606b4a296bb526b51eeb8bed06612859e92baa3766b4c6052433",
+   "s": 3364
   },
   {
    "p": "tools/sync/css/app.css",
