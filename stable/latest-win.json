@@ -1,15 +1,15 @@
 {
- "version": "1.1.0",
+ "version": "1.1.1",
  "date": "2026-12-22",
  "notes": {
-  "ar": "من الحين التطبيق يحدّث نفسه. الأعلام وزر السجل في CreativeCut انضبطت.",
-  "en": "Creative Tools now updates itself. Neater language flags and History button in CreativeCut."
+  "ar": "تحديثات أسلس، والرسائل صارت تطلع تحت الشريط العلوي بدل ما تغطي سطر الإصدار.",
+  "en": "Smoother updates, and messages now appear under the top bar instead of covering the version line."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "ec24c89ea68a91b66d51c444bbecf328669060121adbcc3b2edd1cefeaba03a8",
+   "h": "fd751d9f4e2737ea4fede2452301a8051ca924f22e593435fd346ad9982c45de",
    "s": 2254
   },
   {
@@ -39,8 +39,8 @@
   },
   {
    "p": "css/home.css",
-   "h": "c46bfbed848f2f019888566c17e682094f6934db0b3e14c2c9f97ea6fbf717c6",
-   "s": 6120
+   "h": "0ff1c22371e55a18b59b61aa949fc085001bead06a895693b641df2fc67203f6",
+   "s": 6185
   },
   {
    "p": "js/glyphs.js",
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "f42d3bcd6f46b6f96971672c9b5a26202d5321f5b5107735c5b6d457534719a0",
-   "s": 11843
+   "h": "e0f54d220ff3a41eeff3f4bd2254cf436dcc8c5b91a85573b0a171d817edadbf",
+   "s": 13051
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -89,8 +89,8 @@
   },
   {
    "p": "shared/ct.css",
-   "h": "4d3972147dfcfa6daac8ce160770a5c86999f93e4c4861315abb1af9e8dfe1d4",
-   "s": 11518
+   "h": "6d11b59debff11c1fef3a942ec1638dffe5a414dc709c461e43a020ebe120bf6",
+   "s": 11573
   },
   {
    "p": "shared/ct.js",
@@ -109,12 +109,12 @@
   },
   {
    "p": "shared/updater.js",
-   "h": "5c24a4cfc2d57f46d5ff28f5c7050b626e7b5179f4457e801dd8c10c8845721e",
-   "s": 10469
+   "h": "c0bec574b46a706889151ac3d2ac7437763669a5536f103535951e5d735cef28",
+   "s": 11574
   },
   {
    "p": "shared/version.json",
-   "h": "2e5fd7418884efcf5027384f5dd3bbf0c54b9ffe939ed0f73d597df5c03eefb5",
+   "h": "4b77200bcecab0acdf11628192109e92682f7334c6baabd05f448289155c6e87",
    "s": 44
   },
   {

@@ -1,0 +1,173 @@
+/* Creative Tools — home screen: one row per tool; pressing a row opens that tool. Also checks for, downloads and installs updates. */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, TOOLS = root.CT_TOOLS, G = root.CT_GLYPHS;
+
+  var S = {
+    en: { dir: 'ltr', list: 'Tools', open: 'Open {name}', opened: 'Opened {when}', ver: 'Version {v}', langSwitch: 'Switch language to Arabic',
+      check: 'Check for updates', checking: 'Checking…', latest: 'You have the latest version', offline: 'Couldn’t check for updates. Try again later.',
+      updNew: 'New version {v}', updGetting: 'Downloading version {v}… {p}', updReady: 'Version {v} is ready', updNow: 'Update now', updLater: 'It installs itself next time Creative Tools opens.',
+      updInstalling: 'Updating…', updDone: 'Updated to version {v}', updRestart: 'Close Premiere Pro and open it again to finish the update.',
+      updFailed: 'The update couldn’t be installed. It will try again next time.', updBad: 'The download was damaged, so it wasn’t installed. It will download again.',
+      testTag: 'test', toTest: 'This copy now gets test versions first.', toStable: 'Back to the public versions. The next public version that is newer than this one comes in by itself.' },
+    ar: { dir: 'rtl', list: 'الأدوات', open: 'افتح {name}', opened: 'آخر فتح {when}', ver: 'الإصدار {v}', langSwitch: 'غيّر اللغة للإنجليزي',
+      check: 'ابحث عن تحديث', checking: 'يبحث…', latest: 'عندك آخر إصدار', offline: 'ما قدرنا نبحث عن تحديث. جرّب بعدين.',
+      updNew: 'إصدار جديد {v}', updGetting: 'ينزل الإصدار {v}… {p}', updReady: 'الإصدار {v} جاهز', updNow: 'حدّث الآن', updLater: 'ينثبت لحاله أول ما تفتح Creative Tools المرة الجاية.',
+      updInstalling: 'يحدّث…', updDone: 'صار عندك الإصدار {v}', updRestart: 'سكّر بريمير وافتحه من جديد عشان يكمل التحديث.',
+      updFailed: 'ما قدرنا نثبت التحديث. بيحاول مرة ثانية المرة الجاية.', updBad: 'التحديث نزل خربان فما انثبت. بينزل من جديد.',
+      testTag: 'تجريبي', toTest: 'هذي النسخة صارت توصلها الإصدارات التجريبية أول.', toStable: 'رجعت للإصدارات العامة. أول إصدار عام أحدث من نسختك بينزل لحاله.' }
+  };
+  var CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  var UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="M6 11l6-6 6 6"/></svg>';
+  var OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  var CHECK_EVERY = 6 * 3600e3;
+
+  var cs = null;
+  try { if (root.__adobe_cep__ && root.CSInterface) cs = new root.CSInterface(); } catch (e) { cs = null; }
+  function hostLocale() { try { return cs.hostEnvironment.appUILocale || ''; } catch (e) { return root.navigator.language || ''; } }
+  var lang = CT.lang() || (/^ar/i.test(hostLocale()) ? 'ar' : 'en');
+  function t(k, v) { var s = S[lang][k]; if (v) Object.keys(v).forEach(function (n) { s = s.replace('{' + n + '}', v[n]); }); return s; }
+  function $(id) { return doc.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+
+  /** "2 hours ago" / "قبل ساعتين" with Latin digits, like the tools. */
+  function ago(ts) {
+    var s = Math.round((ts - Date.now()) / 1000), a = Math.abs(s), u, n;
+    if (a < 60) { u = 'second'; n = s; } else if (a < 3600) { u = 'minute'; n = Math.round(s / 60); }
+    else if (a < 86400) { u = 'hour'; n = Math.round(s / 3600); } else if (a < 2592000) { u = 'day'; n = Math.round(s / 86400); }
+    else if (a < 31536000) { u = 'month'; n = Math.round(s / 2592000); } else { u = 'year'; n = Math.round(s / 31536000); }
+    try { return new Intl.RelativeTimeFormat(lang === 'ar' ? 'ar-SA-u-nu-latn' : 'en-GB', { numeric: 'auto' }).format(n, u); }
+    catch (e) { return new Date(ts).toLocaleDateString(); }
+  }
+
+  // ------------------------------------------------------------------ updates (only where Node is on: inside Premiere, or the tests)
+  var U = null, version = '', up = { state: 'idle' };
+  (function () {
+    var req = typeof root.require === 'function' ? root.require : (root.cep_node && root.cep_node.require) || null;
+    if (!req || !root.CT_UPDATER) return;
+    try {
+      var fs = req('fs'), path = req('path'), os = req('os'), proc = root.process || req('process');
+      var ext = root.CT_EXT_DIR || (cs ? cs.getSystemPath(root.SystemPath.EXTENSION) : null);
+      if (!ext) return;
+      if (/^file:/.test(ext)) ext = decodeURI(ext.replace(/^file:\/\/\/?/, '/'));
+      if (/^\/[A-Za-z]:/.test(ext)) ext = ext.slice(1);
+      var data = root.CT_DATA_DIR || path.join(cs ? cs.getSystemPath(root.SystemPath.USER_DATA) : os.homedir(), 'CreativeTools');
+      U = root.CT_UPDATER.create({ fs: fs, path: path, crypto: req('crypto'), http: req('http'), https: req('https'), root: ext, dataDir: data, platform: proc.platform,
+        channel: function () { return CT.settings().channel === 'test' ? 'test' : 'stable'; },
+        log: function (l) { try { root.console.log('[update] ' + l); } catch (e) { /* */ } } });
+      version = U.info().version;
+    } catch (e) { U = null; }
+  })();
+
+  function renderUpdate() {
+    var el = $('upd'), u = up.update, s = up.state;
+    if (s === 'idle' || s === 'checking' || s === 'latest' || s === 'offline') { el.hidden = !up.message; }
+    var notes = u && u.notes ? (u.notes[lang] || u.notes.en || '') : '';
+    var html = '';
+    if (s === 'getting') html = '<span class="ui">' + UP + '</span><div class="ut"><b>' + esc(t('updGetting', { v: u.version, p: '\u2066' + Math.round(up.frac * 100) + '%\u2069' })) + '</b>' +
+      (notes ? '<span>' + esc(notes) + '</span>' : '') + '<i class="ubar"><i style="width:' + Math.round(up.frac * 100) + '%"></i></i></div>';
+    else if (s === 'ready') html = '<span class="ui">' + UP + '</span><div class="ut"><b>' + esc(t('updReady', { v: u.version })) + '</b>' +
+      (notes ? '<span>' + esc(notes) + '</span>' : '') + '<span class="dim">' + esc(t('updLater')) + '</span></div><button type="button" class="ubtn" id="updNow">' + esc(t('updNow')) + '</button>';
+    else if (s === 'installing') html = '<span class="ui">' + UP + '</span><div class="ut"><b>' + esc(t('updInstalling')) + '</b></div>';
+    else if (s === 'done') html = '<span class="ui ok">' + OK + '</span><div class="ut"><b>' + esc(t('updDone', { v: up.version })) + '</b>' +
+      (up.restart ? '<span>' + esc(t('updRestart')) + '</span>' : '') + '</div>';
+    else if (s === 'failed') html = '<span class="ui bad">!</span><div class="ut"><b>' + esc(up.message) + '</b></div>';
+    el.innerHTML = html; el.hidden = !html;
+    el.className = 'upd' + (s === 'done' ? ' good' : '') + (s === 'failed' ? ' warn' : '');
+    var b = $('updNow'); if (b) b.onclick = install;
+    var v = $('ver');
+    var tag = CT.settings().channel === 'test' ? ' (' + t('testTag') + ')' : '';
+    v.textContent = t('ver', { v: version || '—' }) + tag + (U ? '  ·  ' + (s === 'checking' ? t('checking') : s === 'latest' ? t('latest') : s === 'offline' ? t('offline') : t('check')) : '');
+    v.disabled = !U;
+    v.classList.toggle('test', !!tag);
+  }
+
+  function check(manual) {
+    if (!U || up.state === 'checking' || up.state === 'getting' || up.state === 'installing') return;
+    up = { state: 'checking' }; renderUpdate();
+    U.check().then(function (r) {
+      var st = CT.settings(); st.lastUpdateCheck = Date.now(); CT.save();
+      if (!r.ok) { up = { state: manual ? 'offline' : 'idle' }; renderUpdate(); return; }
+      if (!r.update) { up = { state: manual ? 'latest' : 'idle' }; renderUpdate(); return; }
+      up = { state: 'getting', update: r.update, frac: 0 }; renderUpdate();
+      return U.download(r.update, function (f) { if (up.state === 'getting') { up.frac = f; renderUpdate(); } }).then(function () {
+        up = { state: 'ready', update: r.update }; renderUpdate();
+      });
+    }).catch(function (e) {
+      up = { state: e && e.code === 'CHECKSUM' ? 'failed' : (manual ? 'offline' : 'idle'), message: e && e.code === 'CHECKSUM' ? t('updBad') : '' };
+      renderUpdate();
+    });
+  }
+
+  /** Installs the downloaded version, reloads every tool's Premiere script, then reloads the panel. */
+  function install() {
+    if (!U || !U.ready()) return;
+    up = { state: 'installing', update: up.update }; renderUpdate();
+    U.apply().then(function (r) {
+      if (!r.ok) { up = { state: 'failed', message: r.code === 'CHECKSUM' ? t('updBad') : t('updFailed') }; renderUpdate(); return; }
+      var st = CT.settings(); st.justUpdated = { version: r.version, restart: !!r.restart }; CT.save();
+      var reload = function () { root.location.reload(); };
+      if (cs) {
+        var main = (U.info && root.CT_EXT_DIR) ? root.CT_EXT_DIR : cs.getSystemPath(root.SystemPath.EXTENSION);
+        cs.evalScript('$.evalFile(' + JSON.stringify(String(main).replace(/\\/g, '/') + '/jsx/main.jsx') + ')', reload);
+      } else reload();
+    });
+  }
+
+  // ------------------------------------------------------------------ the list
+  function render() {
+    var h = doc.documentElement; h.lang = lang; h.dir = t('dir');
+    var opened = (CT.settings().opened) || {};
+    var list = $('list'); list.setAttribute('aria-label', t('list')); list.innerHTML = '';
+    TOOLS.forEach(function (tool) {
+      var b = doc.createElement('button');
+      b.type = 'button'; b.className = 'tool'; b.setAttribute('data-id', tool.id);
+      b.setAttribute('aria-label', t('open', { name: tool.a + tool.b }));
+      b.innerHTML = '<span class="glyph ct-vf">' + (G[tool.glyph] || '') + '</span>' +
+        '<span class="body"><span class="nm" dir="ltr"><span class="w1">' + esc(tool.a) + '</span><span class="w2">' + esc(tool.b) + '</span></span>' +
+        '<span class="ds">' + esc(tool[lang]) + '</span>' +
+        (opened[tool.id] ? '<span class="mt">' + esc(t('opened', { when: ago(opened[tool.id]) })) + '</span>' : '') + '</span>' +
+        '<span class="go">' + CHEV + '</span>';
+      b.addEventListener('click', function () { if (up.state === 'installing') return; b.classList.add('going'); CT.open(tool.id); });
+      list.appendChild(b);
+    });
+    var sw = $('langSwitch'); sw.setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false'); sw.setAttribute('aria-label', t('langSwitch'));
+    renderUpdate();
+  }
+
+  $('langSwitch').addEventListener('click', function () { lang = lang === 'ar' ? 'en' : 'ar'; CT.setLang(lang); render(); });
+  // five quick presses on the version line: this copy joins (or leaves) the test channel
+  var taps = [];
+  $('ver').addEventListener('click', function () {
+    var now = Date.now(); taps = taps.filter(function (x) { return now - x < 3000; }); taps.push(now);
+    if (taps.length >= 5) {
+      taps = [];
+      var st2 = CT.settings(), toTest = st2.channel !== 'test';
+      st2.channel = toTest ? 'test' : 'stable'; st2.lastUpdateCheck = 0; CT.save();
+      U && U.discard();
+      CT.note(t(toTest ? 'toTest' : 'toStable'));
+      up = { state: 'idle' }; renderUpdate();
+      setTimeout(function () { check(true); }, 300);
+      return;
+    }
+    check(true);
+  });
+  doc.addEventListener('visibilitychange', function () { if (!doc.hidden) render(); });
+  if (!CT.lang()) CT.setLang(lang);
+  if (!version) { try { root.fetch('shared/version.json').then(function (r) { return r.json(); }).then(function (v) { version = v.version; renderUpdate(); }, function () {}); } catch (e) { /* */ } }
+
+  // just updated: say so once
+  var st = CT.settings();
+  if (st.justUpdated) { up = { state: 'done', version: st.justUpdated.version, restart: st.justUpdated.restart }; delete st.justUpdated; CT.save(); }
+  render();
+
+  if (U) {
+    var fresh = false;
+    try { fresh = !root.sessionStorage.getItem('ctOpen'); root.sessionStorage.setItem('ctOpen', '1'); } catch (e) { fresh = false; }
+    var waiting = U.ready();
+    if (waiting && fresh && up.state !== 'done') { up = { state: 'ready', update: waiting }; install(); }            // the panel just opened: install what is waiting
+    else if (waiting) { up = { state: 'ready', update: waiting }; renderUpdate(); }
+    else if (Date.now() - (st.lastUpdateCheck || 0) > CHECK_EVERY) setTimeout(function () { check(false); }, 1500);
+  }
+  root.CT_HOME = { render: render, check: check, install: install, state: function () { return up; } };
+})(window);

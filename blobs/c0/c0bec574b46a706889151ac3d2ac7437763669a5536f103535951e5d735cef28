@@ -1,0 +1,193 @@
+/*
+ * Creative Tools — updates.
+ *
+ * Where updates live (a static folder, e.g. a public GitHub repository served raw):
+ *   <base>/<channel>/latest-<win|mac>.json   { version, date, notes: {ar, en}, restart, files: [{ p, h, s }] }
+ *     channel = stable (everyone) or test (copies switched to the test channel get new versions first)
+ *   <base>/blobs/<h[0..1]>/<h>            every file stored once by its SHA-256, so an update only downloads what changed
+ *
+ * What the panel keeps:
+ *   shared/version.json   { version, platform }
+ *   shared/update.json    { base }             where to look (empty = updates off)
+ *   shared/files.json     { version, files }   the files this copy has, with their SHA-256
+ *   <data>/update/        downloads waiting to be installed (ready.json once every file is downloaded and checked)
+ *
+ * Installing copies the checked files over the panel's folder, removes files the new version no longer has, and writes
+ * files.json and version.json last — so an install that is cut off simply finishes the next time.
+ * Works in the panel (Node in CEP) and in Node for the tests.
+ */
+(function (root) {
+  'use strict';
+
+  function cmp(a, b) {                              // semantic versions: 1.10.0 > 1.9.3
+    var x = String(a).split('.'), y = String(b).split('.');
+    for (var i = 0; i < 3; i++) { var d = (parseInt(x[i], 10) || 0) - (parseInt(y[i], 10) || 0); if (d) return d > 0 ? 1 : -1; }
+    return 0;
+  }
+
+  function create(o) {
+    var fs = o.fs, path = o.path, crypto = o.crypto, http = o.http, https = o.https;
+    var dir = o.root;                               // the panel's folder
+    var work = path.join(o.dataDir, 'update');
+    var log = o.log || function () {};
+
+    function readJson(f, fallback) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return fallback; } }
+    function writeJson(f, v) { var t = f + '.tmp'; fs.writeFileSync(t, JSON.stringify(v, null, 1)); fs.renameSync(t, f); }
+    function mkdirp(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } }
+    function err(code, msg) { var e = new Error(msg || code); e.code = code; return e; }
+
+    function info() {
+      var v = readJson(path.join(dir, 'shared', 'version.json'), {}), u = readJson(path.join(dir, 'shared', 'update.json'), {});
+      var ch = typeof o.channel === 'function' ? o.channel() : o.channel;
+      return { version: v.version || '0.0.0', platform: v.platform || (o.platform === 'darwin' ? 'mac' : 'win'), base: u.base || '', channel: ch === 'test' ? 'test' : 'stable' };
+    }
+    function installed() { var f = readJson(path.join(dir, 'shared', 'files.json'), null); return f && f.files ? f : { version: info().version, files: [] }; }
+
+    /** GET with redirects; resolves a Buffer (or pipes into a file when opts.to is given). */
+    function get(url, opts, hops) {
+      opts = opts || {}; hops = hops || 0;
+      return new Promise(function (resolve, reject) {
+        var lib = /^https:/.test(url) ? https : http, done = false, timer = null;
+        var req = lib.get(url, { headers: { 'User-Agent': 'CreativeTools-updater', 'Cache-Control': 'no-cache' } }, function (res) {
+          if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && hops < 6) {
+            res.resume(); clearTimeout(timer); done = true;
+            resolve(get(new URL(res.headers.location, url).toString(), opts, hops + 1)); return;
+          }
+          if (res.statusCode !== 200) { res.resume(); clearTimeout(timer); done = true; reject(err('HTTP_' + res.statusCode, url)); return; }
+          var total = parseInt(res.headers['content-length'], 10) || opts.size || 0, got = 0, chunks = [], out = null, hash = crypto.createHash('sha256');
+          if (opts.to) out = fs.createWriteStream(opts.to);
+          res.on('data', function (d) {
+            got += d.length; hash.update(d);
+            if (out) out.write(d); else chunks.push(d);
+            if (opts.onBytes) opts.onBytes(d.length, got, total);
+            arm();
+          });
+          res.on('end', function () {
+            clearTimeout(timer); if (done) return; done = true;
+            var h = hash.digest('hex');
+            if (out) out.end(function () { resolve({ hash: h, size: got }); });
+            else resolve(Buffer.concat(chunks));
+          });
+          res.on('error', function (e) { clearTimeout(timer); if (!done) { done = true; reject(e); } });
+        });
+        function arm() { clearTimeout(timer); timer = setTimeout(function () { if (!done) { done = true; req.destroy(); reject(err('TIMEOUT', url)); } }, opts.timeout || 30000); }
+        arm();
+        req.on('error', function (e) { clearTimeout(timer); if (!done) { done = true; reject(e); } });
+      });
+    }
+
+    /** Is there a newer version? Resolves { ok, update: null | {version, notes, restart, files, todo, removed, bytes} }. */
+    function check() {
+      var me = info();
+      if (!me.base) return Promise.resolve({ ok: false, code: 'OFF' });
+      function list(ch) {
+        var url = me.base.replace(/\/?$/, '/') + ch + '/latest-' + me.platform + '.json?t=' + Date.now();
+        return get(url, { timeout: 20000 }).then(function (buf) {
+          var l = JSON.parse(buf.toString('utf8'));
+          if (!l || !l.version || !Array.isArray(l.files)) throw err('BAD_LIST');
+          return l;
+        });
+      }
+      // a test copy reads both lists and takes the newer, so a version given straight to everyone still reaches it
+      var lists = me.channel === 'test'
+        ? Promise.all([list('test').catch(function (e) { return e; }), list('stable').catch(function (e) { return e; })]).then(function (r) {
+            var ok = r.filter(function (x) { return !(x instanceof Error); });
+            if (!ok.length) throw r[0];
+            return ok.reduce(function (a, b) { return cmp(b.version, a.version) > 0 ? b : a; });
+          })
+        : list('stable');
+      return lists.then(function (latest) {
+        if (cmp(latest.version, me.version) <= 0) return { ok: true, current: me.version, update: null };
+        var have = {}; installed().files.forEach(function (f) { have[f.p] = f.h; });
+        var want = {}, todo = [], bytes = 0;
+        latest.files.forEach(function (f) {
+          if (!safe(f.p) || !/^[0-9a-f]{64}$/.test(f.h)) throw err('BAD_LIST', 'bad entry ' + f.p);
+          want[f.p] = 1;
+          if (have[f.p] !== f.h) { todo.push(f); bytes += f.s || 0; }
+        });
+        var removed = Object.keys(have).filter(function (p) { return !want[p]; });
+        return { ok: true, current: me.version, update: { version: latest.version, date: latest.date, notes: latest.notes || {}, restart: !!latest.restart, files: latest.files, todo: todo, removed: removed, bytes: bytes } };
+      }).catch(function (e) { log('update check: ' + (e.code || e.message)); return { ok: false, code: e.code || (e instanceof SyntaxError ? 'BAD_LIST' : 'NETWORK'), msg: e.message }; });
+    }
+
+    // a path from the list must stay inside the panel's folder
+    function safe(p) { return typeof p === 'string' && p.length && !/(^|[\\/])\.\.([\\/]|$)/.test(p) && !/^([\\/]|[A-Za-z]:)/.test(p) && p !== 'shared/files.json'; }
+
+    function blobPath(h) { return path.join(work, 'blobs', h); }
+
+    /** Downloads every changed file and checks it. onProgress(fraction). */
+    function download(up, onProgress) {
+      var me = info(), base = me.base.replace(/\/?$/, '/');
+      mkdirp(path.join(work, 'blobs'));
+      try { fs.unlinkSync(path.join(work, 'ready.json')); } catch (e) { /* none */ }
+      var total = Math.max(1, up.bytes), doneBytes = 0, i = 0;
+      function next() {
+        if (i >= up.todo.length) {
+          writeJson(path.join(work, 'ready.json'), { version: up.version, notes: up.notes, restart: up.restart, files: up.files, todo: up.todo.map(function (f) { return f.p; }), removed: up.removed });
+          if (onProgress) onProgress(1);
+          return Promise.resolve({ ok: true, version: up.version });
+        }
+        var f = up.todo[i++], dest = blobPath(f.h);
+        if (sha(dest) === f.h) { doneBytes += f.s || 0; return next(); }   // already downloaded
+        var part = dest + '.part', before = doneBytes;
+        return get(base + 'blobs/' + f.h.slice(0, 2) + '/' + f.h, { to: part, size: f.s, timeout: 60000,
+          onBytes: function (n, got) { if (onProgress) onProgress(Math.min(0.99, (before + got) / total)); } }).then(function (r) {
+          if (r.hash !== f.h) { try { fs.unlinkSync(part); } catch (e) { /* */ } throw err('CHECKSUM', f.p); }
+          fs.renameSync(part, dest); doneBytes = before + (f.s || r.size);
+          return next();
+        });
+      }
+      return next();
+    }
+
+    function sha(f) {
+      try { return crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); } catch (e) { return null; }
+    }
+
+    /** A download that finished and is newer than this copy, or null. */
+    function ready() {
+      var r = readJson(path.join(work, 'ready.json'), null);
+      if (!r || cmp(r.version, info().version) <= 0) return null;
+      return r;
+    }
+
+    /** Installs a finished download. Resolves { ok, version, restart }. */
+    function apply() {
+      var r = ready();
+      if (!r) return Promise.resolve({ ok: false, code: 'NOTHING' });
+      var hashOf = {}; r.files.forEach(function (f) { hashOf[f.p] = f.h; });
+      try {
+        // every file is there and still right before anything is touched
+        r.todo.forEach(function (p) { if (sha(blobPath(hashOf[p])) !== hashOf[p]) throw err('CHECKSUM', p); });
+        function put(p) {
+          var target = path.join(dir, p), tmp = target + '.ct-new';
+          mkdirp(path.dirname(target));
+          fs.copyFileSync(blobPath(hashOf[p]), tmp);
+          try { fs.chmodSync(tmp, /(^|\/)bin\/|\.command$|whisper-cli$/.test(p) ? 493 : 420); } catch (e) { /* Windows */ }
+          fs.renameSync(tmp, target);
+        }
+        // the version file goes last: until it is in, this copy still counts as the old version and the install runs again
+        var VER = 'shared/version.json';
+        r.todo.forEach(function (p) { if (p !== VER) put(p); });
+        r.removed.forEach(function (p) { if (safe(p)) { try { fs.unlinkSync(path.join(dir, p)); } catch (e) { /* gone */ } } });
+        writeJson(path.join(dir, 'shared', 'files.json'), { version: r.version, files: r.files });
+        if (r.todo.indexOf(VER) >= 0) put(VER);
+        else { var v = readJson(path.join(dir, VER), {}); v.version = r.version; writeJson(path.join(dir, VER), v); }
+      } catch (e) {
+        log('update install: ' + (e.code || '') + ' ' + e.message);
+        return Promise.resolve({ ok: false, code: e.code === 'CHECKSUM' ? 'CHECKSUM' : (e.code === 'EBUSY' || e.code === 'EPERM' ? 'BUSY' : 'INSTALL'), msg: e.message });
+      }
+      try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) { /* cleaned next time */ }
+      return Promise.resolve({ ok: true, version: r.version, restart: r.restart });
+    }
+
+    /** Forgets a download that has not been installed (e.g. after switching channels). */
+    function discard() { try { fs.rmSync(work, { recursive: true, force: true }); } catch (e) { /* nothing there */ } }
+
+    return { info: info, installed: installed, check: check, download: download, ready: ready, apply: apply, discard: discard, cmp: cmp };
+  }
+
+  var api = { create: create, cmp: cmp };
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+  if (root) root.CT_UPDATER = api;
+})(typeof window !== 'undefined' ? window : this);
