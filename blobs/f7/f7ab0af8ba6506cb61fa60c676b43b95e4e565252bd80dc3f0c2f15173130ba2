@@ -1,0 +1,285 @@
+/*
+ * CreativeEase — Premiere Pro host script (ExtendScript / ES3). Names use the ce_ prefix.
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Keyframe times are the clip's own time (seconds from the start of its media), not the sequence's.
+ *  - Premiere versions differ in what addKey & co. accept (seconds or a Time): the first key is checked and the other
+ *    kind tried. Every write is read back; when it did not land, the keys that were there are put back.
+ */
+var CE_TPS = 254016000000;
+var CE_KIND = 0;      // 0 = seconds, 1 = Time
+
+function ce__esc(s) {
+    var out = '', i, c, code, h;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i); code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) { h = code.toString(16); while (h.length < 4) h = '0' + h; out += '\\u' + h; }
+        else out += c;
+    }
+    return out;
+}
+function ce__arr(v) { return Object.prototype.toString.call(v) === '[object Array]' || v instanceof Array; }
+function ce__str(v) {
+    var t = typeof v, i, parts = [], k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + ce__esc(v) + '"';
+    if (ce__arr(v)) { for (i = 0; i < v.length; i++) parts.push(ce__str(v[i])); return '[' + parts.join(',') + ']'; }
+    for (k in v) if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + ce__esc(k) + '":' + ce__str(v[k]));
+    return '{' + parts.join(',') + '}';
+}
+function ce__ok(o) { o = o || {}; o.ok = true; return ce__str(o); }
+function ce__fail(code, msg) { return ce__str({ ok: false, code: code, msg: msg ? String(msg) : code }); }
+
+function ce__sec(t) {
+    if (t === null || t === undefined) return NaN;
+    if (typeof t === 'number') return t;
+    if (t.ticks !== undefined) return parseFloat(t.ticks) / CE_TPS;
+    if (t.seconds !== undefined) return Number(t.seconds);
+    return Number(t);
+}
+function ce__time(sec) { var t = new Time(); t.ticks = String(Math.round(sec * CE_TPS)); return t; }
+function ce__arg(sec) { return CE_KIND === 1 ? ce__time(sec) : sec; }
+
+/** Numbers and lists of numbers can be eased; colours, text and switches can't. → the value, or null */
+function ce__val(v) {
+    var i, out;
+    if (typeof v === 'number') return isFinite(v) ? v : null;
+    if (v && typeof v === 'object' && ce__arr(v) && v.length > 0 && v.length < 4) {
+        out = [];
+        for (i = 0; i < v.length; i++) { if (typeof v[i] !== 'number' || !isFinite(v[i])) return null; out.push(v[i]); }
+        return out;
+    }
+    return null;
+}
+function ce__keys(p) {
+    var raw = null, out = [], i;
+    try { raw = p.getKeys(); } catch (e) { raw = null; }
+    if (!raw || !raw.length) return out;
+    for (i = 0; i < raw.length; i++) out.push(ce__sec(raw[i]));
+    out.sort(function (a, b) { return a - b; });
+    return out;
+}
+function ce__keyVal(p, sec) {
+    var v = null;
+    try { v = ce__val(p.getValueAtKey(ce__arg(sec))); } catch (e) { v = null; }
+    if (v === null) { try { v = ce__val(p.getValueAtKey(CE_KIND === 1 ? sec : ce__time(sec))); } catch (e2) { v = null; } }
+    return v;
+}
+function ce__close(a, b) {
+    var i, tol;
+    if (a === null || b === null) return false;
+    if (ce__arr(a)) { if (!ce__arr(b)) return false; for (i = 0; i < a.length; i++) if (!ce__close(a[i], b[i])) return false; return true; }
+    tol = Math.max(0.002, Math.abs(b) * 0.002);
+    return Math.abs(a - b) <= tol;
+}
+
+function ce__clipTime(clip) {
+    var o = { s: ce__sec(clip.start), e: ce__sec(clip.end), i: 0, o: 0, r: 1 };
+    try { o.i = ce__sec(clip.inPoint); o.o = ce__sec(clip.outPoint); } catch (e) { o.i = 0; o.o = o.e - o.s; }
+    if (o.e > o.s && o.o > o.i) o.r = (o.o - o.i) / (o.e - o.s);
+    if (Math.abs(o.r - 1) < 0.002) o.r = 1;
+    return o;
+}
+/** The playhead on the clip's keyframe clock. */
+function ce__ph(ph, zero, ct, keys) {
+    var p = ph, i, n = [0, 0, 0], k, best;
+    if (!(p >= ct.s - 0.0001 && p <= ct.e + 0.0001) && p - zero >= ct.s && p - zero <= ct.e) p = p - zero;
+    for (i = 0; i < keys.length; i++) {
+        k = keys[i];
+        if (k >= ct.i - 0.05 && k <= ct.o + 0.05) n[0]++;
+        if (k >= -0.05 && k <= ct.e - ct.s + 0.05) n[1]++;
+        if (k >= ct.s - 0.05 && k <= ct.e + 0.05) n[2]++;
+    }
+    best = n[0] > 0 ? 0 : n[1] > 0 ? 1 : n[2] > 0 ? 2 : 0;
+    if (best === 0) return ct.i + (p - ct.s) * ct.r;
+    return best === 1 ? p - ct.s : p;
+}
+
+function ce__props(clip, ph, zero) {
+    var out = [], comps = null, c, i, j, props, p, keys, vals, k, v, good, match, ct = ce__clipTime(clip);
+    try { comps = clip.components; } catch (e) { comps = null; }
+    if (!comps) return out;
+    for (i = 0; i < comps.numItems; i++) {
+        c = comps[i]; props = null; match = '';
+        try { props = c.properties; match = String(c.matchName || ''); } catch (e1) { props = props || null; }
+        if (!props || /time\s*remap/i.test(match + ' ' + c.displayName)) continue;
+        for (j = 0; j < props.numItems; j++) {
+            p = props[j];
+            try { if (!p.isTimeVarying()) continue; } catch (e2) { continue; }
+            keys = ce__keys(p);
+            if (keys.length < 2 || keys.length > 6000) continue;
+            vals = []; good = true;
+            for (k = 0; k < keys.length && good; k++) { v = ce__keyVal(p, keys[k]); if (v === null) good = false; else vals.push({ t: keys[k], v: v }); }
+            if (!good) continue;
+            out.push({ key: match + '|' + j + '|' + i, ci: i, pi: j, match: match, comp: String(c.displayName), name: String(p.displayName), keys: vals, ph: ce__ph(ph, zero, ct, keys) });
+        }
+    }
+    return out;
+}
+function ce__video(item) { try { return String(item.mediaType) !== 'Audio'; } catch (e) { return true; } }
+function ce__sel(seq) {
+    var s = null, out = [], i, c = null;
+    try { s = seq.getSelection(); } catch (e) { s = null; }
+    if (s) for (i = 0; i < s.length; i++) { c = null; try { c = s[i].components; } catch (e2) { c = null; } if (c && ce__video(s[i])) out.push(s[i]); }
+    return out;
+}
+function ce__trackOf(seq, id, hint) {
+    var t, k, clips, n = seq.videoTracks.numTracks, order = [];
+    if (hint >= 0 && hint < n) order.push(hint);
+    for (t = 0; t < n; t++) if (t !== hint) order.push(t);
+    for (t = 0; t < order.length; t++) {
+        clips = seq.videoTracks[order[t]].clips;
+        for (k = 0; k < clips.numItems; k++) if (String(clips[k].nodeId) === id) return { t: order[t], clip: clips[k] };
+    }
+    return null;
+}
+/** With nothing selected: the top clip under the playhead that has something to ease. */
+function ce__under(seq, ph, zero) {
+    var t, k, clips, c, s, e;
+    for (t = seq.videoTracks.numTracks - 1; t >= 0; t--) {
+        clips = seq.videoTracks[t].clips;
+        for (k = 0; k < clips.numItems; k++) {
+            c = clips[k]; s = ce__sec(c.start); e = ce__sec(c.end);
+            if ((ph >= s && ph < e) || (zero > 0 && ph - zero >= s && ph - zero < e)) { if (ce__props(c, ph, zero).length) return c; }
+        }
+    }
+    return null;
+}
+
+/* ------------------------------------------------------------------ public */
+function ce_ping() { try { return ce__ok({ app: String(app.version) }); } catch (e) { return ce__fail('PING', e); } }
+
+/** Cheap: what is selected and where the playhead is. Polled. */
+function ce_sig() {
+    try {
+        var seq = app.project ? app.project.activeSequence : null, s, i, p;
+        if (!seq) return ce__ok({ sig: 'none' });
+        s = ce__sel(seq); p = [String(seq.sequenceID), ce__sec(seq.getPlayerPosition()).toFixed(4)];
+        for (i = 0; i < s.length && i < 60; i++) p.push(String(s[i].nodeId));
+        return ce__ok({ sig: p.join('|') });
+    } catch (e) { return ce__fail('SIG', e); }
+}
+
+/** The clips to work on and their animated properties. */
+function ce_scan() {
+    try {
+        var seq = app.project ? app.project.activeSequence : null;
+        if (!seq) return ce__fail('NO_SEQUENCE', 'No active sequence');
+        var ph = ce__sec(seq.getPlayerPosition()), zero = 0, sel = ce__sel(seq), auto = false, out = [], i, c, ct, ft = parseFloat(seq.timebase) / CE_TPS, hit;
+        try { zero = parseFloat(seq.zeroPoint) / CE_TPS || 0; } catch (e0) { zero = 0; }
+        if (!sel.length) { c = ce__under(seq, ph, zero); if (c) { sel = [c]; auto = true; } }
+        for (i = 0; i < sel.length && i < 60; i++) {
+            c = sel[i]; ct = ce__clipTime(c); hit = ce__trackOf(seq, String(c.nodeId), i > 0 && out.length ? out[out.length - 1].track : -1);
+            if (!hit) continue;
+            out.push({ id: String(c.nodeId), name: String(c.name), track: hit.t, rate: ct.r, props: ce__props(c, ph, zero) });
+        }
+        return ce__ok({ seq: String(seq.sequenceID), seqName: String(seq.name), frame: ft, auto: auto, more: sel.length > 60, clips: out });
+    } catch (e) { return ce__fail('SCAN', e); }
+}
+
+function ce__prop(seq, j) {
+    var hit = ce__trackOf(seq, String(j.clip), Number(j.track)), c;
+    if (!hit) return null;
+    try { c = hit.clip.components[j.ci]; if (String(c.matchName || '') !== String(j.match)) return null; return c.properties[j.pi]; } catch (e) { return null; }
+}
+/** The motion path between two keys as Premiere draws it. args: {jobs:[{…, a, b}], n} → paths: [[value…]|null] */
+function ce_paths(args) {
+    try {
+        var seq = app.project.activeSequence, out = [], i, k, p, pts, v, t;
+        for (i = 0; i < args.jobs.length; i++) {
+            p = ce__prop(seq, args.jobs[i]); pts = [];
+            for (k = 0; p && k <= args.n; k++) {
+                t = args.jobs[i].a + (args.jobs[i].b - args.jobs[i].a) * k / args.n; v = null;
+                try { v = ce__val(p.getValueAtTime(ce__arg(t))); } catch (e1) { v = null; }
+                if (v === null) { try { v = ce__val(p.getValueAtTime(CE_KIND === 1 ? t : ce__time(t))); } catch (e2) { v = null; } }
+                if (v === null) { pts = null; break; }
+                pts.push(v);
+            }
+            out.push(p ? pts : null);
+        }
+        return ce__ok({ paths: out });
+    } catch (e) { return ce__fail('PATHS', e); }
+}
+
+function ce__has(keys, sec) { var i; for (i = 0; i < keys.length; i++) if (Math.abs(keys[i] - sec) < 0.0002) return true; return false; }
+function ce__mid(p, a, b) { var k = ce__keys(p), out = [], i; for (i = 0; i < k.length; i++) if (k[i] > a + 0.0002 && k[i] < b - 0.0002) out.push(k[i]); return out; }
+/** Writes one key and checks it landed (check = true). */
+function ce__put(p, sec, val, ui) {
+    p.addKey(ce__arg(sec));
+    p.setValueAtKey(ce__arg(sec), val, ui ? 1 : 0);
+    try { p.setInterpolationTypeAtKey(ce__arg(sec), 0, 0); } catch (e) { /* stays Premiere's default, linear */ }
+}
+function ce__clear(p, a, b, av, bv) {
+    var mid = ce__mid(p, a, b), i, keys;
+    for (i = mid.length - 1; i >= 0; i--) {
+        try { p.removeKey(ce__arg(mid[i])); } catch (e) { /* checked below */ }
+        if (i === mid.length - 1 && ce__mid(p, a, b).length === mid.length) {        // the other kind of argument
+            CE_KIND = 1 - CE_KIND;
+            try { p.removeKey(ce__arg(mid[i])); } catch (e1) { /* checked below */ }
+        }
+    }
+    keys = ce__keys(p);
+    if (!ce__has(keys, a)) ce__put(p, a, av, false);
+    if (!ce__has(keys, b)) ce__put(p, b, bv, false);
+    return ce__mid(p, a, b).length === 0;
+}
+function ce__fill(p, a, b, times, vals) {
+    var i, n = times.length, m, k, got;
+    for (i = 0; i < n; i++) {
+        try { ce__put(p, times[i], vals[i], i === n - 1); } catch (e) { if (i > 0) return false; }
+        if (i === 0 && !(ce__has(ce__mid(p, a, b), times[0]) && ce__close(ce__keyVal(p, times[0]), vals[0]))) {
+            got = ce__mid(p, a, b);
+            for (k = 0; k < got.length; k++) { try { p.removeKey(ce__arg(got[k])); } catch (e1) { /* */ } }
+            CE_KIND = 1 - CE_KIND;
+            try { ce__put(p, times[0], vals[0], n === 1); } catch (e2) { return false; }
+        }
+    }
+    got = ce__mid(p, a, b);
+    if (got.length !== n) return false;
+    for (i = 0; i < n; i++) if (Math.abs(got[i] - times[i]) > 0.0005) return false;
+    m = Math.floor(n / 2);
+    return n === 0 || (ce__close(ce__keyVal(p, times[m]), vals[m]) && ce__close(ce__keyVal(p, times[n - 1]), vals[n - 1]));
+}
+/** expect: the times the keys between a and b must have (Undo: exactly what this panel wrote), or none. */
+function ce__same(p, a, b, expect) {
+    var m, k;
+    if (!expect) return true;
+    m = ce__mid(p, a, b);
+    if (m.length !== expect.length) return false;
+    for (k = 0; k < m.length; k++) if (Math.abs(m[k] - expect[k]) > 0.0005) return false;
+    return true;
+}
+/** Replaces the keys strictly between a and b. args: {seq, jobs:[{clip,track,ci,pi,match,a,b,had,expect?,times,vals,old}]} → done: [code] */
+function ce_write(args) {
+    try {
+        var seq = app.project ? app.project.activeSequence : null, done = [], i, j, p, keys, av, bv, k, ot, ov, r;
+        if (!seq || String(seq.sequenceID) !== String(args.seq)) return ce__fail('NO_SEQUENCE', 'The sequence changed');
+        for (i = 0; i < args.jobs.length; i++) {
+            j = args.jobs[i]; r = 'OK';
+            try {
+                p = ce__prop(seq, j);
+                keys = p ? ce__keys(p) : [];
+                if (!p || !ce__has(keys, j.a) || !ce__has(keys, j.b) || ce__mid(p, j.a, j.b).length !== j.had || !ce__same(p, j.a, j.b, j.expect)) { done.push('CHANGED'); continue; }
+                av = ce__keyVal(p, j.a); bv = ce__keyVal(p, j.b);
+                // The two end keyframes are left as the editor set them: a keyframe's interpolation covers both of its
+                // sides, so changing it would also change the move before a and the move after b. The keys written
+                // between them are linear, and the first and last sit one frame from the ends, so the ends' own
+                // interpolation never shows on a frame.
+                if (!ce__clear(p, j.a, j.b, av, bv)) r = 'LOCKED';
+                else if (!ce__fill(p, j.a, j.b, j.times, j.vals)) r = 'FAILED';
+                else if (!j.times.length) { try { p.setValueAtKey(ce__arg(j.b), bv, 1); } catch (e1) { /* only Premiere's redraw waits */ } }
+            } catch (e2) { r = 'FAILED'; }
+            if (r !== 'OK') {
+                ot = []; ov = [];
+                for (k = 0; k < j.old.length; k++) { ot.push(j.old[k][0]); ov.push(j.old[k][1]); }
+                try { ce__clear(p, j.a, j.b, av, bv); ce__fill(p, j.a, j.b, ot, ov); } catch (e3) { /* reported */ }
+            }
+            done.push(r);
+        }
+        return ce__ok({ done: done, kind: CE_KIND });
+    } catch (e) { return ce__fail('WRITE', e); }
+}

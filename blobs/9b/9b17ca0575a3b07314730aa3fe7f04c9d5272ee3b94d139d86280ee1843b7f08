@@ -1,0 +1,33 @@
+Creative Tools 1.6.3 — third-party components
+
+Readex Pro (shared/fonts) — the interface font. Copyright 2019 The Readex Pro Project Authors. SIL Open Font License 1.1
+  (shared/fonts/OFL-ReadexPro.txt). Font files from the Fontsource package.
+
+Arabic caption fonts (tools/subs/assets/fonts/<name>/) — Cairo, Tajawal, Almarai, Noto Kufi Arabic, Changa, Readex Pro, Alexandria,
+  Lalezar, Reem Kufi, El Messiri, Amiri, Marhey, Baloo Bhaijaan 2, Vazirmatn, IBM Plex Sans Arabic, Lemonada, Mada, Zain, Rubik.
+  Each is licensed under the SIL Open Font License 1.1; its copyright notice and licence are in its folder (OFL.txt).
+
+flag-icons (assets/flags) — Copyright (c) 2013 Panayiotis Lipiridis. MIT License (licenses/flag-icons-LICENSE.txt).
+
+Lucide icons (tools/subs/js/icons.js, tools/look/js/icons.js, the icons in tools/cut/index.html) — ISC License,
+  Copyright (c) Lucide Icons and Contributors (licenses/lucide-LICENSE.txt).
+
+tweetnacl-js 1.0.3 (shared/vendor/nacl.js, checks activation codes) — public domain, The Unlicense (licenses/tweetnacl-LICENSE.txt).
+
+CSInterface.js (js/lib) — Copyright 2020 Adobe. Distributed under the Adobe CEP license that accompanies the CEP SDK.
+
+tools/cut/presets/cc_wav_mono_16k.epr, tools/subs/presets/cc_wav_mono_16k.epr — WAV 16 kHz mono export preset from
+  "hinglish-transcribe" (github.com/sukralia/hinglish-transcribe), Copyright (c) 2026 Ashish Sukralia, MIT License.
+
+tools/subs/engine/win/node.exe — Node.js 22.24.0, Copyright Node.js contributors, MIT License and bundled third-party notices
+  (licenses/nodejs-LICENSE.txt).
+tools/subs/engine/win/whisper-vulkan, whisper-cpu — @fugood/whisper.node 1.2.0-rc.3 (whisper.cpp for Node.js), MIT License
+  (licenses/whisper.node-LICENSE.txt), which includes whisper.cpp, Copyright (c) 2023-2026 The ggml authors, MIT License
+  (licenses/whisper.cpp-LICENSE.txt).
+
+Not included, downloaded on first use:
+  CreativeSubs — speech models from Hugging Face (ggerganov/whisper.cpp), OpenAI Whisper models converted for whisper.cpp, MIT License.
+  CreativeSync — a static ffmpeg build from github.com/eugeneware/ffmpeg-static (release b6.0), unless ffmpeg is already installed.
+  ffmpeg is licensed under the GPL / LGPL by the FFmpeg developers (ffmpeg.org/legal.html).
+
+All other code in this folder was written for Creative Tools.

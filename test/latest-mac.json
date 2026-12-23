@@ -1,15 +1,15 @@
 {
- "version": "1.6.2",
+ "version": "1.6.3",
  "date": "2026-12-23",
  "notes": {
-  "ar": "خط اللغة صار ثابت تحت العلم مهما كبّرت أو صغّرت اللوحة. CreativeEase: ما يغيّر الإيز حق الحركة اللي قبل أو بعد الحركة اللي تنعّمها، وأسرع مع بريمير، ويقرأ الأرقام بالفاصلة، ويقولك إذا ما فيه تسلسل مفتوح. الأدوات تفتح أسرع، والتطبيق أخف.",
-  "en": "The language line now stays under its flag at any panel size. CreativeEase: never changes the easing of the moves before or after the one you ease, talks to Premiere faster, reads numbers typed with a comma, and says when no sequence is open. Tools open faster and the app is lighter."
+  "ar": "CreativeEase: زر «تراجع» جنب «طبّق المنحنى» يرجّع الكيفريمات زي ما كانت قبل آخر منحنى طبّقته، وتقدر تتراجع أكثر من خطوة حتى لو رحت لأداة ثانية ورجعت. وإذا عدّلت كيفريم بيدك بعد المنحنى، ما يلمسه.",
+  "en": "CreativeEase: an Undo button beside Apply puts the keyframes back as they were before the last curve, several steps back, even after going to another tool. Keyframes you edited by hand since are left alone."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "31c64d114454c0b978bb71994850d13cb0a3362d7fe7663896b090e5b5c92793",
+   "h": "8d35a03be2b297722bf6197da2d6fe3dea4b17d84bcb4b19ee93473604f34ccc",
    "s": 2303
   },
   {
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "0c183473fbb37f78ac862738f3af4f94420d7eef69aff3f943f3bfa6b26e6307",
+   "h": "2dcd4bbbddd058fd0b82c6acdae371a23c07f97cbf6119fa35ea89daf669877c",
    "s": 44
   },
   {
@@ -274,18 +274,18 @@
   },
   {
    "p": "tools/ease/index.html",
-   "h": "ffd00f269ea363222c0b79d6afa2a374e520f08e947c000c3de76db354866547",
-   "s": 4004
+   "h": "74b119694728cf25d62e14dae4891fee7365f343c4c979bc722fa8db9e48e700",
+   "s": 4275
   },
   {
    "p": "tools/ease/css/app.css",
-   "h": "823c65628ad5556f5106e75ec1b428afce2a922e3ec7f9fc3c010d8a3fbf95f2",
-   "s": 10203
+   "h": "8ef0d9108656e112985b2e6f6627a070e5787b573fea278b8b01ba308c8f883e",
+   "s": 10899
   },
   {
    "p": "tools/ease/js/app.js",
-   "h": "a98214f143cd970769694205564758f04d66bae0563dc4e2f539a7e9f1b5e252",
-   "s": 35040
+   "h": "164dec464467c6966995a14a8cbe23b39053fb46aa0dccc2b008bc76142b4974",
+   "s": 40484
   },
   {
    "p": "tools/ease/js/bridge.js",
@@ -304,8 +304,8 @@
   },
   {
    "p": "tools/ease/jsx/host.jsx",
-   "h": "07330f70f147609065e5c3d1319eb4177d37791b0116d2c50ad96f7187ca63f4",
-   "s": 14425
+   "h": "f7ab0af8ba6506cb61fa60c676b43b95e4e565252bd80dc3f0c2f15173130ba2",
+   "s": 14843
   },
   {
    "p": "tools/guides/index.html",

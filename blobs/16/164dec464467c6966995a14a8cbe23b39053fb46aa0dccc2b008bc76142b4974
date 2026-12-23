@@ -1,0 +1,478 @@
+/* CreativeEase — the panel (inside Creative Tools: the app's language, its all-tools button, its busy guard). */
+(function (root) {
+  'use strict';
+  var doc = root.document, C = root.CE_CURVE, P = root.CE_PLAN, B = root.CE_BRIDGE, CT = root.CT;
+  function $(id) { return doc.getElementById(id); }
+  function iso(s) { return '\u2066' + s + '\u2069'; }
+
+  var T = {
+    ar: { value: 'القيمة', speed: 'السرعة', out: 'الخروج من الأول', in_: 'الدخول للثاني', inf: 'التأثير', spd: 'السرعة', h1: 'مقبض الكيفريم الأول', h2: 'مقبض الكيفريم الثاني',
+      lib: 'منحنيات', save: 'احفظ المنحنى', nm: 'اسم المنحنى', ok: 'احفظ', del: 'امسح', light: 'كيفريمات أقل', lightSub: 'يخفف العدد في الحركات الطويلة، بفرق أقل من نص بالمية من الحركة.',
+      here: 'عند المؤشر', each: 'كل حركة', whole: 'من الأول للأخير', hereT: 'الحركة اللي المؤشر بين كيفريميها', eachT: 'كل كيفريمين ورا بعض', wholeT: 'حركة وحدة من أول كيفريم لآخر كيفريم. اللي بينهم ينشالون، و«خطي» يرجعهم.',
+      apply: 'طبّق المنحنى', noSeq: 'افتح تسلسل في بريمير', noClip: 'اختر مقطع فيه كيفريمين أو أكثر', noKeys: 'هذا المقطع ما فيه خاصية عليها كيفريمين', clips: '{n} مقاطع', clipsMore: 'أول {n} مقطع من المحددة', off: 'اختر خاصية وحدة على الأقل',
+      frames: '{n} فريم', done: 'تم. {n} حركة، انضاف لها {k} كيفريم.', back: 'رجعت الحركة لكيفريماتها الأصلية.', already: 'الحركة أصلاً بدون إيز من هنا.', short: 'الكيفريمين قريبين من بعض مرة، ما بينهم فريم نعدّله.', still: 'الكيفريمين لهم نفس القيمة، فما فيه حركة.',
+      some: 'تم على {n}، وما ضبط على {f}. الكيفريمات حقتها ما تغيرت.', fail: 'بريمير ما قبل الكيفريمات. رجّعنا اللي كان موجود.', changed: 'الكيفريمات تغيرت وإحنا نشتغل. جرّب مرة ثانية.', err: 'صار خطأ في بريمير: {m}', noHost: 'افتح Creative Tools داخل بريمير.', noSave: 'ما قدرنا نحفظ على الجهاز.', saved: 'انحفظ «{n}».',
+      undo: 'تراجع', undoT: 'يرجّع الكيفريمات زي ما كانت قبل آخر منحنى طبّقته هنا', undoOf: 'تراجع عن {c}: ترجع الكيفريمات زي ما كانت قبله', custom: 'منحناك',
+      undone: 'رجعت الكيفريمات زي ما كانت قبل {c}.', undoSome: 'رجعت {n} حركة. {f} تغيرت كيفريماتها بعدها، فتركناها زي ما هي.', undoChanged: 'الكيفريمات هذي تغيرت بعد المنحنى، فتركناها زي ما هي عشان ما نمسح شغلك.',
+      keys: 'الكيفريمات', kAll: 'حدد الكل', kNone: 'امسح التحديد', kHint: 'اضغط على كيفريمين أو أكثر، أو اسحب عليهم، عشان المنحنى ينطبق بينهم بس.',
+      selOn: 'بين الكيفريمات المحددة: {n} حركة', selPair: 'حدد كيفريمين ورا بعض على نفس الخاصية.', kd: '{p}: {v}',
+      q: { eout: ['Ease Out', 'بداية ناعمة'], easy: ['Easy Ease', 'ناعم الجهتين'], ein: ['Ease In', 'نهاية ناعمة'], lin: ['خطي', 'شيل الإيز'] },
+      p: { strong: 'ناعم قوي', snap: 'خاطف', fast: 'سريع ويهدى', slow: 'هادي ويسرع', over: 'يتعدى ويرجع', antic: 'يرجع وينطلق', both: 'يرجع ويتعدى', bounce: 'نطّة', elastic: 'مطاطي' } },
+    en: { value: 'Value', speed: 'Speed', out: 'Out of the first', in_: 'Into the second', inf: 'Influence', spd: 'Speed', h1: 'First keyframe’s handle', h2: 'Second keyframe’s handle',
+      lib: 'Curves', save: 'Save this curve', nm: 'Curve name', ok: 'Save', del: 'Delete', light: 'Fewer keyframes', lightSub: 'Thins out long moves, staying within half a percent of the move.',
+      here: 'At playhead', each: 'Every move', whole: 'First to last', hereT: 'The move whose keyframes the playhead is between', eachT: 'Each pair of keyframes', wholeT: 'One move from the first keyframe to the last. The ones between are removed; Linear brings them back.',
+      apply: 'Apply curve', noSeq: 'Open a sequence in Premiere Pro', noClip: 'Select a clip with two or more keyframes', noKeys: 'Nothing on this clip has two keyframes', clips: '{n} clips', clipsMore: 'The first {n} of the selected clips', off: 'Choose at least one property',
+      frames: '{n} frames', done: 'Done. Moves eased: {n}. Keyframes added: {k}.', back: 'Back to the original keyframes.', already: 'This move has no easing from here.', short: 'The keyframes are too close: no frame between them to ease.', still: 'Both keyframes have the same value, so nothing moves.',
+      some: 'Done on {n}. {f} didn’t work, and their keyframes are unchanged.', fail: 'Premiere refused the keyframes. The old ones are back.', changed: 'The keyframes changed meanwhile. Try again.', err: 'Premiere had an error: {m}', noHost: 'Open Creative Tools inside Premiere Pro.', noSave: 'Couldn’t save on this computer.', saved: 'Saved “{n}”.',
+      undo: 'Undo', undoT: 'Puts the keyframes back as they were before the last curve you applied here', undoOf: 'Undo {c}: the keyframes go back to how they were before it', custom: 'your curve',
+      undone: 'Keyframes back to how they were before {c}.', undoSome: 'Undid {n} moves. {f} changed afterwards, so they were left as they are.', undoSome1: 'Undid 1 move. {f} changed afterwards, so they were left as they are.', undoChanged: 'Those keyframes changed after the curve, so they were left as they are.',
+      keys: 'Keyframes', kAll: 'Select all', kNone: 'Clear', kHint: 'Click two or more keyframes, or drag across them, to apply the curve only between them.',
+      selOn: 'Between the selected keyframes: {n} moves', selOn1: 'Between the selected keyframes: 1 move', selPair: 'Select two neighbouring keyframes on the same property.', kd: '{p}: {v}',
+      q: { eout: ['Ease Out', 'Soft start'], easy: ['Easy Ease', 'Soft both'], ein: ['Ease In', 'Soft end'], lin: ['Linear', 'Remove'] },
+      p: { strong: 'Strong', snap: 'Snap', fast: 'Fast, settles', slow: 'Slow, builds', over: 'Overshoot', antic: 'Wind up', both: 'Swing', bounce: 'Bounce', elastic: 'Elastic' } }
+  };
+  var K = 1 / 3, QUICK = [['eout', [K, 0, 2 * K, 2 * K]], ['easy', [K, 0, 2 * K, 1]], ['ein', [K, K, 2 * K, 1]], ['lin', [K, K, 2 * K, 2 * K]]];
+  var LIB = [['strong', { p: [0.7, 0, 0.3, 1] }], ['snap', { p: [0.9, 0, 0.1, 1] }], ['fast', { p: [0.12, 0.8, 0.2, 1] }], ['slow', { p: [0.8, 0, 0.88, 0.2] }], ['over', { p: [0.3, 1.45, 0.55, 1] }],
+    ['antic', { p: [0.45, 0, 0.7, -0.45] }], ['both', { p: [0.65, -0.45, 0.35, 1.45] }], ['bounce', { fn: 'bounce' }], ['elastic', { fn: 'elastic' }]];
+
+  // What was saved is checked before use: a damaged file, or one an older panel wrote, must never stop the tool.
+  function num(v) { return typeof v === 'number' && isFinite(v); }
+  function good(c) { return !!c && typeof c === 'object' && (c.fn ? c.fn === 'bounce' || c.fn === 'elastic' : Array.isArray(c.p) && c.p.length === 4 && c.p.every(num) && c.p[0] >= 0 && c.p[0] <= 1 && c.p[2] >= 0 && c.p[2] <= 1); }
+  var saved = B.read('settings.json', {}), set = { view: 'v', scope: 'here', light: false, curve: { p: [K, 0, 2 * K, 1] }, mine: [] };
+  if (saved && typeof saved === 'object') {
+    if (saved.view === 's') set.view = 's';
+    if (saved.scope === 'each' || saved.scope === 'whole') set.scope = saved.scope;
+    set.light = saved.light === true;
+    if (good(saved.curve)) set.curve = saved.curve;
+    if (Array.isArray(saved.mine)) set.mine = saved.mine.filter(function (m) { return m && typeof m.n === 'string' && m.n && good(m.c); });
+  }
+  var lang = CT.lang() === 'en' ? 'en' : 'ar';    // the language is the app's, for every tool
+  var recs = B.read('records.json', []);
+  recs = Array.isArray(recs) ? recs.filter(function (r) { return r && typeof r.prop === 'string' && num(r.a) && num(r.b) && Array.isArray(r.times) && Array.isArray(r.vals) && Array.isArray(r.orig) && r.times.length === r.vals.length; }) : [];
+  // Undo: every Apply (or Linear) that changed keyframes, newest last, with each move's keys before and after it.
+  // Kept in undo.json so it survives going to another tool and back.
+  var HIST = 30;
+  function pairs(x) { return Array.isArray(x) && x.every(function (q) { return Array.isArray(q) && q.length === 2 && num(q[0]); }); }
+  var hist = B.read('undo.json', []);
+  hist = Array.isArray(hist) ? hist.filter(function (h) {
+    return h && typeof h.id === 'string' && typeof h.seq === 'string' && (h.lin === true || good(h.curve)) && Array.isArray(h.jobs) && h.jobs.length > 0 &&
+      h.jobs.every(function (j) { return j && typeof j.clip === 'string' && num(j.track) && num(j.ci) && num(j.pi) && typeof j.match === 'string' && num(j.a) && num(j.b) && num(j.k) && pairs(j.before) && pairs(j.after); });
+  }).slice(-HIST) : [];
+  function keep() { return B.write('settings.json', set); }
+  function t(k, v) { var s = T[lang][k]; if (v && lang === 'en' && /^\u2066?1\u2069?$/.test(String(v.n)) && T.en[k + '1']) s = T.en[k + '1']; if (v) Object.keys(v).forEach(function (n) { s = s.split('{' + n + '}').join(v[n]); }); return s; }
+
+  var scan = null, code = '', off = {}, busy = false, drag = null, sig = '', frozen = null;
+  CT.busy = function () { return busy; };          // the all-tools button waits while keyframes are written
+  function say(txt, kind) { $('msg').textContent = txt || ''; $('msg').className = 'msg' + (kind ? ' ' + kind : ''); }
+
+  // ---------------------------------------------------------------- what will be eased
+  // keyframes picked in the strip: 'clip|property|time' → true. Premiere does not tell extensions which keyframes are
+  // selected in Effect Controls, so they are picked here. When any are, only the moves between two neighbouring
+  // picked keyframes of the same property are eased, whatever the scope.
+  var sel = {};
+  function skey(c, p, t) { return c.id + '|' + p.key + '|' + t.toFixed(4); }
+  function picked() { for (var k in sel) if (sel[k]) return true; return false; }
+  /** Every property being worked on with its own keyframes (the ends of its moves) and the keys this panel added. */
+  function rows() {
+    var out = [];
+    if (scan) scan.clips.forEach(function (c) {
+      var mine = [], lo = Infinity, hi = -Infinity;
+      c.props.forEach(function (p) {
+        if (off[p.key]) return;
+        var segs = P.segments(p, P.recordsFor(recs, c.name, p)), ends = segs.length ? [segs[0].a] : [], inner = [];
+        segs.forEach(function (sg) { ends.push(sg.b); sg.mid.forEach(function (k) { inner.push(k.t); }); });
+        ends.forEach(function (k) { lo = Math.min(lo, k.t); hi = Math.max(hi, k.t); });
+        mine.push({ clip: c, prop: p, segs: segs, ends: ends, inner: inner });
+      });
+      mine.forEach(function (r) { r.t0 = lo; r.t1 = hi > lo ? hi : lo + 1; out.push(r); });
+    });
+    return out;
+  }
+  function targets() {
+    var out = [];
+    if (picked()) {
+      rows().forEach(function (r) {
+        r.segs.forEach(function (sg) { if (sel[skey(r.clip, r.prop, sg.a.t)] && sel[skey(r.clip, r.prop, sg.b.t)]) out.push({ clip: r.clip, prop: r.prop, seg: sg }); });
+      });
+      return out;
+    }
+    if (scan) scan.clips.forEach(function (c) {
+      c.props.forEach(function (p) {
+        if (off[p.key]) return;
+        P.pick(p, P.recordsFor(recs, c.name, p), set.scope).forEach(function (s) { out.push({ clip: c, prop: p, seg: s }); });
+      });
+    });
+    return out;
+  }
+  function first() { var l = targets(); return l.filter(function (x) { return P.moves(x.seg); })[0] || l[0] || null; }
+
+  // ---------------------------------------------------------------- the graph
+  function range() {
+    if (frozen) return frozen;
+    var lo, hi, i, v, c = set.curve;
+    if (set.view === 'v') {
+      lo = -0.12; hi = 1.12;
+      for (i = 0; i <= 80; i++) { v = C.value(c, i / 80); lo = Math.min(lo, v - 0.06); hi = Math.max(hi, v + 0.06); }
+      if (c.p) { lo = Math.min(lo, c.p[1] - 0.08, c.p[3] - 0.08); hi = Math.max(hi, c.p[1] + 0.08, c.p[3] + 0.08); }
+    } else {
+      lo = 0; hi = 1.8;
+      for (i = 0; i <= 120; i++) { v = C.speed(c, i / 120); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      lo = Math.max(lo, -9); hi = Math.min(hi, 9); var pad = (hi - lo) * 0.09; hi += pad; lo -= pad;
+    }
+    return { lo: lo, hi: hi };
+  }
+  function box() { var s = $('stage'); return { w: s.clientWidth, h: s.clientHeight, m: 14 }; }
+  function X(t, b) { return b.m + t * (b.w - 2 * b.m); }
+  function Y(v, b, r) { return b.h - (v - r.lo) / (r.hi - r.lo) * b.h; }
+  function fmt(v) { return Array.isArray(v) ? v.map(fmt).join(', ') : String(Math.abs(v) <= 4 && v % 1 ? +v.toFixed(3) : +v.toFixed(1)); }
+  function handles() {
+    var p = set.curve.p; if (!p) return null;
+    if (set.view === 'v') return [[p[0], p[1], 0, 0], [p[2], p[3], 1, 1]];
+    var a = C.toAE(p);
+    return [[p[0], a.outSpd, 0, a.outSpd], [p[2], a.inSpd, 1, a.inSpd]];
+  }
+  function draw() {
+    var b = box(), r = range(), cv = $('cv'), d = root.devicePixelRatio || 1, c, i, y, tg = first(), sp = set.view === 's', ink = sp ? '#7fb4e6' : '#cfaf7b', hs = handles();
+    if (!b.w) return;
+    if (cv.width !== Math.round(b.w * d) || cv.height !== Math.round(b.h * d)) { cv.width = Math.round(b.w * d); cv.height = Math.round(b.h * d); }
+    c = cv.getContext('2d'); c.setTransform(d, 0, 0, d, 0, 0); c.clearRect(0, 0, b.w, b.h);
+    function line(x0, y0, x1, y1, col, w, dash) { c.beginPath(); c.setLineDash(dash || []); c.strokeStyle = col; c.lineWidth = w || 1; c.moveTo(x0, y0); c.lineTo(x1, y1); c.stroke(); c.setLineDash([]); }
+    for (i = 0; i <= 4; i++) line(Math.round(X(i / 4, b)) + 0.5, 0, Math.round(X(i / 4, b)) + 0.5, b.h, '#19202b');
+    [0, 1].forEach(function (v) { y = Math.round(Y(v, b, r)) + 0.5; line(b.m, y, b.w - b.m, y, '#2e3642', 1, sp && v ? [3, 4] : null); });
+    if (tg && set.scope === 'here') {
+      var u = (tg.prop.ph - tg.seg.a.t) / (tg.seg.b.t - tg.seg.a.t);
+      if (u >= 0 && u <= 1) line(X(u, b), 0, X(u, b), b.h, 'rgba(235,231,224,.32)');
+    }
+    if (hs) hs.forEach(function (h) { line(X(h[2], b), Y(h[3], b, r), X(h[0], b), Y(h[1], b, r), sp ? 'rgba(127,180,230,.55)' : 'rgba(207,175,123,.55)', 1.2); });
+    c.beginPath(); c.strokeStyle = ink; c.lineWidth = 2.2; c.lineJoin = 'round';
+    for (i = 0; i <= 240; i++) { y = Y(C.clamp(sp ? C.speed(set.curve, i / 240) : C.value(set.curve, i / 240), r.lo - 5, r.hi + 5), b, r); if (i) c.lineTo(X(i / 240, b), y); else c.moveTo(X(0, b), y); }
+    c.stroke();
+    c.fillStyle = ink; [0, 1].forEach(function (e) { y = Y(sp ? C.clamp(C.speed(set.curve, e), r.lo, r.hi) : e, b, r); c.fillRect(X(e, b) - 3.5, y - 3.5, 7, 7); });
+    c.font = '11px "CT Sans", sans-serif'; c.fillStyle = '#a2aab6';
+    if (tg && !sp && !drag) {
+      c.textAlign = 'left'; c.fillText(fmt(tg.seg.a.v), b.m + 8, Math.min(b.h - 5, Y(0, b, r) + 13));
+      c.textAlign = 'right'; c.fillText(fmt(tg.seg.b.v), b.w - b.m - 8, Math.max(12, Y(1, b, r) - 6));
+    } else if (sp) { c.textAlign = 'left'; c.fillText('×1', b.m + 5, Y(1, b, r) - 4); }
+    ['h1', 'h2'].forEach(function (id, k) {
+      var e = $(id); e.hidden = !hs; if (!hs) return;
+      e.style.left = C.clamp(X(hs[k][0], b), 6, b.w - 6) + 'px'; e.style.top = C.clamp(Y(hs[k][1], b, r), 8, b.h - 8) + 'px';
+    });
+    $('stage').classList.toggle('speed', sp);
+  }
+  function nums() {
+    var p = set.curve.p, a = p ? C.toAE(p) : null;
+    $('nums').classList.toggle('off', !p);
+    [['oi', 'outInf', 1], ['os', 'outSpd', 2], ['ii', 'inInf', 1], ['is', 'inSpd', 2]].forEach(function (f) { var e = $(f[0]); e.disabled = !p; if (doc.activeElement !== e) e.value = a ? String(+a[f[1]].toFixed(f[2])) : ''; });
+  }
+  function setHandle(k, x, y) {                      // y: value in the value graph, speed in the speed graph
+    var p = set.curve.p.slice();
+    x = C.clamp(x, 0, 1);
+    if (set.view === 'v') { y = C.clamp(y, -1, 2); if (k) { p[2] = x; p[3] = y; } else { p[0] = x; p[1] = y; } }
+    else { y = C.clamp(y, -8, 8); if (k) { x = Math.min(x, 0.99); p[2] = x; p[3] = 1 - y * (1 - x); } else { x = Math.max(x, 0.01); p[0] = x; p[1] = y * x; } }
+    set.curve = { p: p.map(function (v) { return Math.round(v * 1e5) / 1e5; }) };
+  }
+  function changed(final) { draw(); nums(); marks(); if (final) { keep(); play(); } }
+
+  ['h1', 'h2'].forEach(function (id, k) {
+    var e = $(id);
+    e.addEventListener('pointerdown', function (ev) {
+      if (ev.button) return;
+      e.setPointerCapture(ev.pointerId); frozen = range(); drag = { k: k, r: $('stage').getBoundingClientRect() }; e.classList.add('drag');
+      var h = handles()[k], b = box(); drag.dx = X(h[0], b) - (ev.clientX - drag.r.left); drag.dy = Y(h[1], b, frozen) - (ev.clientY - drag.r.top);
+    });
+    e.addEventListener('pointermove', function (ev) {
+      if (!drag || drag.k !== k) return;
+      var b = box(), x = (ev.clientX - drag.r.left + drag.dx - b.m) / (b.w - 2 * b.m), y = frozen.lo + (b.h - (ev.clientY - drag.r.top + drag.dy)) / b.h * (frozen.hi - frozen.lo), near = (frozen.hi - frozen.lo) * 0.022;
+      if (!ev.altKey) [0, 1].forEach(function (s) { if (Math.abs(y - s) < near) y = s; });
+      setHandle(k, x, y); changed(false);
+    });
+    function end() { if (!drag) return; drag = null; frozen = null; e.classList.remove('drag'); changed(true); }
+    e.addEventListener('pointerup', end); e.addEventListener('pointercancel', end);
+    e.addEventListener('dblclick', function () { var p = set.curve.p.slice(); if (k) { p[2] = 2 * K; p[3] = 1; } else { p[0] = K; p[1] = 0; } set.curve = { p: p }; changed(true); });
+    e.addEventListener('keydown', function (ev) {
+      var d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key]; if (!d) return;
+      ev.preventDefault(); var h = handles()[k], q = ev.shiftKey ? 0.1 : 0.01; setHandle(k, h[0] + d[0] * q, h[1] + d[1] * q); changed(true);
+    });
+  });
+  function typed() {                                 // Arabic and Persian digits; ٫ , ، as the decimal point
+    var v = ['oi', 'os', 'ii', 'is'].map(function (id) { return parseFloat($(id).value.replace(/[\u0660-\u0669]/g, function (d) { return d.charCodeAt(0) - 0x660; }).replace(/[\u06f0-\u06f9]/g, function (d) { return d.charCodeAt(0) - 0x6f0; }).replace(/[\u066b,\u060c]/, '.')); });
+    if (!v.every(isFinite)) return nums();
+    var a = C.clamp(v[0], 0.1, 100) / 100, b = C.clamp(v[2], 0.1, 100) / 100, s = C.clamp(v[1], -20, 20), e = C.clamp(v[3], -20, 20);
+    set.curve = { p: [a, s * a, 1 - b, 1 - e * b] }; changed(true);
+  }
+  ['oi', 'os', 'ii', 'is'].forEach(function (id) { $(id).addEventListener('change', typed); $(id).addEventListener('focus', function () { this.select(); }); $(id).addEventListener('keydown', function (e) { if (e.key === 'Enter') this.blur(); }); });
+
+  // the dot shows the timing once after every change, at the move's real length
+  var raf = 0;
+  function play() {
+    root.cancelAnimationFrame(raf);
+    var x = first(), len = x ? C.clamp((x.seg.b.t - x.seg.a.t) / (x.clip.rate || 1), 0.25, 3) * 1000 : 800, t0 = 0, el = $('ball');
+    function pos(v) { el.style.left = C.clamp(v * 100, -4, 104) + '%'; }
+    if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return pos(1);
+    pos(0);
+    raf = root.requestAnimationFrame(function step(now) { if (!t0) t0 = now; var u = (now - t0) / len; pos(C.value(set.curve, u)); if (u < 1) raf = root.requestAnimationFrame(step); });
+  }
+
+  // ---------------------------------------------------------------- buttons
+  function thumb(c, w, h) {
+    var d = '', i, lo = 0, hi = 1, v;
+    for (i = 0; i <= 40; i++) { v = C.value(c, i / 40); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    for (i = 0; i <= 40; i++) d += (i ? 'L' : 'M') + (i / 40 * w).toFixed(1) + ' ' + (h - (C.value(c, i / 40) - lo) / (hi - lo) * h).toFixed(1);
+    return '<svg class="c" width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + ' ' + h + '" aria-hidden="true"><path d="' + d + '"/></svg>';
+  }
+  function eq(a, b) { return a.fn || b.fn ? a.fn === b.fn : a.p.every(function (v, i) { return Math.abs(v - b.p[i]) < 1e-3; }); }
+  function use(c) { if (busy) return; set.curve = JSON.parse(JSON.stringify(c)); changed(true); if (targets().length) apply(); else show(true); }
+  function btn(html, c) { var b = doc.createElement('button'); b.type = 'button'; b.innerHTML = html; b.addEventListener('click', function () { use(c); }); return b; }
+  function build() {
+    var q = $('quick'), g = $('grid'); q.innerHTML = ''; g.innerHTML = '';
+    QUICK.forEach(function (x) { var c = { p: x[1] }, n = t('q')[x[0]], b = btn(thumb(c, 30, 22) + n[0] + '<small>' + n[1] + '</small>', c); b.id = 'q-' + x[0]; b._c = c; q.appendChild(b); });
+    LIB.map(function (x) { return { n: t('p')[x[0]], c: x[1], id: x[0] }; }).concat(set.mine.map(function (m, i) { return { n: m.n, c: m.c, i: i }; })).forEach(function (x) {
+      var d = doc.createElement('div'); d.className = 'pz'; d._c = x.c; var b = btn(thumb(x.c, 34, 26) + '<bdi></bdi>', x.c); b.querySelector('bdi').textContent = x.n; b.title = x.n; d.appendChild(b); if (x.id) b.id = 'p-' + x.id;
+      if (x.i !== undefined) { var k = doc.createElement('button'); k.type = 'button'; k.className = 'x'; k.textContent = '×'; k.title = t('del'); k.setAttribute('aria-label', t('del') + ' ' + x.n); k.addEventListener('click', function () { set.mine.splice(x.i, 1); keep(); build(); }); d.appendChild(k); }
+      g.appendChild(d);
+    });
+    marks();
+  }
+  function marks() { [].forEach.call(doc.querySelectorAll('.quick button, .pz'), function (e) { e.classList.toggle('on', eq(e._c, set.curve)); }); }
+  $('save').addEventListener('click', function () { $('namer').hidden = !$('namer').hidden; if (!$('namer').hidden) { $('nm').value = ''; $('nm').focus(); } });
+  $('namer').addEventListener('submit', function (e) {
+    e.preventDefault(); var n = $('nm').value.trim(); if (!n) return $('nm').focus();
+    set.mine.push({ n: n, c: JSON.parse(JSON.stringify(set.curve)) }); $('namer').hidden = true; build();
+    if (keep()) say(t('saved', { n: n }), 'good'); else say(t('noSave'), 'bad');
+  });
+
+  // ---------------------------------------------------------------- the keyframe strip
+  var mq = null;                                     // a marquee being dragged: {x0, y0, x1, y1, add, base}
+  function xpct(r, t) { return 5 + (t - r.t0) / (r.t1 - r.t0) * 90; }
+  function strip() {
+    var rs = rows(), el = $('kstrip'), multi = scan && scan.clips.length > 1, valid = {};
+    var focus = doc.activeElement && doc.activeElement.classList && doc.activeElement.classList.contains('kd') ? doc.activeElement.getAttribute('data-k') : null;
+    rs.forEach(function (r) { r.ends.forEach(function (k) { valid[skey(r.clip, r.prop, k.t)] = 1; }); });
+    Object.keys(sel).forEach(function (k) { if (!valid[k]) delete sel[k]; });   // keyframes that are not there any more
+    $('keys').hidden = !rs.some(function (r) { return r.ends.length > 1; });
+    el.innerHTML = '';
+    rs.forEach(function (r, i) {
+      var row = doc.createElement('div'), nm = doc.createElement('span'), tr = doc.createElement('div');
+      row.className = 'kr'; nm.className = 'kn'; tr.className = 'kt'; tr.setAttribute('data-r', i);
+      nm.textContent = (multi ? r.clip.name + ' · ' : '') + r.prop.name; nm.title = r.clip.name + ' · ' + r.prop.comp + ' · ' + r.prop.name;
+      if (r.ends.length) { tr.style.setProperty('--a', xpct(r, r.ends[0].t) + '%'); tr.style.setProperty('--b', xpct(r, r.ends[r.ends.length - 1].t) + '%'); }
+      r.segs.forEach(function (sg) {                  // the moves that will be eased, drawn on the line
+        if (!(sel[skey(r.clip, r.prop, sg.a.t)] && sel[skey(r.clip, r.prop, sg.b.t)])) return;
+        var b = doc.createElement('span'); b.className = 'kseg'; b.style.left = xpct(r, sg.a.t) + '%'; b.style.width = (xpct(r, sg.b.t) - xpct(r, sg.a.t)) + '%'; tr.appendChild(b);
+      });
+      r.inner.forEach(function (tt) { var d = doc.createElement('i'); d.style.left = xpct(r, tt) + '%'; tr.appendChild(d); });
+      if (r.prop.ph >= r.t0 && r.prop.ph <= r.t1) { var ph = doc.createElement('span'); ph.className = 'kph'; ph.style.left = xpct(r, r.prop.ph) + '%'; tr.appendChild(ph); }
+      r.ends.forEach(function (k) {
+        var d = doc.createElement('button'), key = skey(r.clip, r.prop, k.t);
+        d.type = 'button'; d.className = 'kd'; d.style.left = xpct(r, k.t) + '%'; d.setAttribute('data-k', key);
+        d.setAttribute('aria-pressed', sel[key] ? 'true' : 'false');
+        d.title = t('kd', { p: r.prop.name, v: fmt(k.v) }); d.setAttribute('aria-label', d.title);
+        tr.appendChild(d);
+      });
+      row.appendChild(nm); row.appendChild(tr); el.appendChild(row);
+    });
+    if (focus) { var back = el.querySelector('.kd[data-k="' + focus.replace(/"/g, '\\"') + '"]'); if (back) back.focus(); }   // the keyboard stays on that keyframe
+    var any = picked();
+    $('kNone').hidden = !any; $('kAll').hidden = rs.every(function (r) { return r.ends.every(function (k) { return sel[skey(r.clip, r.prop, k.t)]; }); });
+    $('kHint').hidden = any;
+  }
+  function mark(key, on) { if (on) sel[key] = true; else delete sel[key]; }
+  $('kstrip').addEventListener('click', function (e) {
+    var d = e.target.closest('.kd'); if (!d || busy) return;
+    var k = d.getAttribute('data-k'); mark(k, !sel[k]); show(true);
+  });
+  $('kstrip').addEventListener('pointerdown', function (e) {
+    if (e.button || busy || e.target.closest('.kd')) return;
+    var r = $('kstrip').getBoundingClientRect();
+    mq = { x0: e.clientX - r.left, y0: e.clientY - r.top, x1: e.clientX - r.left, y1: e.clientY - r.top, add: e.shiftKey, moved: false, el: doc.createElement('div') };
+    mq.el.className = 'kbox'; $('kstrip').appendChild(mq.el); $('kstrip').setPointerCapture(e.pointerId);
+  });
+  function inBox() {
+    var out = [], r = $('kstrip').getBoundingClientRect(), x0 = Math.min(mq.x0, mq.x1), x1 = Math.max(mq.x0, mq.x1), y0 = Math.min(mq.y0, mq.y1), y1 = Math.max(mq.y0, mq.y1);
+    [].forEach.call($('kstrip').querySelectorAll('.kd'), function (d) {
+      var b = d.getBoundingClientRect(), cx = b.left + b.width / 2 - r.left, cy = b.top + b.height / 2 - r.top;
+      if (cx >= x0 - 4 && cx <= x1 + 4 && cy >= y0 - 9 && cy <= y1 + 9) out.push(d);
+    });
+    return out;
+  }
+  $('kstrip').addEventListener('pointermove', function (e) {
+    if (!mq) return;
+    var r = $('kstrip').getBoundingClientRect();
+    mq.x1 = e.clientX - r.left; mq.y1 = e.clientY - r.top;
+    if (Math.abs(mq.x1 - mq.x0) + Math.abs(mq.y1 - mq.y0) > 4) mq.moved = true;
+    mq.el.style.left = Math.min(mq.x0, mq.x1) + 'px'; mq.el.style.top = Math.min(mq.y0, mq.y1) + 'px';
+    mq.el.style.width = Math.abs(mq.x1 - mq.x0) + 'px'; mq.el.style.height = Math.abs(mq.y1 - mq.y0) + 'px';
+    var hot = inBox();
+    [].forEach.call($('kstrip').querySelectorAll('.kd'), function (d) { d.classList.toggle('hot', hot.indexOf(d) >= 0); });
+  });
+  function endBox() {
+    if (!mq) return;
+    var b = mq, hits = b.moved ? inBox() : [];
+    if (b.el.parentNode) b.el.parentNode.removeChild(b.el);
+    mq = null;
+    if (!b.add) sel = {};                             // a drag picks what it covers; a click beside the keyframes clears
+    hits.forEach(function (d) { mark(d.getAttribute('data-k'), true); });
+    show(true);
+  }
+  $('kstrip').addEventListener('pointerup', endBox); $('kstrip').addEventListener('pointercancel', endBox);
+  $('kAll').addEventListener('click', function () { rows().forEach(function (r) { r.ends.forEach(function (k) { mark(skey(r.clip, r.prop, k.t), true); }); }); show(true); });
+  $('kNone').addEventListener('click', function () { sel = {}; show(true); });
+  $('selClear').addEventListener('click', function () { sel = {}; show(true); });
+
+  // ---------------------------------------------------------------- on screen
+  function show(clear) {
+    var props = {}, order = [], n = scan ? scan.clips.length : 0, has, tg;
+    if (scan) scan.clips.forEach(function (c) { c.props.forEach(function (p) { if (!props[p.key]) { props[p.key] = p; order.push(p.key); } }); });
+    has = order.length > 0;
+    if (!mq) strip();
+    tg = targets();
+    var any = picked();
+    $('scope').hidden = any; $('selLine').hidden = !any;
+    if (any) $('selText').textContent = t('selOn', { n: iso(tg.length) });
+    $('dot').classList.toggle('off', !has);
+    $('clip').textContent = code === 'NO_SEQUENCE' ? t('noSeq') : code === 'NO_HOST' ? t('noHost') : !n ? t('noClip') : scan.more ? t('clipsMore', { n: iso(n) }) : n === 1 ? scan.clips[0].name : t('clips', { n: iso(n) });
+    var box_ = $('chips'); box_.innerHTML = '';
+    order.forEach(function (k) {
+      var p = props[k], b = doc.createElement('button'), twin = order.some(function (o) { return o !== k && props[o].name === p.name; });
+      b.type = 'button'; b.className = 'chip'; b.dir = 'ltr'; b.textContent = twin ? p.comp + ' · ' + p.name : p.name; b.title = p.comp + ' · ' + p.name; b.setAttribute('aria-pressed', off[k] ? 'false' : 'true');
+      b.addEventListener('click', function () { off[k] = !off[k]; show(true); }); box_.appendChild(b);
+    });
+    var f = first(); $('dur').textContent = f ? t('frames', { n: iso(Math.round((f.seg.b.t - f.seg.a.t) / f.clip.rate / scan.frame)) }) : '';
+    [].forEach.call($('scope').children, function (b) { b.setAttribute('aria-checked', b.getAttribute('data-s') === set.scope ? 'true' : 'false'); });
+    $('go').disabled = !tg.length;
+    undoState();
+    if (clear) say(n && !has ? t('noKeys') : any && !tg.length ? t('selPair') : has && !tg.length ? t('off') : '');
+    draw();
+  }
+  function words() {
+    doc.documentElement.lang = lang; doc.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+    $('lang').setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false');
+    $('lang').setAttribute('aria-label', lang === 'ar' ? 'غيّر اللغة للإنجليزي' : 'Switch the language to Arabic');
+    $('mark').setAttribute('aria-label', 'CreativeEase');
+    CT.wire();
+    [['hKeys', 'keys'], ['kAll', 'kAll'], ['kNone', 'kNone'], ['kHint', 'kHint'], ['selClear', 'kNone'], ['tabV', 'value'], ['tabS', 'speed'], ['nOut', 'out'], ['nIn', 'in_'], ['hLib', 'lib'], ['save', 'save'], ['nmOk', 'ok'], ['lLight', 'light'], ['lLightSub', 'lightSub'], ['go', 'apply'], ['undoL', 'undo']].forEach(function (x) { $(x[0]).textContent = t(x[1]); });
+    [].forEach.call(doc.querySelectorAll('.nl'), function (e) { e.textContent = t('inf'); }); [].forEach.call(doc.querySelectorAll('.ns'), function (e) { e.textContent = t('spd'); });
+    $('nm').placeholder = t('nm'); $('h1').setAttribute('aria-label', t('h1')); $('h2').setAttribute('aria-label', t('h2'));
+    $('scope').innerHTML = ''; ['here', 'each', 'whole'].forEach(function (s) { var b = doc.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('data-s', s); b.textContent = t(s); b.title = t(s + 'T'); b.addEventListener('click', function () { set.scope = s; keep(); show(true); }); $('scope').appendChild(b); });
+    tabs(); $('light').setAttribute('aria-checked', set.light ? 'true' : 'false'); build(); nums(); show(true);
+  }
+  function tabs() { $('tabV').setAttribute('aria-selected', set.view === 'v'); $('tabS').setAttribute('aria-selected', set.view === 's'); }
+  $('tabV').addEventListener('click', function () { set.view = 'v'; keep(); tabs(); draw(); });
+  $('tabS').addEventListener('click', function () { set.view = 's'; keep(); tabs(); draw(); });
+  $('lang').addEventListener('click', function () { lang = lang === 'ar' ? 'en' : 'ar'; CT.setLang(lang); words(); });
+  $('light').addEventListener('click', function () { set.light = !set.light; $('light').setAttribute('aria-checked', set.light ? 'true' : 'false'); keep(); });
+  $('go').addEventListener('click', function () { apply(); });
+  $('undo').addEventListener('click', function () { undo(); });
+
+  // ---------------------------------------------------------------- Premiere
+  var reading = null;
+  function read(clear) {
+    if (reading) return reading;
+    reading = B.call('ce_scan').then(function (r) { reading = null; scan = r.ok ? r : null; code = r.ok ? '' : r.code; show(clear); if (!r.ok && r.code !== 'NO_SEQUENCE' && r.code !== 'NO_HOST') say(t('err', { m: r.msg || r.code }), 'bad'); },
+      function (e) { reading = null; say(t('err', { m: e && e.message || String(e) }), 'bad'); });   // the next read starts afresh
+    return reading;
+  }
+  async function apply() {
+    if (busy) return; busy = true; doc.body.classList.add('busy');
+    try { await work(); } catch (e) { say(t('err', { m: e.message }), 'bad'); } finally { busy = false; doc.body.classList.remove('busy'); undoState(); }
+  }
+  async function work() {
+    var curve = JSON.parse(JSON.stringify(set.curve)), lin = C.isLinear(curve);
+    if (reading) await reading;
+    await read(false);                                // the keyframes as they are this moment
+    if (!scan) { if (code === 'NO_SEQUENCE' || code === 'NO_HOST') say(t(code === 'NO_HOST' ? 'noHost' : 'noSeq'), 'bad'); return; }
+    var all = targets(), list = all.filter(function (x) { return lin ? x.seg.rec : P.moves(x.seg); });
+    if (!list.length) return say(!all.length ? (picked() ? t('selPair') : t('noClip')) : lin ? t('already') : t('still'), lin ? '' : 'bad');
+    var ask = lin ? [] : list.filter(function (x) { return Array.isArray(x.seg.a.v) && !x.seg.rec; });
+    if (ask.length) {
+      var pr = await B.call('ce_paths', { n: 48, jobs: ask.map(function (x) { return { clip: x.clip.id, track: x.clip.track, ci: x.prop.ci, pi: x.prop.pi, match: x.prop.match, a: x.seg.a.t, b: x.seg.b.t }; }) });
+      if (pr.ok) ask.forEach(function (x, i) { x.path = C.curved(pr.paths[i]); });
+    }
+    var made = list.map(function (x) {
+      var rec = x.seg.rec, path = x.path || null;
+      if (rec && rec.path && C.dist(rec.path[0], x.seg.a.v) < 1e-4 && C.dist(rec.path[rec.path.length - 1], x.seg.b.v) < 1e-4) path = rec.path;
+      return P.make(x.clip, x.prop, x.seg, curve, set.light, scan.frame * Math.min(1, x.clip.rate || 1), path);
+    });
+    // nothing fits between keys one frame apart; a curve that needs no key at all (a hair from linear) has nothing to write either
+    var jobs = made.filter(function (m) { return m.back || m.job.times.length || m.job.had; });
+    if (!jobs.length) return say(t('short'), 'bad');
+    var ok = 0, keys = 0, bad = {}, nbad = 0, i, part, r, sid = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), step = [];
+    for (i = 0; i < jobs.length; i += 6) {             // in small groups, so Premiere stays responsive
+      part = jobs.slice(i, i + 6);
+      r = await B.call('ce_write', { seq: scan.seq, jobs: part.map(function (m) { return m.job; }) });
+      part.forEach(function (m, k) {
+        var d = r.ok ? r.done[k] : r.code, j = m.job;
+        if (d === 'OK') {
+          ok++; keys += j.times.length;
+          if (m.rec && m.rec.times.length) { m.rec.u = sid + ':' + (i + k); recs.push(m.rec); }
+          step.push({ k: i + k, clip: j.clip, track: j.track, ci: j.ci, pi: j.pi, match: j.match, a: j.a, b: j.b, before: j.old, after: j.times.map(function (tt, q) { return [tt, j.vals[q]]; }) });
+        } else { nbad++; bad[d] = r.msg || d; }
+      });
+      if (!r.ok) { nbad += jobs.length - i - part.length; break; }
+    }
+    if (recs.length > 1500) recs = recs.slice(-1200);
+    B.write('records.json', recs);
+    if (step.length) { hist.push({ id: sid, seq: scan.seq, curve: curve, lin: lin, jobs: step }); hist = hist.slice(-HIST); B.write('undo.json', hist); }
+    await read(false);
+    if (!nbad) return say(lin ? t('back') : t('done', { n: iso(ok), k: iso(keys) }), 'good');
+    if (ok) return say(t('some', { n: iso(ok), f: iso(nbad) }), 'bad');
+    say(bad.CHANGED || bad.NO_SEQUENCE ? t('changed') : bad.FAILED || bad.LOCKED ? t('fail') : t('err', { m: Object.keys(bad).map(function (k) { return bad[k]; })[0] }), 'bad');
+  }
+  // ---------------------------------------------------------------- undo
+  function undoState() { var h = lastStep(); $('undo').disabled = busy || !h; $('undo').title = h ? t('undoOf', { c: curveName(h) }) : t('undoT'); $('undo').setAttribute('aria-label', $('undo').title); }
+  function lastStep() { if (!scan) return null; for (var i = hist.length - 1; i >= 0; i--) if (hist[i].seq === scan.seq) return hist[i]; return null; }
+  function curveName(h) {
+    var c = h.curve, n = null;
+    if (h.lin) return '«' + t('q').lin[0] + '»';
+    QUICK.forEach(function (x) { if (!n && eq({ p: x[1] }, c)) n = t('q')[x[0]][0]; });
+    LIB.forEach(function (x) { if (!n && eq(x[1], c)) n = t('p')[x[0]]; });
+    set.mine.forEach(function (m) { if (!n && eq(m.c, c)) n = m.n; });
+    return n ? '«' + n + '»' : t('custom');
+  }
+  async function undo() {
+    if (busy) return; busy = true; doc.body.classList.add('busy');
+    try { await undoWork(); } catch (e) { say(t('err', { m: e.message }), 'bad'); } finally { busy = false; doc.body.classList.remove('busy'); undoState(); }
+  }
+  async function undoWork() {
+    if (reading) await reading;
+    await read(false);
+    if (!scan) { if (code === 'NO_SEQUENCE' || code === 'NO_HOST') say(t(code === 'NO_HOST' ? 'noHost' : 'noSeq'), 'bad'); return; }
+    var h = lastStep(); if (!h) return;
+    // each move goes back only if its keys are still exactly the ones this Apply wrote; anything edited since is left alone
+    var jobs = h.jobs.map(function (j) {
+      return { k: j.k, w: { clip: j.clip, track: j.track, ci: j.ci, pi: j.pi, match: j.match, a: j.a, b: j.b, had: j.after.length, expect: j.after.map(function (x) { return x[0]; }),
+        times: j.before.map(function (x) { return x[0]; }), vals: j.before.map(function (x) { return x[1]; }), old: j.after } };
+    });
+    var back = {}, ok = 0, changed = 0, other = null, i, part, r;
+    for (i = 0; i < jobs.length; i += 6) {
+      part = jobs.slice(i, i + 6);
+      r = await B.call('ce_write', { seq: h.seq, jobs: part.map(function (x) { return x.w; }) });
+      if (!r.ok) { other = r.code === 'NO_SEQUENCE' ? t('changed') : t('err', { m: r.msg || r.code }); break; }
+      part.forEach(function (x, q) { if (r.done[q] === 'OK') { ok++; back[h.id + ':' + x.k] = true; } else if (r.done[q] === 'CHANGED') changed++; else other = t('fail'); });
+    }
+    if (other && !ok) { await read(false); return say(other, 'bad'); }
+    recs = recs.filter(function (rc) { return !back[rc.u]; });   // the curve's records go with its keys
+    hist.splice(hist.indexOf(h), 1);
+    B.write('records.json', recs); B.write('undo.json', hist);
+    await read(false);
+    if (!ok) return say(t('undoChanged'), 'bad');
+    if (changed || other) return say(t('undoSome', { n: iso(ok), f: iso(jobs.length - ok) }), 'bad');
+    say(t('undone', { c: curveName(h) }), 'good');
+  }
+
+  function poll() {                                    // selection and playhead only; keyframes are read when these rest
+    if (busy || drag || doc.hidden) return Promise.resolve();
+    return B.call('ce_sig').then(function (r) {
+      var s = r.ok ? r.sig : r.code;
+      if (s === sig) { if (poll.wait) { poll.wait = false; return read(true); } return; }
+      sig = s; poll.wait = true;
+    });
+  }
+  (function loop() { poll().catch(function () { /* next time */ }).then(function () { setTimeout(loop, 350); }); })();
+  doc.documentElement.addEventListener('mouseenter', function () { if (!busy && !drag) read(false); });
+  root.addEventListener('focus', function () { if (!busy && !drag) read(false); });
+  root.addEventListener('resize', draw);
+  if (doc.fonts) doc.fonts.ready.then(draw);
+  words();
+  root.CE_APP = { state: function () { return { set: set, recs: recs, scan: scan, busy: busy, targets: targets(), sel: Object.keys(sel), hist: hist }; }, apply: apply, undo: undo, read: read };
+})(window);
