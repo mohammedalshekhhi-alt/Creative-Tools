@@ -1,15 +1,15 @@
 {
- "version": "1.5.0",
- "date": "2026-12-22",
+ "version": "1.5.1",
+ "date": "2026-12-23",
  "notes": {
-  "ar": "جديد: CreativeDrop — تلصق رابط فولدر الدرايف، ينزّل الملفات جنب مشروعك بنفس الفولدرات ويدخلها بريمير في bins بنفس الأسماء. نفس الرابط مرة ثانية يجيب الجديد بس. ما يحتاج حساب قوقل.",
-  "en": "New: CreativeDrop — paste a Drive folder link; it downloads the files next to your project in the same folders and imports them into Premiere in bins with the same names. The same link again fetches only what is new. No Google account needed."
+  "ar": "CreativeDrop: إذا قوقل وقّفت تحميل ملف («ناس كثير حمّلوه»)، زر «نزّله من متصفحك» ينزّله في متصفحك المسجّل بقوقل، وينقله لفولدره ويدخله بريمير لحاله. أو «عندي الملف، اختاره». والتحميلات الطويلة اللي تقطعها قوقل تكمل لين تخلص.",
+  "en": "CreativeDrop: when Google holds a file back (“too many users have downloaded it”), “Get it from your browser” downloads it in your browser, where you are signed in to Google, then moves it into its folder and into Premiere by itself. Or pick the file yourself. Long downloads that Google cuts keep going to the end."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "cd8b2247f71c1aef32325b4d1aa5c3921666a0adc33f0359321e447eee574ca7",
+   "h": "f720786418d894db2e687b43088b742e86643112e58cfe4e10a44fe8432f4e6b",
    "s": 2348
   },
   {
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "994cbf745eab229d71fd6a8e8321331424aec9290009b7cd0fd8bf1c6108135f",
+   "h": "9de2aca90ec7308307438148fb37ca743f7e29d2431073868a1c6af81e2fe649",
    "s": 44
   },
   {
@@ -269,23 +269,23 @@
   },
   {
    "p": "tools/drop/css/app.css",
-   "h": "153c1a462c37e1dcad323cf804d29f9ded214c2b5b22211e332ff8446b41ef27",
-   "s": 10209
+   "h": "b2bf6f957a6bcca3ec1f4d5b3f56cf9e1a7b9e6a1c96fbbcd5d6b91a86e4eaf4",
+   "s": 10829
   },
   {
    "p": "tools/drop/js/app.js",
-   "h": "5403573d0be3e40d135abab8dbb7eb791561584d56f7b282e2bc19d66e059f23",
-   "s": 32107
+   "h": "54fee26cd050c71115e406c03f239299eb16d70ab4c5f5b1f6baa581d92fbdbf",
+   "s": 40371
   },
   {
    "p": "tools/drop/js/bridge.js",
-   "h": "d89d8e7274eec2aba1979afabe31506a4247a60027df7d3847c41890db61de0c",
-   "s": 5048
+   "h": "ccf2c337a4c5ba79d5f409d3a359fdd2f7fe7e7e3379d37475361b3f9dfa9307",
+   "s": 8985
   },
   {
    "p": "tools/drop/js/engine.js",
-   "h": "74995ccf62563161af86c4503755d7c7ec7f8af5f0062325f6a464d1bbc52190",
-   "s": 35307
+   "h": "676a170973cdec92fd42da3bc31944c9872652b50c64ebc03407caaafbc8189b",
+   "s": 39680
   },
   {
    "p": "tools/drop/jsx/host.jsx",
