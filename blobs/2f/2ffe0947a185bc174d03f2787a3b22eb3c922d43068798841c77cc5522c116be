@@ -1,0 +1,94 @@
+/*
+ * CreativeEase — decides which keyframes to ease and what to write, from what the Premiere script read.
+ * The keys this panel adds are remembered (records), so easing the same move again starts from the original
+ * keyframes instead of piling up, and "Linear" puts them back.
+ */
+(function (root) {
+  'use strict';
+  var C = root.CE_CURVE || (typeof require === 'function' ? require('./curve.js').CE_CURVE : null);
+  var EPS = 2e-4;                                     // seconds: two key times this close are the same key
+  function same(a, b) { return Math.abs(a - b) < EPS; }
+  function between(keys, a, b) { return keys.filter(function (k) { return k.t > a + EPS && k.t < b - EPS; }); }
+
+  function alike(a, b) { return Array.isArray(a) ? Array.isArray(b) && a.every(function (v, i) { return alike(v, b[i]); }) : Math.abs(a - b) <= 1e-5 + Math.abs(b) * 1e-5; }
+  function fits(rec, prop, vals) {
+    if (rec.prop !== prop.key) return false;
+    var a = false, b = false;
+    prop.keys.forEach(function (k) { if (same(k.t, rec.a)) a = true; if (same(k.t, rec.b)) b = true; });
+    if (!a || !b) return false;
+    var mid = between(prop.keys, rec.a, rec.b);
+    return mid.length === rec.times.length && mid.every(function (k, i) { return same(k.t, rec.times[i]) && (!vals || alike(k.v, rec.vals[i])); });
+  }
+  /** Records that describe this property as it is now, newest first, never overlapping. */
+  function recordsFor(records, clipName, prop) {
+    var hit = [];
+    // two easings can put keys on the very same frames, so the one whose values match comes first
+    [[true, true], [false, true], [true, false], [false, false]].forEach(function (w) {
+      for (var i = records.length - 1; i >= 0; i--) {
+        var r = records[i];
+        if ((r.clip === clipName) !== w[0] || !r.times.length || !fits(r, prop, w[1])) continue;
+        if (hit.some(function (h) { return r.a < h.b - EPS && r.b > h.a + EPS; })) continue;
+        hit.push(r);
+      }
+    });
+    return hit;
+  }
+
+  /** The moves of a property: [{a, b, rec, mid}] — keys this panel added are not ends of a move. */
+  function segments(prop, recs) {
+    var ends = prop.keys.filter(function (k) { return !recs.some(function (r) { return k.t > r.a + EPS && k.t < r.b - EPS; }); });
+    var out = [];
+    for (var i = 1; i < ends.length; i++) {
+      var rec = recs.filter(function (r) { return same(r.a, ends[i - 1].t) && same(r.b, ends[i].t); })[0] || null;
+      out.push({ a: ends[i - 1], b: ends[i], rec: rec, mid: between(prop.keys, ends[i - 1].t, ends[i].t) });
+    }
+    return out;
+  }
+  /** scope: 'here' (the move at the playhead, or the nearest) | 'each' | 'whole' (first key to last) */
+  function pick(prop, recs, scope) {
+    var segs = segments(prop, recs);
+    if (!segs.length) return [];
+    if (scope === 'each') return segs;
+    if (scope === 'whole') {
+      if (segs.length === 1) return segs;
+      var a = segs[0].a, b = segs[segs.length - 1].b;
+      return [{ a: a, b: b, rec: null, mid: between(prop.keys, a.t, b.t) }];
+    }
+    var ph = prop.ph, best = segs[0], bd = Infinity;
+    segs.forEach(function (s) { var d = ph < s.a.t ? s.a.t - ph : ph >= s.b.t ? ph - s.b.t + 1e-9 : 0; if (d < bd) { bd = d; best = s; } });
+    return [best];
+  }
+
+  function size(v) { return Array.isArray(v) ? Math.max.apply(null, v.map(Math.abs)) : Math.abs(v); }
+  /** How far from the curve a frame may be, in progress: about a pixel on slow moves, never over 0.4% of the move. */
+  function tolerance(prop, a, b) {
+    var range = Array.isArray(a) ? C.dist(a, b) : Math.abs(b - a), abs;
+    if (range < 1e-9) return 1;
+    if (Array.isArray(a)) abs = Math.max(size(a), size(b)) <= 8 ? 0.0005 : 1;
+    else if (/Opacity/.test(prop.match)) abs = 1;
+    else if (/Motion|Geometry/.test(prop.match)) abs = 0.15;
+    else abs = range * 0.004;
+    return C.clamp(abs / range, 0.0015, 0.004);
+  }
+  function limit(prop, v) {                           // an overshoot must stay inside what the property accepts
+    if (/ADBE Opacity/.test(prop.match) && prop.pi === 0) return C.clamp(v, 0, 100);
+    if (/ADBE Motion/.test(prop.match) && (prop.pi === 1 || prop.pi === 2)) return Math.max(0, v);
+    return v;
+  }
+  /** What to write for one move. path: the sampled motion path, or null. → {job, rec} ; rec null = put back */
+  function make(clip, prop, seg, curve, light, step, path) {
+    var job = { clip: clip.id, track: clip.track, ci: prop.ci, pi: prop.pi, match: prop.match, a: seg.a.t, b: seg.b.t, had: seg.mid.length, times: [], vals: [], old: seg.mid.map(function (k) { return [k.t, k.v]; }) };
+    var orig = seg.rec ? seg.rec.orig : job.old;
+    if (C.isLinear(curve)) {
+      if (seg.rec) orig.forEach(function (o) { job.times.push(o[0]); job.vals.push(o[1]); });
+      return { job: job, rec: null, back: true };
+    }
+    C.bake(curve, seg.a.t, seg.b.t, step, light, tolerance(prop, seg.a.v, seg.b.v)).forEach(function (k) {
+      job.times.push(k.t); job.vals.push(limit(prop, C.at(seg.a.v, seg.b.v, k.p, path)));
+    });
+    return { job: job, rec: { prop: prop.key, clip: clip.name, a: seg.a.t, b: seg.b.t, times: job.times, vals: job.vals, orig: orig, path: path || null, curve: curve } };
+  }
+  function moves(seg) { return Array.isArray(seg.a.v) ? C.dist(seg.a.v, seg.b.v) > 1e-7 : Math.abs(seg.a.v - seg.b.v) > 1e-7; }
+
+  root.CE_PLAN = { recordsFor: recordsFor, segments: segments, pick: pick, make: make, moves: moves };
+})(typeof window !== 'undefined' ? window : module.exports);

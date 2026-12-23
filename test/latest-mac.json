@@ -1,15 +1,15 @@
 {
- "version": "1.5.1",
+ "version": "1.6.0",
  "date": "2026-12-23",
  "notes": {
-  "ar": "CreativeDrop: إذا قوقل وقّفت تحميل ملف («ناس كثير حمّلوه»)، زر «نزّله من متصفحك» ينزّله في متصفحك المسجّل بقوقل، وينقله لفولدره ويدخله بريمير لحاله. أو «عندي الملف، اختاره». والتحميلات الطويلة اللي تقطعها قوقل تكمل لين تخلص.",
-  "en": "CreativeDrop: when Google holds a file back (“too many users have downloaded it”), “Get it from your browser” downloads it in your browser, where you are signed in to Google, then moves it into its folder and into Premiere by itself. Or pick the file yourself. Long downloads that Google cuts keep going to the end."
+  "ar": "جديد: CreativeEase داخل Creative Tools — اختر المقطع، وحط المؤشر بين كيفريمين، واضغط Ease In أو Ease Out أو Easy Ease أو أي منحنى، أو اسحب المقبضين لمنحنى من عندك. «خطي» يرجّع الكيفريمات الأصلية.",
+  "en": "New: CreativeEase inside Creative Tools — select a clip, put the playhead between two keyframes and press Ease In, Ease Out, Easy Ease or any curve, or drag the handles for your own. Linear brings the original keyframes back."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "f720786418d894db2e687b43088b742e86643112e58cfe4e10a44fe8432f4e6b",
+   "h": "59203370d7be0936f28fafe59d24241ce34e68cc85dfc7ababb5f522bd8bb0ee",
    "s": 2348
   },
   {
@@ -44,8 +44,8 @@
   },
   {
    "p": "js/glyphs.js",
-   "h": "b43006fb15e9498428c1eed89bb04146d6e7bf84d38b680b092988dcde989774",
-   "s": 3778
+   "h": "1f04dcdcb563e9411e58651d1b0c87964a5d005644d567ff060f4992df29f523",
+   "s": 4555
   },
   {
    "p": "js/home.js",
@@ -59,8 +59,8 @@
   },
   {
    "p": "jsx/main.jsx",
-   "h": "54c85e076e7330c76ccec667e3ec6181d6c9c3cac0b1aef9dcba2dba15ff5ff7",
-   "s": 575
+   "h": "cf1ecc08cc9f87b5bfc12b69788a25170d62b756be83066207f98c02c39af658",
+   "s": 583
   },
   {
    "p": "licenses/flag-icons-LICENSE.txt",
@@ -109,8 +109,8 @@
   },
   {
    "p": "shared/tools.js",
-   "h": "6c829223eda1a6cae3235c765fd288a6e528e2931cc0c4b25b52e6cb67c70f79",
-   "s": 1581
+   "h": "6877901570d98d049ac4f893cc94361cfa014687b81617926e40a5f86aeda02e",
+   "s": 1864
   },
   {
    "p": "shared/update.json",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "9de2aca90ec7308307438148fb37ca743f7e29d2431073868a1c6af81e2fe649",
+   "h": "5b3282189d1c507001e78c86c62f351c3afafd857f99d6e6987b79e82d825e1e",
    "s": 44
   },
   {
@@ -291,6 +291,41 @@
    "p": "tools/drop/jsx/host.jsx",
    "h": "4c3752c31b9e4c979d23448123d54aacbf73c39b60b66ad8263e1680ae722911",
    "s": 7109
+  },
+  {
+   "p": "tools/ease/index.html",
+   "h": "7d5d2174dd877bca391afad21886c3b30e271076d3319217f7db60f12f714097",
+   "s": 3514
+  },
+  {
+   "p": "tools/ease/css/app.css",
+   "h": "12dbec23e07d49c13fcf36df9b51c573364ef50e5629d96ea542b0da305109b3",
+   "s": 7740
+  },
+  {
+   "p": "tools/ease/js/app.js",
+   "h": "2d66fdbc518146c87d848bca73220e63f3ca6aecd85caf00a82cb22e81752a42",
+   "s": 25023
+  },
+  {
+   "p": "tools/ease/js/bridge.js",
+   "h": "905e7694c807272b4c99903bd02fb420646d575c4d272e913ecdec6274716f46",
+   "s": 2005
+  },
+  {
+   "p": "tools/ease/js/curve.js",
+   "h": "0c624d809c9dca1788d2a6b180b8fe595a31efaf20bad79903a5dfbbe598f0a4",
+   "s": 5348
+  },
+  {
+   "p": "tools/ease/js/plan.js",
+   "h": "2ffe0947a185bc174d03f2787a3b22eb3c922d43068798841c77cc5522c116be",
+   "s": 5492
+  },
+  {
+   "p": "tools/ease/jsx/host.jsx",
+   "h": "470e60ac69ac71b8cf5f01ed899b8b1700b5ed60930a45aa8d2adbf5521f95db",
+   "s": 14100
   },
   {
    "p": "tools/guides/index.html",
