@@ -1,16 +1,16 @@
 {
- "version": "1.6.1",
+ "version": "1.6.2",
  "date": "2026-12-23",
  "notes": {
-  "ar": "CreativeEase: تقدر تحدد الكيفريمات اللي تبيها من شريط «الكيفريمات» فوق (اضغط عليها أو اسحب عليها)، والمنحنى ينطبق بينها بس. وإذا ما حددت شي، ينطبق على الحركة اللي عند المؤشر زي قبل.",
-  "en": "CreativeEase: pick the keyframes you want in the Keyframes strip at the top (click them or drag across them) and the curve goes only between them. With none picked, it eases the move at the playhead as before."
+  "ar": "خط اللغة صار ثابت تحت العلم مهما كبّرت أو صغّرت اللوحة. CreativeEase: ما يغيّر الإيز حق الحركة اللي قبل أو بعد الحركة اللي تنعّمها، وأسرع مع بريمير، ويقرأ الأرقام بالفاصلة، ويقولك إذا ما فيه تسلسل مفتوح. الأدوات تفتح أسرع، والتطبيق أخف.",
+  "en": "The language line now stays under its flag at any panel size. CreativeEase: never changes the easing of the moves before or after the one you ease, talks to Premiere faster, reads numbers typed with a comma, and says when no sequence is open. Tools open faster and the app is lighter."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "6f71c33511af590d49042b1145c1f4aec76aec88279739bf5534e0c980fe0e47",
-   "s": 2348
+   "h": "31c64d114454c0b978bb71994850d13cb0a3362d7fe7663896b090e5b5c92793",
+   "s": 2303
   },
   {
    "p": "index.html",
@@ -94,8 +94,8 @@
   },
   {
    "p": "shared/ct.css",
-   "h": "bfb612f828d041ec04150d383d42019faa07885b59a03c2418a510d2beaaf6ec",
-   "s": 11565
+   "h": "ef9e06a55b4cd5714eb3711510b20f15dcd56220f50e2c4fcf160308d3c6bc59",
+   "s": 11806
   },
   {
    "p": "shared/ct.js",
@@ -104,8 +104,8 @@
   },
   {
    "p": "shared/license.js",
-   "h": "d8f0f63e4b25176934c2682070192bdaf7b12d19c509763fdf7ee52b435c84a3",
-   "s": 7684
+   "h": "8898de93bd6c606895bc9af72ee8568478901ce04b56ff15a6a9167de1fb8e92",
+   "s": 8453
   },
   {
    "p": "shared/tools.js",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "0b1fb8de96c8dd7afdea2e0c70bd10876ef264b03c01b8b04869530e7f30dc00",
+   "h": "0c183473fbb37f78ac862738f3af4f94420d7eef69aff3f943f3bfa6b26e6307",
    "s": 44
   },
   {
@@ -189,28 +189,13 @@
   },
   {
    "p": "tools/cut/index.html",
-   "h": "12c9d722818332a92e1d58be8a2a298fbd6474ae5d28dcd8c7814b7e9a34d8c6",
-   "s": 16482
-  },
-  {
-   "p": "tools/cut/assets/flags/LICENSE-flag-icons.txt",
-   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
-   "s": 1087
-  },
-  {
-   "p": "tools/cut/assets/flags/gb.svg",
-   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
-   "s": 479
-  },
-  {
-   "p": "tools/cut/assets/flags/sa.svg",
-   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
-   "s": 9968
+   "h": "df2609da8ccff040efea09d11653c78ba720aebc6cc2508f0f1db9ea5ee8a820",
+   "s": 16500
   },
   {
    "p": "tools/cut/css/style.css",
-   "h": "39a3b93ae87416668366877bd1b595168549855b10b4ec22bf266f48d06d8575",
-   "s": 30368
+   "h": "e68d563edf82e69c31e5da8ac73d810f2ed323c92d3f7dbe92c0d936e4e1d5f5",
+   "s": 28578
   },
   {
    "p": "tools/cut/js/app.js",
@@ -246,11 +231,6 @@
    "p": "tools/cut/js/engine/wav.js",
    "h": "92df5ce2dbccc4d85a88b384208b223a81c989a130d305000daef625e6a6140f",
    "s": 10996
-  },
-  {
-   "p": "tools/cut/js/lib/CSInterface.js",
-   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
-   "s": 42759
   },
   {
    "p": "tools/cut/jsx/host.jsx",
@@ -294,28 +274,28 @@
   },
   {
    "p": "tools/ease/index.html",
-   "h": "eb3bf23dad59b493797510b5e7e3ef383efcf331d604a99ac407ececa95e4c21",
-   "s": 3996
+   "h": "ffd00f269ea363222c0b79d6afa2a374e520f08e947c000c3de76db354866547",
+   "s": 4004
   },
   {
    "p": "tools/ease/css/app.css",
-   "h": "ea3df4d1718e0a496899cbbca3ce0e7c75d4856c7686984ef32d9657fac764bb",
-   "s": 10195
+   "h": "823c65628ad5556f5106e75ec1b428afce2a922e3ec7f9fc3c010d8a3fbf95f2",
+   "s": 10203
   },
   {
    "p": "tools/ease/js/app.js",
-   "h": "31778cb36ca3be5f4a9811881f450881feab21bd13b5c4a589082519a41b800c",
-   "s": 33493
+   "h": "a98214f143cd970769694205564758f04d66bae0563dc4e2f539a7e9f1b5e252",
+   "s": 35040
   },
   {
    "p": "tools/ease/js/bridge.js",
-   "h": "905e7694c807272b4c99903bd02fb420646d575c4d272e913ecdec6274716f46",
-   "s": 2005
+   "h": "4fcb1337c25598c3afd8951166a6cff91ee44649a69709eba202513a32ab715e",
+   "s": 2088
   },
   {
    "p": "tools/ease/js/curve.js",
-   "h": "0c624d809c9dca1788d2a6b180b8fe595a31efaf20bad79903a5dfbbe598f0a4",
-   "s": 5348
+   "h": "8aeb807ac895f79b2a22e1a59a7a86a5ddd026fcd5c7fb72a15287c1e0c597b5",
+   "s": 5642
   },
   {
    "p": "tools/ease/js/plan.js",
@@ -324,8 +304,8 @@
   },
   {
    "p": "tools/ease/jsx/host.jsx",
-   "h": "470e60ac69ac71b8cf5f01ed899b8b1700b5ed60930a45aa8d2adbf5521f95db",
-   "s": 14100
+   "h": "07330f70f147609065e5c3d1319eb4177d37791b0116d2c50ad96f7187ca63f4",
+   "s": 14425
   },
   {
    "p": "tools/guides/index.html",
@@ -359,28 +339,13 @@
   },
   {
    "p": "tools/look/index.html",
-   "h": "0403862edf72507fdf71b4e4014ccb9d0c553183b98c56711f40978ea8bd6e3d",
-   "s": 10440
-  },
-  {
-   "p": "tools/look/assets/flags/LICENSE-flag-icons.txt",
-   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
-   "s": 1087
-  },
-  {
-   "p": "tools/look/assets/flags/gb.svg",
-   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
-   "s": 479
-  },
-  {
-   "p": "tools/look/assets/flags/sa.svg",
-   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
-   "s": 9968
+   "h": "93d4fb4a9edd2385cbe0cef0cb4fb46a27fa2b36824ca3a0b1205441d56ae843",
+   "s": 10458
   },
   {
    "p": "tools/look/css/style.css",
-   "h": "ccc92f23bc3e1f2154392dbeb958a0331563537cd78a736fa5b97f322cbbd700",
-   "s": 22705
+   "h": "5adb5928c7a306f68b3ecefd1ca7934896584b0c43218f6cca7929a7f7c35933",
+   "s": 20594
   },
   {
    "p": "tools/look/js/app.js",
@@ -433,34 +398,14 @@
    "s": 2768
   },
   {
-   "p": "tools/look/js/lib/CSInterface.js",
-   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
-   "s": 42759
-  },
-  {
    "p": "tools/look/jsx/host.jsx",
    "h": "421d9f47c6549338c9fa91e4a8c68fc2631cb503372924386de26df01305cc9b",
    "s": 14075
   },
   {
    "p": "tools/subs/index.html",
-   "h": "24d66bdef57d21cfa90ef83a00157a6798d3ab06c086ca6ae61013c9f0ad8734",
-   "s": 14617
-  },
-  {
-   "p": "tools/subs/assets/flags/LICENSE-flag-icons.txt",
-   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
-   "s": 1087
-  },
-  {
-   "p": "tools/subs/assets/flags/gb.svg",
-   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
-   "s": 479
-  },
-  {
-   "p": "tools/subs/assets/flags/sa.svg",
-   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
-   "s": 9968
+   "h": "db33b915ddbd2fa3ba3e35e1bf0e32cdb5fecd79a4d772a5a4fd61daa02a1465",
+   "s": 14635
   },
   {
    "p": "tools/subs/assets/fonts/catalog.js",
@@ -1699,8 +1644,8 @@
   },
   {
    "p": "tools/subs/css/style.css",
-   "h": "7bf1e2f60d858f54f896794381a0074c09980d4fb17180669cd1657605fdc395",
-   "s": 31820
+   "h": "e0f537c6b3436f4f7fb10dd619bd91f3d2339acc893b39e80a91b765884128d0",
+   "s": 29419
   },
   {
    "p": "tools/subs/engine/mac-arm64/bin/whisper-cli",
@@ -1883,11 +1828,6 @@
    "s": 10343
   },
   {
-   "p": "tools/subs/js/lib/CSInterface.js",
-   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
-   "s": 42759
-  },
-  {
    "p": "tools/subs/jsx/host.jsx",
    "h": "b2e2fc1dfd06c03e19ae521effe0f55fb31ce4a0e2c9b36488d52eb2e7d39790",
    "s": 34747
@@ -1899,28 +1839,13 @@
   },
   {
    "p": "tools/sync/index.html",
-   "h": "8eedd536ac8c606b4a296bb526b51eeb8bed06612859e92baa3766b4c6052433",
-   "s": 3364
+   "h": "3425f5bef4c97a6dffb16b45c9cba16776218126411c554e8c3c514c014d87bd",
+   "s": 3388
   },
   {
    "p": "tools/sync/css/app.css",
-   "h": "2fb4f254f87f6bcce1c7deb416f484001dbc5caf66b93a0a3a214358a29379aa",
-   "s": 26255
-  },
-  {
-   "p": "tools/sync/img/logo.svg",
-   "h": "5eec24099f6c4a23e045e29d68d99f1fb31eed577cca0d817809c2591258d13a",
-   "s": 718
-  },
-  {
-   "p": "tools/sync/img/flags/gb.svg",
-   "h": "b00396451ed507f48a49d43bea036a3cc7f5ff176864b8d576d8c65ae4cc4e76",
-   "s": 479
-  },
-  {
-   "p": "tools/sync/img/flags/sa.svg",
-   "h": "5738c8cfca5fea63587cbcf69237996c8ce6283f8016853150686f37311b620e",
-   "s": 9968
+   "h": "77b74a258ba38c37c6464998fe2c5857a965a0de91652668cce8440a81aff91f",
+   "s": 24530
   },
   {
    "p": "tools/sync/js/app.js",
@@ -1968,19 +1893,9 @@
    "s": 21618
   },
   {
-   "p": "tools/sync/js/lib/CSInterface.js",
-   "h": "3c45400984772b88cdf4604b4763a29219f8071fdedb9a1fa19d997349003783",
-   "s": 42759
-  },
-  {
    "p": "tools/sync/jsx/host.jsx",
    "h": "a8b4b055def9d9899c10351c1b6e59f183d3d99b502efb2dfb87abb1d615ffb0",
    "s": 29290
-  },
-  {
-   "p": "tools/sync/licenses/flag-icons-MIT.txt",
-   "h": "8f1195d55a2fd315a07d812328470ca9ba2abb78c8d317ff19619d5125e00cea",
-   "s": 1087
   }
  ]
 }

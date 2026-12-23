@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-ct-tool="cut">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CreativeCut</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="../../shared/ct.css">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"> <path d="m12 19-7-7 7-7" /> <path d="M19 12H5" /></symbol>
+  <symbol id="i-scissors" viewBox="0 0 24 24"> <circle cx="6" cy="6" r="3" /> <path d="M8.12 8.12 12 12" /> <path d="M20 4 8.12 15.88" /> <circle cx="6" cy="18" r="3" /> <path d="M14.8 14.8 20 20" /></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"> <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /> <path d="M12 7v5l4 2" /></symbol>
+  <symbol id="i-map-pin" viewBox="0 0 24 24"> <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" /> <circle cx="12" cy="10" r="3" /></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"> <path d="M13 5h8" /> <path d="M13 12h8" /> <path d="M13 19h8" /> <path d="m3 17 2 2 4-4" /> <path d="m3 7 2 2 4-4" /></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"> <circle cx="12" cy="12" r="10" /> <path d="M12 16v-4" /> <path d="M12 8h.01" /></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"> <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"> <rect x="14" y="3" width="5" height="18" rx="1" /> <rect x="5" y="3" width="5" height="18" rx="1" /></symbol>
+  <symbol id="i-fast-forward" viewBox="0 0 24 24"> <path d="M12 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 12 18z" /> <path d="M2 6a2 2 0 0 1 3.414-1.414l6 6a2 2 0 0 1 0 2.828l-6 6A2 2 0 0 1 2 18z" /></symbol>
+  <symbol id="i-map-pin-check" viewBox="0 0 24 24"> <path d="M19.43 12.935c.357-.967.57-1.955.57-2.935a8 8 0 0 0-16 0c0 4.993 5.539 10.193 7.399 11.799a1 1 0 0 0 1.202 0 32 32 0 0 0 .813-.728" /> <circle cx="12" cy="10" r="3" /> <path d="m16 18 2 2 4-4" /></symbol>
+  <symbol id="i-volume-1" viewBox="0 0 24 24"> <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /></symbol>
+  <symbol id="i-volume-2" viewBox="0 0 24 24"> <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" /> <path d="M16 9a5 5 0 0 1 0 6" /> <path d="M19.364 18.364a9 9 0 0 0 0-12.728" /></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"> <path d="M18 6 6 18" /> <path d="m6 6 12 12" /></symbol>
+  <symbol id="i-archive-restore" viewBox="0 0 24 24"> <path d="M12 13v8" /> <path d="M20 8v11a2 2 0 0 1-2 2h-2" /> <path d="M4 8v11a2 2 0 0 0 2 2h2" /> <path d="m9 16 3-3 3 3" /> <rect x="2" y="3" width="20" height="5" rx="1" /></symbol>
+  <symbol id="i-trash-2" viewBox="0 0 24 24"> <path d="M10 11v6" /> <path d="M14 11v6" /> <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /> <path d="M3 6h18" /> <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24"> <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /> <path d="M3 3v5h5" /></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"> <line x1="2" x2="5" y1="12" y2="12" /> <line x1="19" x2="22" y1="12" y2="12" /> <line x1="12" x2="12" y1="2" y2="5" /> <line x1="12" x2="12" y1="19" y2="22" /> <circle cx="12" cy="12" r="7" /></symbol>
+  <symbol id="i-clipboard-copy" viewBox="0 0 24 24"> <path d="m15 11-3 3 3 3" /> <path d="M16 4h2a2 2 0 0 1 2 2v4" /> <path d="M20 14h-8" /> <path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /> <rect x="8" y="2" width="8" height="4" rx="1" /></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"> <path d="M5 12h14" /> <path d="M12 5v14" /></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"> <path d="M20 6 9 17l-5-5" /></symbol>
+  <symbol id="i-refresh-cw" viewBox="0 0 24 24"> <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /> <path d="M21 3v5h-5" /> <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /> <path d="M8 16H3v5" /></symbol>
+  <symbol id="i-undo-2" viewBox="0 0 24 24"> <path d="M9 14 4 9l5-5" /> <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11" /></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"> <rect width="18" height="11" x="3" y="11" rx="2" ry="2" /> <path d="M7 11V7a5 5 0 0 1 10 0v4" /></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"> <rect width="18" height="18" x="3" y="3" rx="2" /> <path d="M7 3v18" /> <path d="M3 7.5h4" /> <path d="M3 12h18" /> <path d="M3 16.5h4" /> <path d="M17 3v18" /> <path d="M17 7.5h4" /> <path d="M17 16.5h4" /></symbol>
+</svg>
+
+<div class="app" id="app">
+  <!-- title + steps -->
+  <header class="top">
+    <div class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <button class="ct-ibtn back" id="backBtn" data-i18n-title="back" data-i18n-aria="back"><svg class="i flip"><use href="#i-arrow-left"/></svg></button>
+      <span class="ct-mark" aria-label="CreativeCut"><span class="a">Creative</span><span class="b">Cut</span></span>
+      <span class="ct-sp"></span>
+      <button class="ct-ibtn histbtn" id="historyBtn" aria-expanded="false" aria-controls="drawer" data-i18n-title="history">
+        <svg class="i"><use href="#i-history"/></svg><span class="lbltxt" data-i18n="history"></span><span class="count hidden" id="histCount"></span>
+      </button>
+      <button class="ct-lang" id="langSwitch" role="switch" aria-checked="false" data-i18n-aria="langSwitch">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </div>
+    <div class="ct-context">
+      <svg class="i film"><use href="#i-film"/></svg><span class="nm" id="seqName" dir="auto"></span><span class="meta" id="seqDur"></span>
+      <button class="ct-ibtn sm" id="refreshBtn" data-i18n-title="refresh"><svg class="i"><use href="#i-refresh-cw"/></svg></button>
+    </div>
+    <ol class="stepper">
+      <li><button class="step" id="step1" data-step="1"><span class="dot"><span class="n">1</span><svg class="i ok"><use href="#i-check"/></svg></span><span data-i18n="stepSections"></span></button></li>
+      <li class="dash" aria-hidden="true"></li>
+      <li><button class="step" id="step2" data-step="2"><span class="dot"><span class="n">2</span></span><span data-i18n="stepSettings"></span></button></li>
+    </ol>
+  </header>
+
+  <main class="screens" id="screens">
+    <!-- 1 Sections -->
+    <section class="screen" id="scrSections">
+      <div class="h-row"><svg class="i hicon"><use href="#i-map-pin"/></svg><h2 data-i18n="defineSections"></h2></div>
+      <p class="sub" data-i18n="defineSub"></p>
+      <div class="ranges" id="rangeSeg">
+        <button data-range="entire" aria-pressed="true" data-i18n="rangeEntire"></button>
+        <button data-range="inout" aria-pressed="false" data-i18n="rangeInOut"></button>
+        <button data-range="selection" aria-pressed="false" data-i18n="rangeSelection"></button>
+      </div>
+      <div class="note" id="rangeNote"></div>
+      <div class="tl" id="tl">
+        <div class="tl-side">
+          <button class="iconbtn selall" id="selAll" data-i18n-title="selectAll" data-i18n-aria="selectAll"><svg class="i"><use href="#i-list-checks"/></svg></button>
+          <div class="tl-checks" id="tlChecks"></div>
+        </div>
+        <div class="tl-main" id="tlMain"><canvas id="tlCanvas"></canvas></div>
+      </div>
+      <ul class="legend1">
+        <li><span class="sw solid"></span><span data-i18n="legendAnalyzed"></span></li>
+        <li><span class="sw hollow"></span><span data-i18n="legendIgnored"></span></li>
+        <li><span class="sw dashed"></span><span data-i18n="legendAffected"></span></li>
+      </ul>
+      <div class="note" id="srcNote"></div>
+    </section>
+
+    <!-- 2 Settings -->
+    <section class="screen hidden" id="scrSettings">
+      <div class="wavepanel ct-vf">
+        <div class="wave" id="mapWrap">
+          <canvas id="wave"></canvas>
+          <div class="wtools" id="wtools">
+            <button class="wt play" id="playBtn" data-i18n-title="play"><svg class="i"><use href="#i-play"/></svg></button>
+            <span class="wsep"></span>
+            <div class="speeds" id="speeds" role="radiogroup" data-i18n-aria="speed">
+              <button data-rate="1">×1</button><button data-rate="1.2">×1.2</button><button data-rate="1.5">×1.5</button><button data-rate="1.7">×1.7</button><button data-rate="2">×2</button>
+            </div>
+            <span class="wsep"></span>
+            <button class="wt" id="skipBtn" aria-pressed="true" data-i18n-title="skipSilences"><svg class="i"><use href="#i-fast-forward"/></svg></button>
+            <button class="wt" id="followBtn" aria-pressed="false" data-i18n-title="followPlayhead"><svg class="i"><use href="#i-map-pin-check"/></svg></button>
+          </div>
+        </div>
+        <div class="zoombar" id="zoomBar"><div class="zb-track"></div><div class="zb-range" id="zbRange"></div><div class="zb-knob" id="zbA"></div><div class="zb-knob" id="zbB"></div></div>
+        <ul class="legend2">
+          <li><span class="sw margin"></span><span data-i18n="legendMargins"></span></li>
+          <li><span class="sw silence"></span><span data-i18n="legendSilences"></span></li>
+          <li><span class="pin"></span><span data-i18n="legendPlayhead"></span></li>
+          <li><span class="flagmk"></span><span data-i18n="legendThreshold"></span></li>
+        </ul>
+      </div>
+
+      <div class="cols">
+        <div class="colA">
+          <div class="blk">
+            <h3 data-i18n="noiseThreshold"></h3>
+            <div class="thr">
+              <div class="thr-val ltr" id="thrVal">-45dB</div>
+              <div class="thr-row ltr"><svg class="i"><use href="#i-volume-1"/></svg><input type="range" id="thr" min="-80" max="-5" step="1" value="-45" data-i18n-aria="noiseThreshold"><svg class="i"><use href="#i-volume-2"/></svg></div>
+            </div>
+            <div class="row"><label class="tgl"><button class="switch" role="switch" id="autoSw" aria-checked="true" data-i18n-aria="calcAuto"></button><span data-i18n="calcAuto"></span></label><span class="muted" id="detected"></span></div>
+          </div>
+          <div class="blk">
+            <h3 data-i18n="presets"></h3>
+            <div class="presets" id="presets"></div>
+          </div>
+          <div class="grid2" id="fields">
+            <label class="fld"><span class="fl"><span data-i18n="minSilence"></span><svg class="i tip" data-tip="minSilenceTip"><use href="#i-info"/></svg></span><span class="inbox"><input data-key="minSilence" inputmode="numeric"><span class="unit" data-i18n="ms"></span></span></label>
+            <label class="fld"><span class="fl"><span data-i18n="minTalk"></span><svg class="i tip" data-tip="minTalkTip"><use href="#i-info"/></svg></span><span class="inbox"><input data-key="minTalk" inputmode="numeric"><span class="unit" data-i18n="ms"></span></span></label>
+            <label class="fld"><span class="fl"><span data-i18n="padBefore"></span><svg class="i tip" data-tip="padBeforeTip"><use href="#i-info"/></svg></span><span class="inbox"><input data-key="padBefore" inputmode="numeric"><span class="unit" data-i18n="ms"></span></span></label>
+            <label class="fld"><span class="fl"><span data-i18n="padAfter"></span><svg class="i tip" data-tip="padAfterTip"><use href="#i-info"/></svg></span><span class="inbox"><input data-key="padAfter" inputmode="numeric"><span class="unit" data-i18n="ms"></span></span></label>
+          </div>
+          <div class="blk">
+            <div class="row"><span class="fl"><span data-i18n="minGap"></span><svg class="i tip" data-tip="minGapTip"><use href="#i-info"/></svg></span><button class="switch" role="switch" id="minGapSw" aria-checked="false" data-i18n-aria="minGap"></button></div>
+            <label class="fld hidden" id="minGapFld"><span class="inbox"><input data-key="minGap" inputmode="numeric"><span class="unit" data-i18n="ms"></span></span></label>
+          </div>
+        </div>
+        <div class="colB">
+          <div class="blk">
+            <h3 id="mgmtLbl" data-i18n="silenceMgmt"></h3>
+            <div class="radios" id="modeList" role="radiogroup" aria-labelledby="mgmtLbl"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- bottom action bar -->
+  <footer class="bottom" id="bottom">
+    <div class="summary hidden" id="summary">
+      <div class="sm"><span class="v red ltr" id="smCount">0</span><span class="k" id="smCountK"></span></div>
+      <div class="sm"><span class="v ltr" id="smRemoved">0:00</span><span class="k" data-i18n="sumRemoved"></span></div>
+      <div class="sm"><span class="v ltr" id="smNew">0:00</span><span class="k" data-i18n="sumNew"></span></div>
+    </div>
+    <div class="rangebar hidden" id="rangeBar"><div class="rb-times ltr"><span id="rbStart">00:00:00</span><span id="rbEnd"></span></div><canvas id="rbCanvas"></canvas></div>
+    <div class="note warn hidden" id="cutNote"></div>
+    <button class="btn red wide" id="mainBtn"><span class="txt" id="mainTxt"></span></button>
+  </footer>
+
+  <!-- working overlay -->
+  <div class="overlay hidden" id="busy" role="dialog" aria-modal="true" aria-labelledby="busyT">
+    <div class="busy-card">
+      <div class="logo-badge"><svg viewBox="0 0 22 18" aria-hidden="true"><g fill="currentColor"><rect x="1" y="6" width="2.2" height="6" rx="1.1"/><rect x="5" y="2" width="2.2" height="14" rx="1.1"/><rect x="14.8" y="3.5" width="2.2" height="11" rx="1.1"/><rect x="18.8" y="7" width="2.2" height="4" rx="1.1"/></g><path d="M12.6 1.5 9.4 16.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></div>
+      <h2 id="busyT"></h2>
+      <ol class="bsteps" id="bsteps"></ol>
+      <div class="bprog"><div class="bfill" id="bfill"></div></div>
+      <button class="linkbtn hidden" id="cancelBtn" data-i18n="cancelProcess"></button>
+      <p class="bfoot" data-i18n="dontTouch"></p>
+    </div>
+  </div>
+
+  <!-- finished -->
+  <div class="overlay hidden" id="done" role="dialog" aria-modal="true" aria-labelledby="doneT">
+    <div class="done-card">
+      <button class="iconbtn xbtn" id="doneX" data-i18n-title="close" data-i18n-aria="close"><svg class="i"><use href="#i-x"/></svg></button>
+      <h2 id="doneT" data-i18n="finished"></h2>
+      <p id="doneBody"></p>
+      <ul class="done-facts" id="doneFacts"></ul>
+      <p class="warn" id="doneWarn"></p>
+      <div class="done-acts">
+        <button class="btn outline" id="restoreBtn"><svg class="i"><use href="#i-undo-2"/></svg><span data-i18n="restoreBackup"></span></button>
+        <button class="btn red" id="doneClose" data-i18n="close"></button>
+      </div>
+      <p class="hint" id="restoreHint" data-i18n="restoreHint"></p>
+    </div>
+  </div>
+
+  <!-- history -->
+  <div class="scrim" id="scrim"></div>
+  <aside class="drawer" id="drawer" aria-hidden="true">
+    <header><h2 data-i18n="historyTitle"></h2><button class="iconbtn" id="drawerClose" data-i18n-title="close"><svg class="i"><use href="#i-x"/></svg></button></header>
+    <ul class="hlist" id="hlist"></ul>
+    <footer>
+      <button class="linkbtn" id="histClear" data-i18n="historyClear"></button>
+      <button class="iconbtn" id="copyLog" data-i18n-title="copyLog"><svg class="i"><use href="#i-clipboard-copy"/></svg></button>
+    </footer>
+  </aside>
+  <div class="tooltip hidden" id="tooltip" role="tooltip"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="../../js/lib/CSInterface.js"></script>
+<script src="../../shared/vendor/nacl.js"></script>
+<script src="../../shared/license.js"></script>
+<script src="../../shared/ct.js"></script>
+<script src="js/i18n.js"></script>
+<script src="js/engine/wav.js"></script>
+<script src="js/engine/detect.js"></script>
+<script src="js/engine/pipeline.js"></script>
+<script src="js/bridge.js"></script>
+<script src="js/wave.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

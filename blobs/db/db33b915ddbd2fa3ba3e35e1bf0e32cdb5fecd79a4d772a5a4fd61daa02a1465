@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr" data-ct-tool="subs">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CreativeSubs</title>
+  <link rel="stylesheet" href="assets/fonts/fonts.css">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app" class="app">
+
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" aria-label="CreativeSubs"><span class="a">Creative</span><span class="b">Subs</span></span>
+      <span class="ct-sp"></span>
+      <button class="ct-ibtn" id="historyBtn" type="button" data-icon="history" data-i18n-title="history"></button>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="false" data-i18n-aria="langSwitch">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <button class="ct-seq" id="seqPill" type="button"><span class="dot"></span><span class="nm" id="seqName" dir="auto"></span></button>
+      <button class="ct-ibtn sm" id="refreshBtn" type="button" data-i18n-title="refresh" data-icon="refresh-cw"></button>
+    </div>
+
+    <!-- ============ MAIN ============ -->
+    <section class="screen" id="scrMain">
+      <div class="scroll">
+        <div class="notice hidden" id="mainNotice"></div>
+
+        <div class="ct-gh" data-i18n="grpCaptions"></div>
+        <div class="card row">
+          <div class="txt"><div class="h" data-i18n="wordsPer"></div><div class="s" data-i18n="wordsPerSub"></div></div>
+          <div class="stepper">
+            <button type="button" class="stp" id="wpMinus" data-i18n-title="less">−</button>
+            <span class="num" id="wpVal">3</span>
+            <button type="button" class="stp" id="wpPlus" data-i18n-title="more">+</button>
+          </div>
+        </div>
+
+        <div class="card row">
+          <div class="txt"><div class="h" data-i18n="fillGaps"></div><div class="s" data-i18n="fillGapsSub"></div></div>
+          <button type="button" class="tgl" id="tFill" role="switch" aria-checked="true" data-i18n-aria="fillGaps"><span></span></button>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div class="txt"><div class="h" data-i18n="punct"></div><div class="s" data-i18n="punctSub"></div></div>
+            <button type="button" class="tgl" id="tPunct" role="switch" aria-checked="false" data-i18n-aria="punct"><span></span></button>
+          </div>
+          <div class="chips marks hidden" id="marks"></div>
+        </div>
+
+        <div class="ct-gh" data-i18n="grpAudio"></div>
+        <div class="card">
+          <div class="row">
+            <div class="txt"><div class="h" data-i18n="inOut"></div><div class="s" data-i18n="inOutSub"></div></div>
+            <button type="button" class="tgl" id="tInOut" role="switch" aria-checked="false" data-i18n-aria="inOut"><span></span></button>
+          </div>
+          <div class="sub-note hidden" id="inOutNote"></div>
+        </div>
+
+        <div class="card row wrap">
+          <div class="txt"><div class="h" data-i18n="tracks"></div><div class="s" data-i18n="tracksSub"></div></div>
+          <div class="chips tracks" id="trackChips"></div>
+        </div>
+
+        <div class="card row">
+          <div class="txt"><div class="h" data-i18n="language"></div><div class="s" data-i18n="languageSub"></div></div>
+          <div class="sel"><select id="langSel" data-i18n-aria="language"></select><span class="chev" data-icon="chevron-down"></span></div>
+        </div>
+
+        <div class="ct-gh" data-i18n="grpExtras"></div>
+        <div class="card">
+          <div class="row">
+            <div class="txt"><div class="h" data-i18n="sfx"></div><div class="s" data-i18n="sfxSub"></div></div>
+            <button type="button" class="tgl" id="tSfx" role="switch" aria-checked="false" data-i18n-aria="sfx"><span></span></button>
+          </div>
+          <div class="sfxopts hidden" id="sfxOpts">
+            <div class="chips" id="sfxChips"></div>
+            <div class="vol">
+              <button type="button" class="ibtn" id="sfxPlay" data-i18n-title="sfxPlay" data-icon="volume-2"></button>
+              <input type="range" id="sfxVol" min="0" max="100" step="1" data-i18n-aria="sfxVolume">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="foot">
+        <button type="button" class="btn primary big" id="createBtn">
+          <span class="bar" id="createBar"></span>
+          <span class="lbl"><span data-icon="sparkles" class="lead"></span><span id="createLbl" data-i18n="create"></span></span>
+        </button>
+        <button type="button" class="link hidden" id="cancelBtn" data-i18n="cancel"></button>
+        <button type="button" class="btn dark big" id="editBtn" data-i18n="editCaptions" disabled></button>
+        <div class="modelline"><span id="modelName"></span> <button type="button" class="link sm" id="modelChange" data-i18n="change"></button></div>
+      </footer>
+    </section>
+
+    <!-- ============ EDIT CAPTIONS ============ -->
+    <section class="screen hidden" id="scrEdit">
+      <div class="shead">
+        <button type="button" class="ghost" id="editUndo" disabled><span data-icon="undo-2"></span><span data-i18n="undo"></span></button>
+        <div class="ttl"><div class="h" data-i18n="editTitle"></div><div class="s" id="editCount"></div></div>
+        <button type="button" class="ibtn" id="editClose" data-i18n-title="close" data-icon="x"></button>
+      </div>
+      <div class="scroll" id="capList"></div>
+      <footer class="foot two">
+        <button type="button" class="btn primary" id="toDesign" data-i18n="editAnimation"></button>
+        <button type="button" class="btn dark" id="ccBtn"><span class="bar" id="ccBar"></span><span class="lbl" id="ccLbl" data-i18n="designInPremiere"></span></button>
+      </footer>
+    </section>
+
+    <!-- ============ CAPTION DESIGN ============ -->
+    <section class="screen hidden" id="scrDesign">
+      <div class="shead">
+        <button type="button" class="ibtn" id="designClose" data-i18n-title="back" data-icon="x"></button>
+        <div class="ttl"><div class="h" data-i18n="designTitle"></div></div>
+        <button type="button" class="ghost" id="designUndo" disabled><span data-icon="undo-2"></span><span data-i18n="undo"></span></button>
+      </div>
+      <div class="scroll" id="designScroll">
+        <div class="info">
+          <span class="ico" data-icon="eye"></span>
+          <div><div class="h" data-i18n="infoTitle"></div><div class="s" data-i18n="infoSub"></div></div>
+        </div>
+
+        <div class="preview ct-vf" id="preview">
+          <canvas id="pvCanvas"></canvas>
+          <div class="pvbar">
+            <button type="button" class="ibtn sm flipx" id="pvPrev" data-i18n-title="prevCap" data-icon="arrow-left"></button>
+            <span id="pvWhich"></span>
+            <button type="button" class="ibtn sm flipx" id="pvNext" data-i18n-title="nextCap" data-icon="arrow-right"></button>
+            <span class="sp"></span>
+            <button type="button" class="ibtn sm" id="pvPlay" data-i18n-title="playPause" data-icon="pause"></button>
+          </div>
+        </div>
+
+        <div class="card styles" id="styleCard">
+          <button type="button" class="row head" id="styleHead" aria-expanded="true">
+            <div class="txt"><div class="h" data-i18n="animStyle"></div><div class="s" data-i18n="clickToSelect"></div></div>
+            <span class="cur" id="styleCur"></span><span class="chev" data-icon="chevron-down"></span>
+          </button>
+          <div class="grid" id="styleGrid"></div>
+        </div>
+
+        <div class="pair">
+          <div class="dd" id="fontDD"><button type="button" class="ddbtn" id="fontBtn"><span id="fontName"></span><span class="chev" data-icon="chevron-down"></span></button></div>
+          <div class="dd" id="weightDD"><button type="button" class="ddbtn" id="weightBtn"><span id="weightName"></span><span class="chev" data-icon="chevron-down"></span></button></div>
+        </div>
+
+        <div class="cell wide">
+          <button type="button" class="swatch" id="fillSw" data-i18n-title="fill"></button>
+          <span class="lab" data-i18n="fill"></span>
+          <input type="range" id="sizeRange" min="8" max="400" step="1" data-i18n-aria="size">
+          <span class="val scrub" id="sizeVal" data-k="size"></span>
+          <span class="lab" data-i18n="size"></span>
+        </div>
+        <div class="pair">
+          <div class="cell"><span class="ico" data-icon="move-horizontal"></span><span class="lab" data-i18n="letterSpacing"></span><span class="val scrub" data-k="letterSpacing"></span></div>
+          <div class="cell"><span class="ico" data-icon="move-vertical"></span><span class="lab" data-i18n="lineSpacing"></span><span class="val scrub" data-k="lineSpacing"></span></div>
+        </div>
+        <div class="pair">
+          <div class="cell"><span class="lab" data-i18n="outline"></span><span class="val scrub" data-k="outline"></span></div>
+          <div class="cell"><span class="lab" data-i18n="outlineColor"></span><button type="button" class="swatch sq" id="outlineSw" data-i18n-title="outlineColor"></button></div>
+        </div>
+        <div class="pair hidden" id="hlRow">
+          <div class="cell"><span class="lab" data-i18n="highlight"></span><button type="button" class="swatch sq" id="hlSw" data-i18n-title="highlight"></button></div>
+          <div class="cell"></div>
+        </div>
+        <div class="pair hidden" id="dimRow">
+          <div class="cell"><span class="lab" data-i18n="dim"></span><span class="val scrub" data-k="dim"></span></div>
+          <div class="cell"></div>
+        </div>
+        <div class="pair xy">
+          <div class="cell"><span class="lab b">X</span><span class="val scrub" data-k="x"></span></div>
+          <div class="cell"><span class="lab b">Y</span><span class="val scrub" data-k="y"></span></div>
+          <button type="button" class="ibtn round" id="centerBtn" data-i18n-title="center" data-icon="crosshair"></button>
+        </div>
+
+        <div class="inside">
+          <div><span data-i18n="designInside"></span> <button type="button" class="link y" id="ccLink" data-i18n="clickHere"></button></div>
+          <div class="s" data-i18n="designInsideSub"></div>
+        </div>
+      </div>
+      <footer class="foot">
+        <button type="button" class="btn primary big" id="sendBtn"><span class="bar" id="sendBar"></span><span class="lbl"><span id="sendLbl" data-i18n="send"></span><span data-icon="arrow-right" class="trail flipx"></span></span></button>
+        <button type="button" class="link hidden" id="sendCancel" data-i18n="cancel"></button>
+      </footer>
+    </section>
+
+    <!-- ============ DONE ============ -->
+    <section class="screen hidden" id="scrDone">
+      <div class="donebox">
+        <div class="okring" data-icon="check"></div>
+        <div class="bignum" id="doneNum">0</div>
+        <div class="h" data-i18n="doneTitle"></div>
+        <div class="s" data-i18n="doneSub"></div>
+        <div class="tip"><kbd>Enter</kbd><span data-i18n="doneTip"></span></div>
+        <div class="warn hidden" id="doneWarn"></div>
+        <button type="button" class="btn primary big" id="doneBack" data-i18n="backMain"></button>
+        <button type="button" class="link" id="doneEdit" data-i18n="editAgain"></button>
+      </div>
+    </section>
+
+    <!-- ============ HISTORY ============ -->
+    <section class="screen hidden" id="scrHistory">
+      <div class="shead">
+        <span></span>
+        <div class="ttl"><div class="h" data-i18n="hTitle"></div></div>
+        <button type="button" class="ibtn" id="historyClose" data-i18n-title="close" data-icon="x"></button>
+      </div>
+      <div class="scroll" id="histList"></div>
+    </section>
+
+    <!-- model sheet -->
+    <div class="sheet hidden" id="modelSheet" role="dialog" aria-modal="true">
+      <div class="panel">
+        <div class="shead">
+          <span></span>
+          <div class="ttl"><div class="h" data-i18n="mTitle"></div></div>
+          <button type="button" class="ibtn" id="modelClose" data-i18n-title="mClose" data-icon="x"></button>
+        </div>
+        <p class="s pad" data-i18n="mSub"></p>
+        <div id="modelList"></div>
+        <div class="notice hidden" id="modelNotice"></div>
+        <div class="mfoot">
+          <button type="button" class="link" id="modelPick"><span data-icon="folder-open"></span><span data-i18n="mPick"></span></button>
+          <button type="button" class="link" id="modelLink"><span data-icon="external-link"></span><span data-i18n="mLink"></span></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- confirm -->
+    <div class="sheet hidden" id="confirmSheet" role="dialog" aria-modal="true">
+      <div class="panel small">
+        <p id="confirmText"></p>
+        <div class="foot two">
+          <button type="button" class="btn dark" id="confirmNo"></button>
+          <button type="button" class="btn primary" id="confirmYes"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- popovers -->
+    <div class="pop hidden" id="pop"></div>
+    <div class="toast hidden" id="toast" role="status"></div>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/i18n.js"></script>
+  <script src="assets/fonts/catalog.js"></script>
+  <script src="js/engine/wav.js"></script>
+  <script src="js/engine/words.js"></script>
+  <script src="js/engine/captions.js"></script>
+  <script src="js/engine/runner.js"></script>
+  <script src="js/engine/asr.js"></script>
+  <script src="js/engine/models.js"></script>
+  <script src="js/engine/mov.js"></script>
+  <script src="js/engine/render.js"></script>
+  <script src="js/engine/export.js"></script>
+  <script src="js/engine/place.js"></script>
+  <script src="js/engine/sfx.js"></script>
+  <script src="js/engine/fonts.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/edit.js"></script>
+  <script src="js/design.js"></script>
+  <script src="js/history.js"></script>
+</body>
+</html>
