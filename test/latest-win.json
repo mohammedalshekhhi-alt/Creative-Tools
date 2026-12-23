@@ -1,15 +1,15 @@
 {
- "version": "1.6.0",
+ "version": "1.6.1",
  "date": "2026-12-23",
  "notes": {
-  "ar": "جديد: CreativeEase داخل Creative Tools — اختر المقطع، وحط المؤشر بين كيفريمين، واضغط Ease In أو Ease Out أو Easy Ease أو أي منحنى، أو اسحب المقبضين لمنحنى من عندك. «خطي» يرجّع الكيفريمات الأصلية.",
-  "en": "New: CreativeEase inside Creative Tools — select a clip, put the playhead between two keyframes and press Ease In, Ease Out, Easy Ease or any curve, or drag the handles for your own. Linear brings the original keyframes back."
+  "ar": "CreativeEase: تقدر تحدد الكيفريمات اللي تبيها من شريط «الكيفريمات» فوق (اضغط عليها أو اسحب عليها)، والمنحنى ينطبق بينها بس. وإذا ما حددت شي، ينطبق على الحركة اللي عند المؤشر زي قبل.",
+  "en": "CreativeEase: pick the keyframes you want in the Keyframes strip at the top (click them or drag across them) and the curve goes only between them. With none picked, it eases the move at the playhead as before."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "c6fa4225c0b369c9242d4ddeed528ee7501cbde0fc28889517cadbdbeecbac3c",
+   "h": "a09766d8c0d261bb930da7aa9313cf68f9252ce5c54fe915edc336d321eb3753",
    "s": 2390
   },
   {
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "c92f0bf450eb913b27c21c3ddd976facaa54c4bc4936395d36d4b73c4ba646b1",
+   "h": "f646e5fde976d335bd382f569d6ec6a868084717cfb840fc6792b0dbba90b71c",
    "s": 44
   },
   {
@@ -294,18 +294,18 @@
   },
   {
    "p": "tools/ease/index.html",
-   "h": "7d5d2174dd877bca391afad21886c3b30e271076d3319217f7db60f12f714097",
-   "s": 3514
+   "h": "eb3bf23dad59b493797510b5e7e3ef383efcf331d604a99ac407ececa95e4c21",
+   "s": 3996
   },
   {
    "p": "tools/ease/css/app.css",
-   "h": "12dbec23e07d49c13fcf36df9b51c573364ef50e5629d96ea542b0da305109b3",
-   "s": 7740
+   "h": "ea3df4d1718e0a496899cbbca3ce0e7c75d4856c7686984ef32d9657fac764bb",
+   "s": 10195
   },
   {
    "p": "tools/ease/js/app.js",
-   "h": "2d66fdbc518146c87d848bca73220e63f3ca6aecd85caf00a82cb22e81752a42",
-   "s": 25023
+   "h": "31778cb36ca3be5f4a9811881f450881feab21bd13b5c4a589082519a41b800c",
+   "s": 33493
   },
   {
    "p": "tools/ease/js/bridge.js",

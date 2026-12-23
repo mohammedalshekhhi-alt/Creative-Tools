@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="ease">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>CreativeEase</title>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <header class="ct-bar">
+    <button class="ct-home" id="ctHome" type="button"></button>
+    <span class="ct-mark" id="mark" dir="ltr"><span class="a">Creative</span><span class="b">Ease</span></span>
+    <span class="ct-sp"></span>
+    <button class="ct-lang" id="lang" type="button" role="switch" aria-checked="true">
+      <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+      <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+    </button>
+  </header>
+  <div class="ct-context">
+    <span class="dot off" id="dot"></span><span class="nm" id="clip" dir="auto"></span>
+  </div>
+
+  <main id="main">
+    <section class="target">
+      <div class="chips" id="chips"></div>
+      <div class="keys" id="keys" hidden>
+        <div class="kh"><h2 id="hKeys"></h2><span class="kact"><button class="link" id="kAll" type="button"></button><button class="link" id="kNone" type="button" hidden></button></span></div>
+        <div class="kstrip" id="kstrip" dir="ltr"></div>
+        <p class="khint" id="kHint"></p>
+      </div>
+    </section>
+
+    <section class="graph">
+      <div class="gtop">
+        <div class="tabs" role="tablist"><button id="tabV" type="button" role="tab"></button><button id="tabS" type="button" role="tab"></button></div>
+        <span class="dur" id="dur"></span>
+      </div>
+      <div class="stage ct-vf" id="stage">
+        <canvas id="cv"></canvas>
+        <button class="h" id="h1" type="button"></button>
+        <button class="h" id="h2" type="button"></button>
+      </div>
+      <div class="ball" id="ballBox" aria-hidden="true"><i id="ball"></i></div>
+      <div class="nums" id="nums">
+        <div class="nset"><span id="nOut"></span><label><span class="nl"></span><span class="f"><input id="oi" inputmode="decimal" autocomplete="off"><u>%</u></span></label><label><span class="ns"></span><span class="f"><input id="os" inputmode="decimal" autocomplete="off"><u>×</u></span></label></div>
+        <div class="nset"><span id="nIn"></span><label><span class="nl"></span><span class="f"><input id="ii" inputmode="decimal" autocomplete="off"><u>%</u></span></label><label><span class="ns"></span><span class="f"><input id="is" inputmode="decimal" autocomplete="off"><u>×</u></span></label></div>
+      </div>
+    </section>
+
+    <section class="quick" id="quick"></section>
+
+    <section class="lib">
+      <div class="lh"><h2 id="hLib"></h2><button class="link" id="save" type="button"></button></div>
+      <form class="namer" id="namer" hidden><input id="nm" maxlength="24" dir="auto" autocomplete="off"><button type="submit" id="nmOk"></button></form>
+      <div class="grid" id="grid"></div>
+    </section>
+
+    <section class="opt"><button class="sw" id="light" type="button" role="switch"><i></i></button><label for="light"><span id="lLight"></span><small id="lLightSub"></small></label></section>
+  </main>
+
+  <footer class="dock">
+    <p class="msg" id="msg" role="status"></p>
+    <div class="scope" id="scope" role="radiogroup"></div>
+    <div class="selline" id="selLine" hidden><span id="selText"></span><button class="link" id="selClear" type="button"></button></div>
+    <button class="go" id="go" type="button"></button>
+  </footer>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="js/curve.js"></script>
+  <script src="js/plan.js"></script>
+  <script src="js/bridge.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
