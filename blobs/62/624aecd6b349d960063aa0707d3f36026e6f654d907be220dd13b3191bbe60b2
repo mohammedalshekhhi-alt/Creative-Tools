@@ -1,0 +1,168 @@
+/*
+ * CreativeDownloader — Premiere Pro host script (ExtendScript / ES3).
+ *
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Names use the cdl_ prefix so they never collide with the other tools (cc_, cm_, clk_, CREATIVESYNC, sz_, cdp_, ce_).
+ *  - A download goes into the bins "Downloads" › "<site>"; a file already anywhere in the project is not imported twice.
+ *  - The import is CreativeDrop's (tools/drop/jsx/host.jsx), with these names.
+ */
+
+function cdl__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i);
+        code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) {
+            var h = code.toString(16);
+            while (h.length < 4) h = '0' + h;
+            out += '\\u' + h;
+        } else out += c;
+    }
+    return out;
+}
+
+function cdl__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + cdl__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(cdl__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) {
+        if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + cdl__esc(k) + '":' + cdl__str(v[k]));
+    }
+    return '{' + parts.join(',') + '}';
+}
+
+function cdl__ok(o) { o = o || {}; o.ok = true; return cdl__str(o); }
+function cdl__fail(code, msg, extra) {
+    var o = extra || {};
+    o.ok = false; o.code = code; o.msg = msg ? String(msg) : code;
+    return cdl__str(o);
+}
+
+/** One spelling for a path, so C:\A\b.MP4 and c:/a/b.mp4 compare equal. */
+function cdl__norm(p) { return String(p || '').replace(/\\/g, '/').replace(/\/+/g, '/').toLowerCase(); }
+
+function cdl__isBin(it) { return it && (it.type === 2 || (typeof ProjectItemType !== 'undefined' && it.type === ProjectItemType.BIN)); }
+
+function cdl__kids(it) {
+    var out = [], c, i;
+    try { c = it.children; } catch (e) { return out; }
+    if (!c) return out;
+    for (i = 0; i < c.numItems; i++) out.push(c[i]);
+    return out;
+}
+
+function cdl__mediaPath(it) {
+    try { if (it.getMediaPath) return it.getMediaPath() || ''; } catch (e) { /* offline or a sequence */ }
+    return '';
+}
+
+/** Every media path in the project, as a lookup. */
+function cdl__allMedia() {
+    var seen = {}, stack = [app.project.rootItem], it, kids, i, p;
+    while (stack.length) {
+        it = stack.pop();
+        kids = cdl__kids(it);
+        for (i = 0; i < kids.length; i++) {
+            if (cdl__isBin(kids[i])) stack.push(kids[i]);
+            else { p = cdl__mediaPath(kids[i]); if (p) seen[cdl__norm(p)] = kids[i]; }
+        }
+    }
+    return seen;
+}
+
+/** The bin at names[0] › names[1] › … under the project root, made where missing. */
+function cdl__bin(names) {
+    var at = app.project.rootItem, i, j, kids, found, made;
+    for (i = 0; i < names.length; i++) {
+        kids = cdl__kids(at);
+        found = null;
+        for (j = 0; j < kids.length; j++) if (cdl__isBin(kids[j]) && kids[j].name === names[i]) { found = kids[j]; break; }
+        if (!found) {
+            made = at.createBin(names[i]);
+            if (made && cdl__isBin(made)) found = made;
+            else {
+                // some versions return nothing: find it by name
+                kids = cdl__kids(at);
+                for (j = kids.length - 1; j >= 0; j--) if (cdl__isBin(kids[j]) && kids[j].name === names[i]) { found = kids[j]; break; }
+            }
+            if (!found) return null;
+        }
+        at = found;
+    }
+    return at;
+}
+
+function cdl_ping() { return cdl__ok({ v: 1 }); }
+
+/** The open project: its name and the folder it is saved in (the downloads go into a folder beside it). */
+function cdl_project() {
+    try {
+        if (!app.project) return cdl__fail('NO_PROJECT', 'No project is open');
+        var p = String(app.project.path || ''), dir = '';
+        if (p && /\.prproj$/i.test(p)) dir = p.replace(/[\\\/][^\\\/]*$/, '');
+        return cdl__ok({ name: String(app.project.name || ''), path: p, dir: dir });
+    } catch (e) { return cdl__fail('PROJECT', e.message || String(e)); }
+}
+
+/**
+ * Imports files into bins.
+ * args.items: [{ path, bins: ['Downloads', 'TikTok'] }]  (bins [] = the project's top level); args.select: select what arrived.
+ * Returns { imported, already, missing: [paths not found on disk], failed: [paths Premiere did not take], bins }.
+ */
+function cdl_import(args) {
+    try {
+        if (!app.project) return cdl__fail('NO_PROJECT', 'No project is open');
+        var items = (args && args.items) || [], groups = {}, order = [], i, k, g;
+        for (i = 0; i < items.length; i++) {
+            k = (items[i].bins || []).join('\u0001');
+            if (!groups[k]) { groups[k] = { bins: items[i].bins || [], paths: [] }; order.push(k); }
+            groups[k].paths.push(String(items[i].path));
+        }
+        var have = cdl__allMedia(), imported = 0, already = 0, missing = [], failed = [], binsUsed = 0, arrived = [];
+        for (i = 0; i < order.length; i++) {
+            g = groups[order[i]];
+            var todo = [], j, f;
+            for (j = 0; j < g.paths.length; j++) {
+                if (have[cdl__norm(g.paths[j])]) { already++; arrived.push(have[cdl__norm(g.paths[j])]); continue; }
+                f = new File(g.paths[j]);
+                if (!f.exists) { missing.push(g.paths[j]); continue; }
+                todo.push(g.paths[j]);
+            }
+            if (!todo.length) continue;
+            var bin = g.bins.length ? cdl__bin(g.bins) : app.project.rootItem;
+            if (!bin) return cdl__fail('BIN', 'Could not make the bin "' + g.bins.join(' / ') + '"');
+            binsUsed++;
+            app.project.importFiles(todo, true, bin, false);
+            // what arrived: in the bin, or (some versions) at the top level, from where it moves into the bin
+            var now = cdl__allMedia(), kids, inBin = {}, it;
+            kids = cdl__kids(bin);
+            for (j = 0; j < kids.length; j++) { var mp = cdl__mediaPath(kids[j]); if (mp) inBin[cdl__norm(mp)] = 1; }
+            for (j = 0; j < todo.length; j++) {
+                var key = cdl__norm(todo[j]);
+                it = now[key];
+                if (!it) { failed.push(todo[j]); continue; }
+                if (!inBin[key] && bin !== app.project.rootItem) { try { it.moveBin(bin); } catch (e2) { /* stays where Premiere put it */ } }
+                have[key] = it;
+                imported++;
+                arrived.push(it);
+            }
+        }
+        // the file shown in the Project panel, ready to drag onto the timeline (versions without select() just skip it)
+        if (args && args.select && arrived.length) { for (i = 0; i < arrived.length; i++) { try { if (arrived[i].select) arrived[i].select(); } catch (e3) { /* */ } } }
+        return cdl__ok({ imported: imported, already: already, missing: missing, failed: failed, bins: binsUsed });
+    } catch (e) { return cdl__fail('IMPORT', e.message || String(e)); }
+}

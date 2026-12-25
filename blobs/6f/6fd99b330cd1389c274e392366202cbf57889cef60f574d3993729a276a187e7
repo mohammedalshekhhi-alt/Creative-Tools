@@ -1,0 +1,505 @@
+/*
+ * CreativeDownloader — the panel. Paste a link (TikTok, YouTube, Instagram, X, Snapchat… and a thousand more sites
+ * yt-dlp knows) and it downloads, Premiere-ready, into a folder beside the project, then goes straight into Premiere,
+ * in the bins Downloads › <site>. Two downloads run at a time; the rest wait their turn.
+ * The tools (yt-dlp, ffmpeg, and Deno on a Mac) are fetched once, checked, and kept in Creative Tools' user data.
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, B = root.CDL.bridge, E = B.engine(), LRI = '\u2066', PDI = '\u2069';
+  var MAX = 2, KEEP = 60, UPDATE_EVERY = 20 * 3600e3;
+
+  var S = {
+    ar: {
+      dir: 'rtl', link: 'حط رابط المقطع، ويتحمّل وينزل في بريمير', ph: 'رابط من تيك توك، يوتيوب، إنستقرام…', paste: 'الصق', go: 'حمّل',
+      hint: 'يشتغل مع يوتيوب وتيك توك وإنستقرام وX وسناب وفيسبوك، وأكثر من ألف موقع ثاني.', drop: 'افلت الرابط هنا',
+      video: 'فيديو', audio: 'صوت فقط (MP3)', premiere: 'جاهز لبريمير (لين 1080p)', best: 'أعلى جودة (لين 4K)',
+      hDest: 'وين ينزل', destProject: 'جنب ملف المشروع، في فولدر لكل موقع', destCustom: 'فولدر اخترته، فيه فولدر لكل موقع', destNoProj: 'المشروع مو محفوظ، فينزل في المستندات',
+      change: 'غيّر', backToProject: 'رجّعه جنب المشروع', pickTitle: 'وين ينزل التحميل؟',
+      toPremiere: 'ادخله بريمير', toPremiereSub: 'في bin اسمه Downloads، وتحته bin لكل موقع',
+      hList: 'التحميلات', clear: 'امسح اللي خلصت',
+      none: 'ما لقيت رابط في اللي لصقته.', emptyClip: 'ما فيه رابط منسوخ. انسخ رابط المقطع أول.', already: 'حمّلته قبل، وهذا هو.', alreadyN: 'حمّلت {n} منها قبل، وهذي هي.',
+      again: 'حمّله مرة ثانية', running: 'هذا قاعد يتحمّل الحين.',
+      queued: 'ينتظر دوره', waitTools: 'ينتظر أدوات التحميل', info: 'يجيب معلومات المقطع…', download: 'يحمّل {p}', merge: 'يركّب الصورة مع الصوت…', audioX: 'يطلّع الصوت…',
+      convert: 'يحوّله لصيغة تفتح في بريمير {p}', importing: 'يدخله بريمير…', speed: '{s}/ث', eta: 'باقي {t}',
+      inPremiere: 'في بريمير: {bins}', inFolder: 'نزل في الفولدر', inFolderNoProj: 'نزل في الفولدر. افتح مشروع، بعدين اضغط «ادخله بريمير».',
+      wasThere: 'نزل، وكان في المشروع من قبل', importFail: 'نزل، بس بريمير ما قبله: {m}', cancelled: 'وقّفته', gone: 'الملف انحذف أو انتقل من مكانه', files: '{n} ملفات',
+      stop: 'وقّف', retry: 'جرّب مرة ثانية', remove: 'شيله من القائمة', show: 'اعرضه في الفولدر', importNow: 'ادخله بريمير', openSite: 'افتح الرابط',
+      e: {
+        UNSUPPORTED: 'هذا الرابط مو لمقطع نقدر نحمّله.', LOGIN: 'الموقع يبي تسجيل دخول عشان يعطيك هذا المقطع.', PRIVATE: 'المقطع خاص، ما يشوفه إلا صاحبه أو اللي سمح لهم.',
+        GONE: 'المقطع انحذف أو ما عاد موجود.', GEO: 'المقطع مقفول في دولتك.', LIVE: 'هذا بث مباشر ما بدأ أو ما خلص. حمّله بعد ما يخلص.',
+        NET: 'ما قدرنا نوصل للموقع. تأكد من الإنترنت وجرّب مرة ثانية.', DISK: 'المساحة خلصت في الجهاز.', FOLDER: 'ما نقدر نحفظ في هذا الفولدر. غيّره وجرّب مرة ثانية.',
+        CONVERT: 'تحمّل، بس ما قدرنا نحوّله لصيغة بريمير.', ENGINE: 'أداة التحميل ما اشتغلت. جرّب مرة ثانية.', FORMAT: 'الموقع ما عطى صيغة نقدر نحمّلها لهذا المقطع.',
+        COOKIES: 'ما قدرنا نقرأ تسجيل دخولك من {b}.', OTHER: 'ما تحمّل: {m}'
+      },
+      loginHow: 'سجّل دخولك في الموقع من متصفحك، بعدين اختر المتصفح هنا ونكمل:', cookiesHow: 'اختر متصفح ثاني مسجّل فيه دخولك:',
+      cookiesWin: 'كروم على ويندوز يقفل تسجيل الدخول عن البرامج الثانية: جرّب فايرفوكس أو إيدج.',
+      withBrowser: 'بتسجيل دخولك في {b}', noBrowser: 'بدون تسجيل دخول',
+      setup: 'نجهّز أدوات التحميل لأول مرة… {p}', setupFail: 'ما قدرنا نجهّز أدوات التحميل. تأكد من الإنترنت وجرّب مرة ثانية.', setupDisk: 'المساحة خلصت، وأدوات التحميل تبي حوالي 300 ميقا.',
+      setupRetry: 'جرّب مرة ثانية', noProj: 'ما فيه مشروع مفتوح', notCEP: 'افتحه من داخل بريمير', noNode: 'هذي الأداة تشتغل داخل بريمير بس.',
+      langSwitch: 'غيّر اللغة للإنجليزي', B: 'بايت', KB: 'ك.ب', MB: 'ميقا', GB: 'جيقا'
+    },
+    en: {
+      dir: 'ltr', link: 'Paste a video’s link: it downloads and goes into Premiere', ph: 'A link from TikTok, YouTube, Instagram…', paste: 'Paste', go: 'Download',
+      hint: 'Works with YouTube, TikTok, Instagram, X, Snapchat, Facebook and over a thousand other sites.', drop: 'Drop the link here',
+      video: 'Video', audio: 'Sound only (MP3)', premiere: 'Premiere-ready (up to 1080p)', best: 'Highest quality (up to 4K)',
+      hDest: 'Where it goes', destProject: 'Beside the project file, a folder for each site', destCustom: 'A folder you chose, with a folder for each site', destNoProj: 'The project isn’t saved, so it goes in Documents',
+      change: 'Change', backToProject: 'Back beside the project', pickTitle: 'Where should downloads go?',
+      toPremiere: 'Bring into Premiere', toPremiereSub: 'In a bin called Downloads, with a bin for each site',
+      hList: 'Downloads', clear: 'Clear finished',
+      none: 'No link in what you pasted.', emptyClip: 'No link copied. Copy the video’s link first.', already: 'You downloaded this before. Here it is.', alreadyN: 'You downloaded {n} of these before. Here they are.',
+      again: 'Download again', running: 'This is downloading now.',
+      queued: 'Waiting its turn', waitTools: 'Waiting for the download tools', info: 'Getting the video’s details…', download: 'Downloading {p}', merge: 'Putting picture and sound together…', audioX: 'Taking the sound out…',
+      convert: 'Converting so Premiere opens it {p}', importing: 'Bringing it into Premiere…', speed: '{s}/s', eta: '{t} left',
+      inPremiere: 'In Premiere: {bins}', inFolder: 'Saved in the folder', inFolderNoProj: 'Saved in the folder. Open a project, then press “Bring into Premiere”.',
+      wasThere: 'Saved; it was in the project already', importFail: 'Saved, but Premiere didn’t take it: {m}', cancelled: 'Stopped', gone: 'The file was deleted or moved', files: '{n} files',
+      stop: 'Stop', retry: 'Try again', remove: 'Remove from the list', show: 'Show in folder', importNow: 'Bring into Premiere', openSite: 'Open the link',
+      e: {
+        UNSUPPORTED: 'This link isn’t to a video we can download.', LOGIN: 'The site wants you signed in for this video.', PRIVATE: 'This video is private: only its owner and the people they allow can see it.',
+        GONE: 'This video was deleted or isn’t there any more.', GEO: 'This video is blocked in your country.', LIVE: 'This is a live stream that hasn’t started or ended. Download it when it’s over.',
+        NET: 'Couldn’t reach the site. Check the internet and try again.', DISK: 'The computer is out of space.', FOLDER: 'Can’t save in this folder. Choose another and try again.',
+        CONVERT: 'Downloaded, but it couldn’t be converted for Premiere.', ENGINE: 'The download tool didn’t start. Try again.', FORMAT: 'The site gave no format we can download for this video.',
+        COOKIES: 'Couldn’t read your sign-in from {b}.', OTHER: 'Didn’t download: {m}'
+      },
+      loginHow: 'Sign in to the site in your browser, then choose that browser here and it carries on:', cookiesHow: 'Choose another browser you’re signed in with:',
+      cookiesWin: 'Chrome on Windows keeps its sign-ins from other programs: try Firefox or Edge.',
+      withBrowser: 'With your {b} sign-in', noBrowser: 'Without signing in',
+      setup: 'Getting the download tools ready for the first time… {p}', setupFail: 'Couldn’t get the download tools ready. Check the internet and try again.', setupDisk: 'The disk is full; the download tools need about 300 MB.',
+      setupRetry: 'Try again', noProj: 'No project open', notCEP: 'Open it inside Premiere', noNode: 'This tool works inside Premiere only.',
+      langSwitch: 'Switch the language to Arabic', B: 'B', KB: 'KB', MB: 'MB', GB: 'GB'
+    }
+  };
+  var BROWSERS = { chrome: 'Chrome', edge: 'Edge', firefox: 'Firefox', brave: 'Brave', safari: 'Safari' };
+  function browserList() { return B.platform === 'darwin' ? ['chrome', 'safari', 'firefox', 'edge', 'brave'] : ['firefox', 'edge', 'chrome', 'brave']; }
+
+  var lang = CT.lang() || 'ar';
+  function t(k, v) {
+    var s = k.indexOf('e.') === 0 ? (S[lang].e[k.slice(2)] || S.en.e[k.slice(2)]) : S[lang][k];
+    if (s == null) s = S.en[k]; if (s == null) return k;
+    return String(s).replace(/\{(\w+)\}/g, function (m, n) { return v && v[n] != null ? v[n] : m; });
+  }
+  function $(id) { return doc.getElementById(id); }
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function iso(s) { return lang === 'ar' ? LRI + s + PDI : s; }
+  function bytes(n) {
+    if (!(n > 0)) return '';
+    var u = ['B', 'KB', 'MB', 'GB'], i = 0;
+    while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+    return iso((i >= 2 ? n.toFixed(n < 10 ? 1 : 0) : Math.round(n)) + ' ' + t(u[i]));
+  }
+  function pct(p) { return iso(Math.round(Math.max(0, Math.min(1, p || 0)) * 100) + '%'); }
+  function clock(s) { s = Math.round(s || 0); var h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return iso((h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x); }
+
+  var cfg = (function () {
+    var s = CT.settings(); s.down = s.down || {}; var d = s.down;
+    if (d.import !== false) d.import = true;
+    if (d.kind !== 'audio') d.kind = 'video';
+    if (d.quality !== 'best') d.quality = 'premiere';
+    if (!d.folders || typeof d.folders !== 'object') d.folders = {};
+    if (!d.signin || typeof d.signin !== 'object') d.signin = {};
+    return d;
+  })();
+  function save() { CT.save(); }
+
+  // ------------------------------------------------------------------ state
+  var proj = null, seq = 0, handles = {}, setup = { state: B.hasNode ? 'idle' : 'none' }, updating = null, importing = 0;
+  var jobs = (B.hasNode ? B.readJson('history.json', []) : []) || [];
+  if (!Array.isArray(jobs)) jobs = [];
+  jobs = jobs.filter(function (j) { return j && typeof j.id === 'string' && typeof j.url === 'string' && /^(done|failed|cancelled)$/.test(j.state); });
+  jobs.forEach(function (j) { (j.files || []).forEach(function (f) { f.gone = !B.fileThere(f.path); }); });
+  function live(j) { return /^(info|download|merge|audio|convert|import)$/.test(j.state); }
+  function running() { return jobs.filter(function (j) { return live(j) && j.state !== 'import'; }); }
+  function keep() {
+    if (!B.hasNode) return;
+    B.writeJson('history.json', jobs.filter(function (j) { return /^(done|failed|cancelled)$/.test(j.state); }).slice(0, KEEP).map(function (j) {
+      return { id: j.id, url: j.url, site: j.site, kind: j.kind, quality: j.quality, state: j.state, title: j.title || '', uploader: j.uploader || '', duration: j.duration || 0,
+        width: j.width || 0, height: j.height || 0, files: (j.files || []).map(function (f) { return { path: f.path, name: f.name, size: f.size }; }), error: j.error || null, imp: j.imp || null, at: j.at };
+    }));
+  }
+  CT.busy = function () { return jobs.some(function (j) { return live(j) || j.state === 'queued'; }) || setup.state === 'running' || importing > 0; };
+
+  // ------------------------------------------------------------------ where the files go
+  function destInfo() {
+    var key = proj && proj.path ? proj.path : '', picked = key && cfg.folders[key];
+    if (picked) return { dir: picked, kind: 'custom' };
+    if (proj && proj.dir) return { dir: B.join(proj.dir, 'Downloads'), kind: 'project' };
+    if (cfg.folders[''] ) return { dir: cfg.folders[''], kind: 'custom' };
+    return { dir: B.fallbackDir(), kind: 'noproj' };
+  }
+  function siteFolder(site) { return String((site && site.name) || 'Other').replace(/[\\/:*?"<>|]+/g, '-').replace(/^[.\s]+|[.\s]+$/g, '') || 'Other'; }
+
+  function refreshProject() {
+    if (!B.inCEP) { renderContext(); renderDest(); return Promise.resolve(); }
+    return B.ensureHost().then(function () { return B.call('cdl_project'); }).then(function (r) {
+      var before = proj ? proj.path : null;
+      proj = r && r.ok ? r : null;
+      if ((proj ? proj.path : null) !== before) { renderContext(); renderDest(); }
+    });
+  }
+
+  // ------------------------------------------------------------------ the tools
+  function ensureTools() {
+    var T = B.tools();
+    if (!T) return false;
+    if (T.ready()) { if (setup.state !== 'ready') { setup = { state: 'ready' }; renderSetup(); } return true; }
+    if (setup.state === 'running') return false;
+    setup = { state: 'running', done: 0, total: 0 };
+    renderSetup(); renderAll();
+    T.setup(function (p) { setup.done = p.done; setup.total = p.total; renderSetupSoon(); }).then(function () {
+      setup = { state: 'ready' }; B.note('tools ready');
+    }, function (e) {
+      B.note('tools: ' + (e.code || '') + ' ' + e.message);
+      setup = { state: 'failed', code: e.code || 'NET' };
+    }).then(function () { renderSetup(); renderAll(); pump(); });
+    return false;
+  }
+  /**
+   * yt-dlp's new release, if there is one: only between downloads, at most every 20 hours, and asked at most once in
+   * ten minutes. When it is done the queue goes on only if something waits: calling pump() otherwise would ask again
+   * at once, a loop that never lets the panel breathe.
+   */
+  var nextCheck = 0;
+  function maybeUpdate() {
+    var T = B.tools();
+    if (!T || !T.ready() || updating || Date.now() < nextCheck || running().length || jobs.some(function (j) { return j.state === 'queued'; })) return;
+    nextCheck = Date.now() + 10 * 60e3;
+    updating = T.update(UPDATE_EVERY).then(function (r) { if (r && r.updated) B.note('yt-dlp updated'); }, function (e) { B.note('update: ' + e.message); })
+      .then(function () { updating = null; if (jobs.some(function (j) { return j.state === 'queued'; })) pump(); });
+  }
+
+  // ------------------------------------------------------------------ the queue
+  function pump() {
+    if (!B.hasNode || !ensureTools() || updating) { renderAll(); return; }
+    while (running().length < MAX) {
+      var next = null;
+      for (var i = jobs.length - 1; i >= 0; i--) if (jobs[i].state === 'queued') { next = jobs[i]; break; }
+      if (!next) break;
+      start(next);
+    }
+    if (!running().length && !jobs.some(function (j) { return j.state === 'queued'; })) maybeUpdate();
+  }
+
+  function start(j) {
+    var d = destInfo(), folder = B.join(d.dir, siteFolder(j.site));
+    j.state = 'info'; j.pct = 0; j.error = null; j.files = []; j.imp = null; j.speed = 0; j.eta = null; j.count = 0;
+    var browser = j.browser || cfg.signin[j.site.key] || null;
+    var cookies = browser ? null : B.appCookies(j.site.key, j.id);
+    var job = { id: j.id, url: j.url, kind: j.kind, quality: j.quality || 'premiere', folder: folder, cookies: cookies, browser: browser };
+    j.usedBrowser = browser;
+    B.note('start ' + j.url + ' → ' + folder + (browser ? ' with ' + browser : '') + (cookies ? ' with app sign-in' : ''));
+    renderJob(j);
+    var h = E.download(job, B.deps(), function (ev) {
+      if (ev.type === 'info') {
+        var i = ev.info || {};
+        j.count = (j.count || 0) + 1;
+        if (j.count === 1) { j.title = i.title || ''; j.uploader = i.uploader || ''; j.duration = i.duration || 0; j.width = i.width || 0; j.height = i.height || 0; }
+        j.state = 'download'; renderJob(j);
+      } else if (ev.type === 'progress') {
+        j.state = ev.phase === 'convert' ? 'convert' : 'download'; j.pct = ev.pct; j.speed = ev.speed || 0; j.eta = ev.eta; renderJobSoon(j);
+      } else if (ev.type === 'phase') { j.state = ev.phase; if (ev.phase !== 'convert') j.pct = 1; renderJob(j); }
+    });
+    handles[j.id] = h;
+    h.promise.then(function (r) {
+      var m = (r.meta && r.meta[0]) || {};                           // the file's own size and length, not what the site said
+      if (m.width && j.kind !== 'audio') { j.width = m.width; j.height = m.height; }
+      if (m.duration) j.duration = m.duration;
+      j.files = r.files.map(function (f) { return { path: f, name: B.basename(f), size: B.size(f) }; });
+      j.pct = 1;
+      if (cfg.import) return bringIn(j); else { j.state = 'done'; j.imp = { state: 'off' }; }
+    }, function (e) {
+      j.state = e.code === 'CANCELLED' ? 'cancelled' : 'failed';
+      j.error = e.code === 'CANCELLED' ? null : { code: e.code || 'OTHER', msg: String(e.message || '').slice(0, 400) };
+      if (j.error) B.note('failed ' + j.url + ': ' + j.error.code + ' ' + j.error.msg.slice(0, 200));
+      if (j.error && j.error.code === 'COOKIES' && cfg.signin[j.site.key]) { delete cfg.signin[j.site.key]; save(); }
+    }).then(function () {
+      delete handles[j.id];
+      if (cookies) B.removeFile(cookies);
+      renderJob(j); keep(); pump();
+    });
+  }
+
+  /** Into Premiere, in Downloads › <site>. */
+  function bringIn(j) {
+    var files = (j.files || []).filter(function (f) { return B.fileThere(f.path); });
+    if (!files.length) { j.state = 'done'; renderJob(j); return Promise.resolve(); }
+    j.state = 'import'; importing++; renderJob(j);
+    var bins = ['Downloads', siteFolder(j.site)];
+    return B.ensureHost().then(function () { return B.call('cdl_import', { items: files.map(function (f) { return { path: f.path, bins: bins }; }), select: true }); }).then(function (r) {
+      if (r && r.ok) j.imp = { state: r.imported ? 'in' : r.already ? 'already' : 'fail', bins: bins, msg: (r.failed && r.failed.length) ? 'failed' : '' };
+      else if (r && (r.code === 'NO_PROJECT' || r.code === 'NO_HOST')) j.imp = { state: 'noproj' };
+      else j.imp = { state: 'fail', msg: (r && (r.msg || r.code)) || '' };
+    }, function (e) { j.imp = { state: 'fail', msg: e.message }; }).then(function () {
+      importing--; j.state = 'done'; renderJob(j); keep();
+    });
+  }
+
+  function newId() { return Date.now().toString(36) + (++seq).toString(36); }
+  /** Pasted text → downloads. One already downloaded (same video, same kind) and still there: shown, and brought into Premiere again. */
+  function add(text, force) {
+    var urls = E.links(text), added = 0, seen = [], busyOne = false;
+    if (!urls.length) return { none: true };
+    urls.forEach(function (url) {
+      var key = E.sameKey(url), kind = cfg.kind, quality = kind === 'audio' ? '' : cfg.quality;
+      var same = function (j) { return E.sameKey(j.url) === key && j.kind === kind && (j.quality || '') === quality; };
+      var busy = jobs.filter(function (j) { return same(j) && (live(j) || j.state === 'queued'); })[0];
+      if (busy) { seen.push(busy); busyOne = true; return; }
+      var old = !force && jobs.filter(function (j) { return same(j) && j.state === 'done' && j.files && j.files.length && j.files.every(function (f) { return B.fileThere(f.path); }); })[0];
+      if (old) {
+        seen.push(old);
+        jobs = [old].concat(jobs.filter(function (x) { return x !== old; }));         // to the top, where it is seen
+        if (cfg.import) bringIn(old);
+        return;
+      }
+      var j = { id: newId(), url: url, site: E.siteOf(url), kind: kind, quality: quality, state: 'queued', at: Date.now(), files: [] };
+      jobs.unshift(j); added++;
+    });
+    renderAll();
+    seen.forEach(function (j) { flash(j.id); });
+    pump();
+    return { added: added, seen: seen.length, busy: busyOne, urls: urls };
+  }
+
+  function cancel(j) {
+    if (j.state === 'queued') { j.state = 'cancelled'; renderJob(j); keep(); pump(); return; }
+    var h = handles[j.id]; if (h) h.cancel();
+  }
+  function retry(j, browser) {
+    if (live(j) || j.state === 'queued') return;
+    if (browser !== undefined) { j.browser = browser || null; if (browser) cfg.signin[j.site.key] = browser; else delete cfg.signin[j.site.key]; save(); }
+    j.state = 'queued'; j.error = null; j.pct = 0; j.at = Date.now();
+    jobs = [j].concat(jobs.filter(function (x) { return x !== j; }));
+    renderAll(); pump();
+  }
+  function remove(j) { if (live(j) || j.state === 'queued') return; jobs = jobs.filter(function (x) { return x !== j; }); keep(); renderAll(); }
+
+  // ------------------------------------------------------------------ the message under the link
+  var msgT = 0, msgAction = null;
+  function say(text, bad, action) {
+    var m = $('msg'); clearTimeout(msgT);
+    if (!text) { m.hidden = true; return; }
+    $('msgText').textContent = text; m.classList.toggle('bad', !!bad); m.hidden = false;
+    msgAction = action || null;
+    $('msgAct').hidden = !action; if (action) $('msgAct').textContent = action.label;
+    msgT = setTimeout(function () { m.hidden = true; }, action ? 9000 : 5000);
+  }
+  function take(text, fromField) {
+    var r = add(text);
+    if (r.none) { say(fromField === 'clip' ? t('emptyClip') : t('none'), true); return false; }
+    if (fromField === true) $('link').value = '';
+    renderPaste();
+    if (r.added) say('');
+    else if (r.busy) say(t('running'));
+    else if (r.seen) say(r.seen > 1 ? t('alreadyN', { n: iso(r.seen) }) : t('already'), false, { label: t('again'), run: function () { add(r.urls.join(' '), true); say(''); } });
+    return true;
+  }
+
+  // ------------------------------------------------------------------ drawing
+  var ICON = {
+    stop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>',
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>',
+    folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5v10a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-7l-2-2.5h-4a2 2 0 0 0-2 2z"/></svg>',
+    video: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5.5" width="18" height="13" rx="3"/><path d="M10.2 9.4v5.2l4.4-2.6z" fill="currentColor" stroke="none"/></svg>',
+    note: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4v10.5a3.5 3.5 0 1 1-3-3.46"/><path d="M13 4c.4 2.6 2.2 4.4 5 4.6"/></svg>',
+    photo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4.5"/><circle cx="12" cy="12" r="3.6"/><circle cx="16.6" cy="7.4" r=".6" fill="currentColor"/></svg>',
+    globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5z"/></svg>',
+    sound: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 10v4M9 7v10M13 4.5v15M17 8v8M21 10.5v3"/></svg>'
+  };
+  function siteIcon(j) {
+    if (j.kind === 'audio') return ICON.sound;
+    var k = j.site && j.site.key;
+    return k === 'youtube' || k === 'vimeo' ? ICON.video : k === 'tiktok' || k === 'soundcloud' ? ICON.note : k === 'instagram' || k === 'threads' || k === 'pinterest' ? ICON.photo : ICON.globe;
+  }
+
+  function lineOf(j) {
+    switch (j.state) {
+      case 'queued': return { cls: '', text: setup.state === 'ready' ? t('queued') : t('waitTools') };
+      case 'info': return { cls: 'run', text: t('info'), wait: true };
+      case 'download': return { cls: 'run', text: t('download', { p: pct(j.pct) }), bar: j.pct, spd: [j.speed ? t('speed', { s: bytes(j.speed) }) : '', j.eta ? t('eta', { t: clock(j.eta) }) : ''].filter(Boolean).join(' · ') };
+      case 'merge': return { cls: 'run', text: t('merge'), wait: true };
+      case 'audio': return { cls: 'run', text: t('audioX'), wait: true };
+      case 'convert': return { cls: 'run', text: t('convert', { p: pct(j.pct) }), bar: j.pct };
+      case 'import': return { cls: 'run', text: t('importing'), wait: true };
+      case 'cancelled': return { cls: '', text: t('cancelled') };
+      case 'failed': {
+        var c = j.error && j.error.code || 'OTHER', b = BROWSERS[j.usedBrowser] || j.usedBrowser || '';
+        return { cls: 'bad', text: t('e.' + c, { m: (j.error && j.error.msg || '').slice(0, 160), b: b }) };
+      }
+      case 'done': {
+        if ((j.files || []).some(function (f) { return f.gone; })) return { cls: 'warn', text: t('gone') };
+        var im = j.imp || {};
+        if (im.state === 'in') return { cls: 'done', text: t('inPremiere', { bins: (im.bins || []).join(' › ') }) };
+        if (im.state === 'already') return { cls: 'done', text: t('wasThere') };
+        if (im.state === 'noproj') return { cls: 'warn', text: t('inFolderNoProj') };
+        if (im.state === 'fail') return { cls: 'warn', text: t('importFail', { m: im.msg || '' }) };
+        return { cls: 'done', text: t('inFolder') };
+      }
+    }
+    return { cls: '', text: '' };
+  }
+  function metaOf(j) {
+    var parts = [];
+    if (j.site && j.site.name) parts.push(j.site.name);
+    if (j.kind !== 'audio' && j.width && j.height) parts.push(iso(j.width + '×' + j.height));
+    if (j.duration) parts.push(clock(j.duration));
+    var size = (j.files || []).reduce(function (a, f) { return a + (f.size || 0); }, 0);
+    if (size) parts.push(bytes(size));
+    if ((j.files || []).length > 1) parts.push(t('files', { n: iso(j.files.length) }));
+    return parts.join(' · ');
+  }
+  function jobHtml(j) {
+    var L = lineOf(j), run = live(j), q = j.state === 'queued', fin = /^(done|failed|cancelled)$/.test(j.state), f0 = (j.files || [])[0];
+    var title = j.title || (f0 && f0.name) || j.url;
+    var h = '<div class="top"><span class="site" aria-hidden="true">' + siteIcon(j) + '</span>' +
+      '<span class="two"><b dir="auto" title="' + esc(j.url) + '">' + esc(title) + '</b><span class="meta" dir="auto">' + esc(metaOf(j)) + '</span></span><span class="ia">';
+    if (run || q) h += '<button class="ct-ibtn sm" type="button" data-a="stop" title="' + esc(t('stop')) + '" aria-label="' + esc(t('stop')) + '">' + ICON.stop + '</button>';
+    if (j.state === 'done' && f0 && !f0.gone) h += '<button class="ct-ibtn sm" type="button" data-a="show" title="' + esc(t('show')) + '" aria-label="' + esc(t('show')) + '">' + ICON.folder + '</button>';
+    if (fin) h += '<button class="ct-ibtn sm" type="button" data-a="remove" title="' + esc(t('remove')) + '" aria-label="' + esc(t('remove')) + '">' + ICON.x + '</button>';
+    h += '</span></div>';
+    h += '<div class="line"><span class="tx">' + esc(L.text) + '</span>' + (L.spd ? '<span class="spd">' + esc(L.spd) + '</span>' : '') + '</div>';
+    if (L.bar !== undefined || L.wait) h += '<div class="bar' + (L.wait ? ' wait' : '') + '"><i style="width:' + Math.round((L.bar || 0) * 100) + '%"></i></div>';
+    var acts = [];
+    if (j.state === 'failed' || j.state === 'cancelled') acts.push('<button class="lnk" type="button" data-a="retry">' + esc(t('retry')) + '</button>');
+    if (j.state === 'done' && j.imp && j.imp.state !== 'in' && j.imp.state !== 'already' && f0 && !f0.gone) acts.push('<button class="lnk" type="button" data-a="import">' + esc(t('importNow')) + '</button>');
+    if (j.state === 'failed' && /^(LOGIN|PRIVATE|GONE|UNSUPPORTED|GEO|COOKIES)$/.test(j.error && j.error.code)) acts.push('<button class="lnk dim" type="button" data-a="site">' + esc(t('openSite')) + '</button>');
+    if (acts.length) h += '<div class="acts">' + acts.join('') + '</div>';
+    if (j.state === 'failed' && j.error && (j.error.code === 'LOGIN' || j.error.code === 'COOKIES' || (j.error.code === 'PRIVATE' && !j.usedBrowser))) {
+      var help = j.error.code === 'COOKIES' ? t('cookiesHow') + (B.platform === 'win32' && j.usedBrowser === 'chrome' ? ' ' + t('cookiesWin') : '') : t('loginHow');
+      h += '<p class="help">' + esc(help) + '</p><div class="chips">' + browserList().map(function (b) {
+        return '<button class="chip' + (j.usedBrowser === b ? ' on' : '') + '" type="button" data-a="browser" data-b="' + b + '">' + esc(BROWSERS[b]) + '</button>';
+      }).join('') + (j.usedBrowser ? '<button class="chip" type="button" data-a="browser" data-b="">' + esc(t('noBrowser')) + '</button>' : '') + '</div>';
+    }
+    return h;
+  }
+  function li(j) {
+    var el = $('jobs').querySelector('li[data-id="' + j.id + '"]');
+    return el;
+  }
+  function renderJob(j) {
+    var el = li(j);
+    if (!el) { renderAll(); return; }
+    el.className = 'job ' + lineOf(j).cls;
+    el.innerHTML = jobHtml(j);
+  }
+  var soon = {};
+  function renderJobSoon(j) { if (soon[j.id]) return; soon[j.id] = setTimeout(function () { delete soon[j.id]; renderJob(j); }, 150); }
+  function renderAll() {
+    var ul = $('jobs'), shown = jobs.slice(0, KEEP);
+    $('listGrp').hidden = !shown.length;
+    ul.innerHTML = shown.map(function (j) { return '<li class="job ' + lineOf(j).cls + '" data-id="' + esc(j.id) + '">' + jobHtml(j) + '</li>'; }).join('');
+    $('clearBtn').hidden = !jobs.some(function (j) { return /^(done|failed|cancelled)$/.test(j.state); });
+  }
+  function flash(id) {
+    var el = $('jobs').querySelector('li[data-id="' + id + '"]'); if (!el) return;
+    el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+    try { el.scrollIntoView({ block: 'nearest' }); } catch (e) { /* */ }
+  }
+
+  var setupT = 0;
+  function renderSetupSoon() { if (setupT) return; setupT = setTimeout(function () { setupT = 0; renderSetup(); }, 200); }
+  function renderSetup() {
+    var box = $('setup'), s = setup;
+    box.hidden = !(s.state === 'running' || s.state === 'failed');
+    box.classList.toggle('bad', s.state === 'failed');
+    $('setupBar').style.width = s.state === 'running' && s.total ? Math.round(s.done / s.total * 100) + '%' : '0';
+    $('setupText').textContent = s.state === 'running' ? t('setup', { p: s.total ? pct(s.done / s.total) : '' }) : s.state === 'failed' ? (s.code === 'DISK' ? t('setupDisk') : t('setupFail')) : '';
+    $('setupRetry').hidden = s.state !== 'failed'; $('setupRetry').textContent = t('setupRetry');
+  }
+  function renderPaste() { var has = !!$('link').value.trim(); $('lPaste').textContent = has ? t('go') : t('paste'); }
+  function renderTexts() {
+    var h = doc.documentElement; h.lang = lang; h.dir = t('dir');
+    $('mark').setAttribute('aria-label', 'CreativeDownloader');
+    $('lLink').textContent = t('link'); $('link').placeholder = t('ph'); $('lHint').textContent = B.hasNode ? t('hint') : t('noNode'); $('lDrop').textContent = t('drop');
+    $('kVideo').textContent = t('video'); $('kAudio').textContent = t('audio'); $('qPremiere').textContent = t('premiere'); $('qBest').textContent = t('best');
+    $('hDest').textContent = t('hDest'); $('destBtn').textContent = t('change'); $('backBtn').textContent = t('backToProject');
+    $('lImport').textContent = t('toPremiere'); $('lImportSub').textContent = t('toPremiereSub'); $('sImport').setAttribute('aria-label', t('toPremiere'));
+    $('hList').textContent = t('hList'); $('clearBtn').textContent = t('clear');
+    var sw = $('langSwitch'); sw.setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false'); sw.setAttribute('aria-label', t('langSwitch'));
+    renderPaste(); renderOpts(); CT.wire();
+  }
+  function renderOpts() {
+    [['kindSeg', cfg.kind], ['qualSeg', cfg.quality]].forEach(function (p) {
+      Array.prototype.forEach.call($(p[0]).querySelectorAll('button'), function (b) { b.setAttribute('aria-checked', b.getAttribute('data-v') === p[1] ? 'true' : 'false'); });
+    });
+    $('qualSeg').hidden = cfg.kind === 'audio';
+    $('sImport').setAttribute('aria-checked', cfg.import ? 'true' : 'false');
+  }
+  function renderContext() {
+    $('dot').classList.toggle('off', !proj);
+    $('projName').textContent = proj ? String(proj.name || '').replace(/\.prproj$/i, '') : (B.inCEP ? t('noProj') : t('notCEP'));
+  }
+  function renderDest() {
+    var d = destInfo();
+    $('destPath').textContent = d.dir || '—'; $('destPath').title = d.dir || '';
+    $('destSub').textContent = d.kind === 'custom' ? t('destCustom') : d.kind === 'project' ? t('destProject') : t('destNoProj');
+    $('backRow').hidden = d.kind !== 'custom';
+  }
+
+  // ------------------------------------------------------------------ wiring
+  // the pasted text as it was copied, line breaks and all (a one-line box would glue several links together)
+  $('link').addEventListener('paste', function (e) {
+    var raw = e.clipboardData && e.clipboardData.getData ? e.clipboardData.getData('text') : '';
+    if (raw && E.links(raw).length) { e.preventDefault(); $('link').value = ''; take(raw, true); return; }
+    setTimeout(function () {
+      var v = $('link').value;
+      if (E.links(v).length) take(v, true);
+      else { renderPaste(); if (v.trim()) say(t('none'), true); }
+    }, 0);
+  });
+  $('link').addEventListener('input', renderPaste);
+  $('link').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if ($('link').value.trim()) take($('link').value, true); } });
+  $('pasteBtn').addEventListener('click', function () {
+    if (!B.hasNode) return;
+    var v = $('link').value.trim();
+    if (v) { take(v, true); return; }
+    B.clipboardText().then(function (txt) { take(txt || '', 'clip'); });
+  });
+  $('msgAct').addEventListener('click', function () { if (msgAction) msgAction.run(); });
+  $('kindSeg').addEventListener('click', function (e) { var b = e.target.closest('button[data-v]'); if (!b) return; cfg.kind = b.getAttribute('data-v'); save(); renderOpts(); });
+  $('qualSeg').addEventListener('click', function (e) { var b = e.target.closest('button[data-v]'); if (!b) return; cfg.quality = b.getAttribute('data-v'); save(); renderOpts(); });
+  $('sImport').addEventListener('click', function () { cfg.import = !cfg.import; save(); renderOpts(); });
+  $('destBtn').addEventListener('click', function () {
+    var d = destInfo(), f = B.pickFolder(t('pickTitle'), B.exists(d.dir) ? d.dir : B.dirname(d.dir));
+    if (!f) return;
+    cfg.folders[proj && proj.path ? proj.path : ''] = f; save(); renderDest();
+  });
+  $('backBtn').addEventListener('click', function () { delete cfg.folders[proj && proj.path ? proj.path : '']; save(); renderDest(); });
+  $('clearBtn').addEventListener('click', function () { jobs = jobs.filter(function (j) { return !/^(done|failed|cancelled)$/.test(j.state); }); keep(); renderAll(); });
+  $('setupRetry').addEventListener('click', function () { setup = { state: 'idle' }; pump(); });
+  $('jobs').addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-a]'); if (!b) return;
+    var el = b.closest('li[data-id]'), id = el && el.getAttribute('data-id'), j = jobs.filter(function (x) { return x.id === id; })[0];
+    if (!j) return;
+    var a = b.getAttribute('data-a'), f0 = (j.files || [])[0];
+    if (a === 'stop') cancel(j);
+    else if (a === 'retry') retry(j);
+    else if (a === 'remove') remove(j);
+    else if (a === 'show') { if (f0 && B.fileThere(f0.path)) B.reveal(f0.path); else { f0.gone = true; renderJob(j); keep(); } }
+    else if (a === 'import') { if (!importing || j.state === 'done') bringIn(j); }
+    else if (a === 'site') B.openBrowser(j.url);
+    else if (a === 'browser') retry(j, b.getAttribute('data-b'));
+  });
+  $('langSwitch').addEventListener('click', function () { lang = lang === 'ar' ? 'en' : 'ar'; CT.setLang(lang); renderTexts(); renderContext(); renderDest(); renderSetup(); renderAll(); });
+
+  // a link dragged in from the browser or a chat lands anywhere on the panel
+  var dragDepth = 0;
+  function hasText(e) { var ty = e.dataTransfer && e.dataTransfer.types; return ty && Array.prototype.some.call(ty, function (x) { return x === 'text/uri-list' || x === 'text/plain'; }); }
+  doc.addEventListener('dragenter', function (e) { if (!hasText(e)) return; e.preventDefault(); dragDepth++; $('dragCover').hidden = false; });
+  doc.addEventListener('dragover', function (e) { if (!hasText(e)) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; });
+  doc.addEventListener('dragleave', function () { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) $('dragCover').hidden = true; });
+  doc.addEventListener('drop', function (e) {
+    dragDepth = 0; $('dragCover').hidden = true;
+    if (!e.dataTransfer) return;
+    var txt = e.dataTransfer.getData('text/uri-list') || e.dataTransfer.getData('text/plain');
+    if (!txt) return;
+    e.preventDefault();
+    take(txt.split(/\r?\n/).filter(function (l) { return l && l.charAt(0) !== '#'; }).join(' '), false);
+  });
+  root.addEventListener('focus', function () { refreshProject(); });
+  setInterval(function () { if (doc.visibilityState !== 'hidden') refreshProject(); }, 4000);
+
+  if (!CT.lang()) CT.setLang(lang);
+  if (B.hasNode) B.clearTemp();
+  renderTexts(); renderContext(); renderDest(); renderSetup(); renderAll();
+  refreshProject().then(function () { if (B.hasNode) pump(); });
+  root.CDL.app = { add: add, jobs: function () { return jobs; }, setup: function () { return setup; }, cfg: cfg, dest: destInfo };
+})(window);

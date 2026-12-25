@@ -1,21 +1,21 @@
 {
- "version": "1.6.3",
- "date": "2026-12-23",
+ "version": "1.6.4",
+ "date": "2026-12-25",
  "notes": {
-  "ar": "CreativeEase: زر «تراجع» جنب «طبّق المنحنى» يرجّع الكيفريمات زي ما كانت قبل آخر منحنى طبّقته، وتقدر تتراجع أكثر من خطوة حتى لو رحت لأداة ثانية ورجعت. وإذا عدّلت كيفريم بيدك بعد المنحنى، ما يلمسه.",
-  "en": "CreativeEase: an Undo button beside Apply puts the keyframes back as they were before the last curve, several steps back, even after going to another tool. Keyframes you edited by hand since are left alone."
+  "ar": "CreativeSubs: الكلمات ما عاد تنقسم (مثل «خمن» تطلع كلمة وحدة)، والكلمة اللي تنقال تتلوّن وأنت تعدّل والقائمة تنزل معها. جديد: CreativeDownloader من زر التحميل جنب مناطق الأمان: حط أي رابط (تيك توك، يوتيوب، إنستقرام…) وينزل في بريمير على طول.",
+  "en": "CreativeSubs: words are no longer split (\"خمن\" comes out as one word), and while you edit, the word being said is marked and the list follows it. New: CreativeDownloader, from the download arrow beside Safe zones: paste any link (TikTok, YouTube, Instagram…) and it goes straight into Premiere."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "9b17ca0575a3b07314730aa3fe7f04c9d5272ee3b94d139d86280ee1843b7f08",
-   "s": 2345
+   "h": "aa19bf8b339d203a7074301b34d3072d818ab15259766e2da9e104716c409c3c",
+   "s": 2704
   },
   {
    "p": "index.html",
-   "h": "e3cd6a41627230ed7c14ffa9747648cb0b702f120593abceda3c838a20b69719",
-   "s": 2725
+   "h": "5f03140156935a772d362733e278955e16ae83da9e93069eaf1602e2acce12b6",
+   "s": 3101
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,8 +39,8 @@
   },
   {
    "p": "css/home.css",
-   "h": "3cc4938b7ac760f394b2f30cd8339a62c5c2f046be6e8d950d2f4b387c6104fd",
-   "s": 8513
+   "h": "7c26c37e85920191c53d8b24c4cb331e77ec22bb6c98dc66d46f2c467e12a380",
+   "s": 8534
   },
   {
    "p": "js/glyphs.js",
@@ -49,8 +49,8 @@
   },
   {
    "p": "js/home.js",
-   "h": "7550dc0e6f1fb8897f20f21fb51700a85428a987082878719c45f66990614d28",
-   "s": 19585
+   "h": "22b9d40f4b884a84ee28fa4ea0b1c0dd513e8e774bda03cfe99bb34b3d5a71be",
+   "s": 20069
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -59,8 +59,8 @@
   },
   {
    "p": "jsx/main.jsx",
-   "h": "cf1ecc08cc9f87b5bfc12b69788a25170d62b756be83066207f98c02c39af658",
-   "s": 583
+   "h": "a9fef9174f9fcc489fa36d403c3225e81fa45ae7df0b8adabcbcde6e68056e1d",
+   "s": 591
   },
   {
    "p": "licenses/flag-icons-LICENSE.txt",
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "0f30e26923e976223544fb12c06020aedff8d2a56f3bd0dd70a7b9df7e8a5caf",
+   "h": "06ede111b1ce2002db2b705ed0da8024354441f1f75b6a04f6918f04027a002b",
    "s": 44
   },
   {
@@ -241,6 +241,41 @@
    "p": "tools/cut/presets/cc_wav_mono_16k.epr",
    "h": "79362410444098bcec52660331ff496c9c9e02d7db661af8132959726ea58c02",
    "s": 27274
+  },
+  {
+   "p": "tools/down/index.html",
+   "h": "cd7d96c31c4921596833bc109f83392ece928293ddadcba41fc5094c5a6f2675",
+   "s": 4171
+  },
+  {
+   "p": "tools/down/css/app.css",
+   "h": "81a06847ea7a67d0977b41e9547bf45a26e87ab4f440884c92c09d3d25696d20",
+   "s": 8866
+  },
+  {
+   "p": "tools/down/js/app.js",
+   "h": "6fd99b330cd1389c274e392366202cbf57889cef60f574d3993729a276a187e7",
+   "s": 38582
+  },
+  {
+   "p": "tools/down/js/bridge.js",
+   "h": "3d69414eb50c1c76823a725d1c2426f0c026580715b96eada1d25bf4b895f2aa",
+   "s": 10015
+  },
+  {
+   "p": "tools/down/js/engine.js",
+   "h": "cd8990c1e0c911820e00701730fba6666dd29a71fc002873fa2b397188529ddc",
+   "s": 18600
+  },
+  {
+   "p": "tools/down/js/tools.js",
+   "h": "3bd03154f42ba8d7c2cfdb6877c87944cbd9dfb0dbd77d20b63bb8ebc1143bdc",
+   "s": 21745
+  },
+  {
+   "p": "tools/down/jsx/host.jsx",
+   "h": "624aecd6b349d960063aa0707d3f36026e6f654d907be220dd13b3191bbe60b2",
+   "s": 7480
   },
   {
    "p": "tools/drop/index.html",
@@ -1644,8 +1679,8 @@
   },
   {
    "p": "tools/subs/css/style.css",
-   "h": "e0f537c6b3436f4f7fb10dd619bd91f3d2339acc893b39e80a91b765884128d0",
-   "s": 29419
+   "h": "d712bcf935fed5cc175cfb43f37cda497b3f888365eb6838fd8877a3bd75b37b",
+   "s": 29733
   },
   {
    "p": "tools/subs/engine/worker.js",
@@ -1684,8 +1719,8 @@
   },
   {
    "p": "tools/subs/js/edit.js",
-   "h": "c9ead517d0f49d97f6d04dbe8159b4b56523c7a3e84463c6b3bbd525348e5a6d",
-   "s": 9477
+   "h": "9765dae7b8e86b7d13a7a53afde8a3867cc16c0b784c153929759cf8ba9a9e0c",
+   "s": 13695
   },
   {
    "p": "tools/subs/js/history.js",
@@ -1704,13 +1739,13 @@
   },
   {
    "p": "tools/subs/js/engine/asr.js",
-   "h": "faa44f570363b677f79c40f4b9c91cc5a2e33df9aede276cb56f1f088ab2833a",
-   "s": 4420
+   "h": "c6a3126e72c36a0d593ac62e6e8c72a95d8a577146c5ac99e31f0e0545b24829",
+   "s": 5371
   },
   {
    "p": "tools/subs/js/engine/captions.js",
-   "h": "0efbda0cd1be94e80e06088ab4aeb413a451e1ab246e36fa555cfa63f2bab034",
-   "s": 21695
+   "h": "a7a3327bae7d08abb83f635ff5dc886dc316e328d3ea8af91f67de8b8a388134",
+   "s": 22504
   },
   {
    "p": "tools/subs/js/engine/export.js",
@@ -1744,8 +1779,8 @@
   },
   {
    "p": "tools/subs/js/engine/runner.js",
-   "h": "34a5b648decb0dd191c69f77cb5147c0df4271c43755b8c3c7c1295e3b1d057c",
-   "s": 9580
+   "h": "599651c562e4ae47c2f2c8adf982071006d4334e19d8820022cab3a6fa7bc836",
+   "s": 10593
   },
   {
    "p": "tools/subs/js/engine/sfx.js",
@@ -1759,13 +1794,13 @@
   },
   {
    "p": "tools/subs/js/engine/words.js",
-   "h": "4a5f471682dc3d2d9831ac2aca41ab8c27beda2f2a1cbe32db72aa8dbbb334b2",
-   "s": 10343
+   "h": "cadeeade82d093c74234f3cd66b2902ff12d213086fd32537ea3bfe93209d7be",
+   "s": 15555
   },
   {
    "p": "tools/subs/jsx/host.jsx",
-   "h": "b2e2fc1dfd06c03e19ae521effe0f55fb31ce4a0e2c9b36488d52eb2e7d39790",
-   "s": 34747
+   "h": "3df006948acf1ec0b654f56759b1a547d1a78c2f0dc5c6405c8a5bfa1f7392b6",
+   "s": 35524
   },
   {
    "p": "tools/subs/presets/cc_wav_mono_16k.epr",

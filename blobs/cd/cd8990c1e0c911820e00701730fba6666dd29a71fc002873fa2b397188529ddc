@@ -1,0 +1,307 @@
+/*
+ * CreativeDownloader (inside Creative Tools) — the download engine. Runs yt-dlp for a link, then ffmpeg when the file
+ * would not open well in Premiere (VP9/AV1 video, Opus/Vorbis audio). Everything happens in a temporary folder of its
+ * own; only a finished, Premiere-ready file is moved into the editor's folder, under a name that never overwrites
+ * another file. The panel passes in what it needs, so the tests run it with Node and the real yt-dlp.
+ * Started from Creative Downloader's engine (extras/creative-downloader/app/engine.js): a fix in one belongs in both.
+ */
+(function (root) {
+'use strict';
+
+const SITES = [
+  { key: 'youtube', name: 'YouTube', hosts: ['youtube.com', 'youtu.be', 'youtube-nocookie.com'] },
+  { key: 'tiktok', name: 'TikTok', hosts: ['tiktok.com'] },
+  { key: 'instagram', name: 'Instagram', hosts: ['instagram.com', 'instagr.am'] },
+  { key: 'x', name: 'X', hosts: ['x.com', 'twitter.com'] },
+  { key: 'snapchat', name: 'Snapchat', hosts: ['snapchat.com'] },
+  { key: 'facebook', name: 'Facebook', hosts: ['facebook.com', 'fb.watch', 'fb.com'] },
+  { key: 'vimeo', name: 'Vimeo', hosts: ['vimeo.com'] },
+  { key: 'threads', name: 'Threads', hosts: ['threads.net', 'threads.com'] },
+  { key: 'pinterest', name: 'Pinterest', hosts: ['pinterest.com', 'pin.it'] },
+  { key: 'reddit', name: 'Reddit', hosts: ['reddit.com', 'redd.it'] },
+  { key: 'soundcloud', name: 'SoundCloud', hosts: ['soundcloud.com'] }
+];
+
+function host(url) { try { return new URL(url).hostname.toLowerCase().replace(/^www\.|^m\.|^mobile\./, ''); } catch (e) { return ''; } }
+/** The site a link belongs to: { key, name } (key 'other' for the thousand other sites yt-dlp knows). */
+function siteOf(url) {
+  const h = host(url);
+  for (const s of SITES) if (s.hosts.some(x => h === x || h.endsWith('.' + x))) return { key: s.key, name: s.name };
+  return { key: 'other', name: h || '' };
+}
+
+/**
+ * Every link in pasted text, in order, without repeats. People paste a caption with the link in it, several links on
+ * lines, or "youtu.be/…" without https://; punctuation around a link is not part of it.
+ */
+function links(text) {
+  const out = [], seen = new Set();
+  // with http(s):// anything is a link; without, only a known site with a path ("youtu.be/…", "tiktok.com/@a/video/1")
+  const re = /(https?:\/\/[^\s"'<>«»“”]+)|\b((?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s"'<>«»“”]*)/gi;
+  let m;
+  const found = [];
+  while ((m = re.exec(String(text || '')))) {
+    // links stuck together (lines pasted into a one-line box lose their breaks): each "http(s)://" starts a new one,
+    // unless it is a value inside the link ("…?u=https://…")
+    if (m[1]) m[1].split(/(?<![=?&%])(?=https?:\/\/)/i).forEach(p => found.push(p)); else found.push(m[2]);
+  }
+  for (const raw of found) {
+    let u = raw.replace(/[.,;:!?)\]}،؛؟]+$/, '');
+    if (!/^https?:\/\//i.test(u)) {
+      if (siteOf('https://' + u).key === 'other') continue;      // a bare word.word is a link only for the sites we know
+      u = 'https://' + u;
+    }
+    try { u = new URL(u).href; } catch (e) { continue; }
+    if (!seen.has(u)) { seen.add(u); out.push(u); }
+  }
+  return out;
+}
+/** The same video asked for twice: tracking parameters and the like don't make it another link. */
+function sameKey(url) {
+  try {
+    const u = new URL(url);
+    ['si', 'igsh', 'igshid', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'feature', 'is_from_webapp', 'sender_device', 'web_id', 'share_app_id', '_r', '_t', 'fbclid', 'ref', 's'].forEach(k => u.searchParams.delete(k));
+    u.hash = ''; u.hostname = u.hostname.replace(/^www\.|^m\./, '');
+    return u.href.replace(/\/$/, '');
+  } catch (e) { return url; }
+}
+
+/*
+ * What to ask yt-dlp for.
+ *  video, quality 'premiere': the highest resolution up to 1080 on the short side (so a 1080×1920 reel counts as 1080),
+ *    H.264 and AAC first at the same resolution — what Premiere opens without trouble.
+ *  video, quality 'best': the highest resolution there is (4K is VP9/AV1 on YouTube; converted after).
+ *  audio: the best audio, as MP3.
+ */
+function formatArgs(job) {
+  if (job.kind === 'audio') return ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '0'];
+  const sort = job.quality === 'best' ? 'res,vcodec:h264,acodec:m4a' : 'res:1080,vcodec:h264,acodec:m4a';
+  return ['-f', 'bv*+ba/b', '-S', sort, '--merge-output-format', 'mp4'];
+}
+
+/** yt-dlp's command line for a job. o: { ffmpegDir, js ("deno:<path>" | "node:<path>"), tempDir, cookies, browser } */
+function ytArgs(job, o) {
+  const a = [
+    '--ignore-config', '--no-colors', '--newline', '--no-mtime', '--no-playlist', '--playlist-items', '1:50',
+    '--encoding', 'utf-8', '--windows-filenames', '--trim-filenames', '150',
+    '--ffmpeg-location', o.ffmpegDir,
+    '-P', o.tempDir, '-o', '%(id)s/%(title).100B.%(ext)s',          // each item in its own folder: two titles alike never meet
+    '--retries', '5', '--fragment-retries', '10', '--socket-timeout', '30',
+    '--progress-template', 'download:CDLP %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s %(progress.speed)s %(progress.eta)s %(info.format_id)s %(progress.fragment_index)s %(progress.fragment_count)s',
+    // JSON with \u escapes: a title in Arabic arrives intact whatever the console's code page
+    '--print', 'before_dl:CDLI %(.{id,title,extractor_key,webpage_url,thumbnail,duration,width,height,uploader,playlist_index,n_entries})j',
+    '--print', 'before_dl:CDLR %(requested_formats.:.{format_id,filesize,filesize_approx})j',
+    '--print', 'after_move:CDLF %(filepath)j',
+    '--no-simulate', '--no-quiet', '--progress'          // --print turns quiet mode on; the messages and the bar are needed
+  ].concat(formatArgs(job));
+  if (o.js) a.push('--no-js-runtimes', '--js-runtimes', o.js);
+  if (o.cookies) a.push('--cookies', o.cookies);
+  else if (o.browser) a.push('--cookies-from-browser', o.browser);
+  a.push('--', job.url);
+  return a;
+}
+
+function num(s) { const n = Number(s); return s !== 'NA' && s !== 'None' && isFinite(n) ? n : null; }
+function json(s) { try { return JSON.parse(s); } catch (e) { return null; } }
+/** One line of yt-dlp's output → what it means for the panel, or null. */
+function parseLine(line) {
+  line = String(line).replace(/\r$/, '');
+  let m = /^CDLP (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)(?: (\S+))?(?: (\S+) (\S+))?/.exec(line);
+  if (m) return { type: 'progress', status: m[1], done: num(m[2]), total: num(m[3]) || num(m[4]), speed: num(m[5]), eta: num(m[6]), format: m[7] && m[7] !== 'NA' ? m[7] : null, frag: num(m[8]), frags: num(m[9]) };
+  if (line.startsWith('CDLI ')) { const v = json(line.slice(5)); return v ? { type: 'info', info: v } : null; }
+  if (line.startsWith('CDLR ')) { const v = json(line.slice(5)); return { type: 'parts', parts: Array.isArray(v) ? v : null }; }
+  if (line.startsWith('CDLF ')) { const v = json(line.slice(5)); return typeof v === 'string' ? { type: 'file', file: v } : null; }
+  if (/^\[Merger\]|^\[VideoRemuxer\]|^\[FixupM3u8\]|^\[FixupM4a\]/.test(line)) return { type: 'phase', phase: 'merge' };
+  if (/^\[ExtractAudio\]/.test(line)) return { type: 'phase', phase: 'audio' };
+  if (/^\[download\] Destination:/.test(line)) return { type: 'part' };
+  if (/^ERROR:/.test(line)) return { type: 'error', text: line.replace(/^ERROR:\s*/, '') };
+  if (/^WARNING:/.test(line)) return { type: 'warning', text: line.replace(/^WARNING:\s*/, '') };
+  return null;
+}
+
+/** yt-dlp's error, in a word the panel can explain. */
+function errorCode(text) {
+  const t = String(text || '');
+  // the editor's browser sign-in could not be read (Chrome on Windows locks its cookies; a browser not installed)
+  if (/cookies? (database|file)|could not find .* cookies|Failed to decrypt|DPAPI|Could not copy .*cookie|unsupported browser|keyring|Safe Storage|cookies from browser/i.test(t)) return 'COOKIES';
+  if (/No space left|Errno 28|disk full/i.test(t)) return 'DISK';
+  if (/Permission denied|Errno 13|Access is denied|WinError 5\b/i.test(t)) return 'FOLDER';
+  if (/Unsupported URL|is not a valid URL|no suitable extractor/i.test(t)) return 'UNSUPPORTED';
+  if (/login required|log in|sign in|Sign in to confirm|cookies|rate-limit reached|requires authentication|account|age-restricted|confirm your age|inappropriate for some users/i.test(t)) return 'LOGIN';
+  if (/private/i.test(t)) return 'PRIVATE';
+  if (/available in your (country|region)|geo.?restrict|blocked it in your country/i.test(t)) return 'GEO';
+  if (/live event will begin|Premieres in|is live|live stream/i.test(t)) return 'LIVE';
+  if (/Video unavailable|has been removed|no longer available|not available|does not exist|HTTP Error 404|Not Found|deleted|terminated/i.test(t)) return 'GONE';
+  if (/getaddrinfo|Name or service not known|No address associated|timed out|Connection (refused|reset|aborted)|Network is unreachable|Temporary failure|Failed to establish|SSL|EOF occurred|IncompleteRead|HTTP Error 5\d\d|Unable to download webpage/i.test(t)) return 'NET';
+  if (/Requested format is not available|No video formats found/i.test(t)) return 'FORMAT';
+  return 'OTHER';
+}
+
+/** What ffmpeg must do so Premiere opens the file well: null when nothing. */
+function convertPlan(probe, kind) {
+  if (kind === 'audio' || !probe) return null;
+  const v = (probe.video || '').toLowerCase(), a = (probe.audio || '').toLowerCase();
+  const video = !!v && !/^(h264|hevc)$/.test(v), audio = !!a && !/^(aac|mp3)$/.test(a), box = probe.container !== 'mp4';
+  if (!video && !audio && !box) return null;
+  return { video, audio };
+}
+function ffArgs(input, output, plan) {
+  const a = ['-hide_banner', '-nostdin', '-y', '-i', input, '-map', '0:v:0?', '-map', '0:a:0?'];
+  a.push.apply(a, plan.video ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p'] : ['-c:v', 'copy']);
+  a.push.apply(a, plan.audio ? ['-c:a', 'aac', '-b:a', '192k'] : ['-c:a', 'copy']);
+  a.push('-movflags', '+faststart', '-progress', 'pipe:1', '-nostats', output);
+  return a;
+}
+
+/** A file name not taken in that folder: "name.mp4", then "name (2).mp4", … */
+function freeName(fs, path, dir, base) {
+  const ext = path.extname(base), stem = base.slice(0, base.length - ext.length) || 'video';
+  let n = 1, name = stem + ext;
+  while (fs.existsSync(path.join(dir, name))) name = stem + ' (' + (++n) + ')' + ext;
+  return path.join(dir, name);
+}
+/** Moves a finished file into place; a copy when it crosses disks. */
+function moveInto(fs, path, file, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const dest = freeName(fs, path, dir, path.basename(file));
+  try { fs.renameSync(file, dest); } catch (e) {
+    if (e.code !== 'EXDEV') throw e;
+    fs.copyFileSync(file, dest); fs.unlinkSync(file);
+  }
+  return dest;
+}
+
+/**
+ * Downloads one link. deps: { cp, fs, path, process, ytdlp, ffmpeg, ffprobe, ffmpegDir, js, env, platform, tempRoot }.
+ * on(event): { type: 'info'|'progress'|'phase'|'file'|'warning' , … }. Returns { promise, cancel }; the promise
+ * resolves to { files: [path…], info } or rejects with an Error carrying .code (see errorCode) or 'CANCELLED'.
+ */
+function download(job, deps, on) {
+  const { cp, fs, path } = deps;
+  on = on || function () {};
+  const temp = path.join(deps.tempRoot, 'job-' + job.id);
+  let child = null, cancelled = false, lastError = '', warn = [];
+  fs.rmSync(temp, { recursive: true, force: true }); fs.mkdirSync(temp, { recursive: true });
+
+  function kill(p) {
+    if (!p || p.exitCode !== null) return;
+    try {
+      if (deps.platform === 'win32') cp.spawn('taskkill', ['/PID', String(p.pid), '/T', '/F'], { windowsHide: true });
+      else (deps.process || process).kill(-p.pid, 'SIGKILL');
+    } catch (e) { try { p.kill('SIGKILL'); } catch (e2) { /* gone */ } }
+  }
+  function spawn(exe, args, env) {
+    return cp.spawn(exe, args, { cwd: temp, env, windowsHide: true, detached: deps.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] });
+  }
+  function lines(stream, fn) {
+    let buf = '';
+    stream.setEncoding('utf8');
+    stream.on('data', d => { buf += d; const ls = buf.split(/\r?\n|\r/); buf = ls.pop(); ls.forEach(fn); });
+    stream.on('end', () => { if (buf) fn(buf); });
+  }
+  function fail(code, msg) { const e = new Error(msg || code); e.code = code; return e; }
+
+  function ytdlp() {
+    return new Promise((resolve, reject) => {
+      const env = Object.assign({}, deps.env, { PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' });
+      const files = [], info = [];
+      let parts = null, part = -1, partDone = [], high = 0;
+      child = spawn(deps.ytdlp, ytArgs(job, { ffmpegDir: deps.ffmpegDir, js: deps.js, tempDir: temp, cookies: job.cookies, browser: job.browser }), env);
+      const handle = line => {
+        const r = parseLine(line); if (!r) return;
+        if (r.type === 'info') { info.push(r.info); parts = null; part = -1; partDone = []; high = 0; on({ type: 'info', info: r.info }); }
+        else if (r.type === 'parts') parts = r.parts;
+        else if (r.type === 'part') part++;
+        else if (r.type === 'progress') {
+          // one bar for the video and its sound: each part weighs what it weighs, when the sizes are known
+          const n = parts && parts.length ? parts.length : 1, byId = parts && r.format ? parts.findIndex(p => p.format_id === r.format) : -1;
+          const i = byId >= 0 ? byId : Math.max(0, Math.min(n - 1, part));
+          const sizes = parts ? parts.map(p => p.filesize || p.filesize_approx || 0) : [];
+          const known = sizes.length === n && sizes.every(s => s > 0);
+          if (r.status === 'finished') partDone[i] = true;
+          // in pieces (HLS, DASH) the size is re-estimated all the time: the count of pieces is steadier
+          let f = r.frags ? Math.min(1, (r.frag || 0) / r.frags) : r.total ? Math.min(1, r.done / r.total) : 0;
+          if (r.status === 'finished') f = 1;
+          const pct = Math.min(1, known ? (sizes.slice(0, i).reduce((x, y) => x + y, 0) + f * sizes[i]) / sizes.reduce((x, y) => x + y, 0) : (i + f) / n);
+          high = Math.max(high, pct);                                     // the bar never goes back
+          on({ type: 'progress', phase: 'download', pct: high, speed: r.speed, eta: r.eta, done: r.done, total: r.total, entry: info.length });
+        }
+        else if (r.type === 'phase') on({ type: 'phase', phase: r.phase });
+        else if (r.type === 'file') files.push(r.file);
+        else if (r.type === 'error') lastError = r.text;
+        else if (r.type === 'warning') { warn.push(r.text); on({ type: 'warning', text: r.text }); }
+      };
+      lines(child.stdout, handle); lines(child.stderr, handle);
+      child.on('error', e => reject(fail('ENGINE', e.message)));
+      child.on('close', code => {
+        child = null;
+        if (cancelled) return reject(fail('CANCELLED'));
+        if (files.length && (code === 0 || code === 101 || code === 1)) return resolve({ files, info });   // 1: some entries of a list failed
+        reject(fail(errorCode(lastError), lastError || ('yt-dlp ' + code)));
+      });
+    });
+  }
+
+  function probe(file) {
+    return new Promise(resolve => {
+      const p = cp.spawn(deps.ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name,width,height:format=format_name,duration', '-of', 'json', file], { windowsHide: true });
+      let out = ''; p.stdout.setEncoding('utf8'); p.stdout.on('data', d => { out += d; });
+      p.on('error', () => resolve(null));
+      p.on('close', () => {
+        const j = json(out); if (!j) return resolve(null);
+        const s = j.streams || [], v = s.find(x => x.codec_type === 'video' && x.codec_name !== 'mjpeg' && x.codec_name !== 'png'), a = s.find(x => x.codec_type === 'audio');
+        const fmt = (j.format && j.format.format_name) || '';
+        resolve({ width: v && v.width || 0, height: v && v.height || 0, duration: Number(j.format && j.format.duration) || 0, video: v ? v.codec_name : '', audio: a ? a.codec_name : '', container: /mp4|mov/.test(fmt) && /\.mp4$/i.test(file) ? 'mp4' : fmt });
+      });
+    });
+  }
+  function convert(file, plan, duration) {
+    return new Promise((resolve, reject) => {
+      const out = file.replace(/\.[^.\\/]+$/, '') + '.creative.mp4';
+      on({ type: 'phase', phase: 'convert' });
+      child = spawn(deps.ffmpeg, ffArgs(file, out, plan), deps.env);
+      let err = '';
+      lines(child.stdout, l => {
+        const m = /^out_time_(?:us|ms)=(\d+)/.exec(l);
+        if (m && duration) on({ type: 'progress', phase: 'convert', pct: Math.min(1, Number(m[1]) / 1e6 / duration) });
+      });
+      lines(child.stderr, l => { err = (err + '\n' + l).slice(-3000); });
+      child.on('error', e => reject(fail('ENGINE', e.message)));
+      child.on('close', code => {
+        child = null;
+        if (cancelled) return reject(fail('CANCELLED'));
+        if (code !== 0) return reject(fail(/No space left/i.test(err) ? 'DISK' : 'CONVERT', err.trim().split('\n').pop()));
+        fs.unlinkSync(file);
+        const final = file.replace(/\.[^.\\/]+$/, '') + '.mp4';
+        fs.renameSync(out, final);
+        resolve(final);
+      });
+    });
+  }
+
+  const promise = (async () => {
+    try {
+      const r = await ytdlp();
+      const done = [], meta = [];
+      for (let i = 0; i < r.files.length; i++) {
+        let f = r.files[i];
+        if (!fs.existsSync(f)) continue;
+        const pr = await probe(f), plan = convertPlan(pr, job.kind);
+        if (plan) f = await convert(f, plan, (pr && pr.duration) || (r.info[i] || r.info[0] || {}).duration || 0);
+        meta.push(pr ? { width: pr.width, height: pr.height, duration: pr.duration } : {});
+        try { done.push(moveInto(fs, path, f, job.folder)); }
+        catch (e) { throw fail(e.code === 'ENOSPC' ? 'DISK' : /^(EACCES|EPERM|ENOTDIR|EROFS|EEXIST|ENOENT)$/.test(e.code) ? 'FOLDER' : 'OTHER', e.message); }
+      }
+      if (!done.length) throw fail('OTHER', 'yt-dlp finished without a file');
+      return { files: done, meta, info: r.info, warnings: warn };
+    } finally {
+      try { fs.rmSync(temp, { recursive: true, force: true }); } catch (e) { /* a file still held by a stopped process: cleared on the next start */ }
+    }
+  })();
+  return { promise, cancel() { cancelled = true; kill(child); } };
+}
+
+const api = { SITES, siteOf, links, sameKey, formatArgs, ytArgs, parseLine, errorCode, convertPlan, ffArgs, freeName, moveInto, download };
+if (typeof module === 'object' && module && module.exports) module.exports = api;
+else root.CDL_ENGINE = api;
+})(typeof window !== 'undefined' ? window : this);

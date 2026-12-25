@@ -1,0 +1,176 @@
+/*
+ * CreativeDownloader — bridge to Premiere (CSInterface) and to the computer (Node, CEP mixed context).
+ * A browser preview can install its own window.CDL.bridge before this file runs.
+ */
+(function (root) {
+  'use strict';
+  root.CDL = root.CDL || {};
+  if (root.CDL.bridge) return;
+
+  var inCEP = !!root.__adobe_cep__;
+  var cs = inCEP ? new CSInterface() : null;
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var node = null;
+  try {
+    if (req) {
+      var proc = root.process || req('process');
+      node = { fs: req('fs'), path: req('path'), os: req('os'), http: req('http'), https: req('https'), cp: req('child_process'), crypto: req('crypto'), zlib: req('zlib'),
+        Buffer: req('buffer').Buffer, process: proc, platform: proc.platform, arch: proc.arch, env: proc.env || {} };
+      node.home = node.os.homedir();
+    }
+  } catch (e) { node = null; }
+
+  var log = [];
+  function note(line) { log.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (log.length > 400) log.shift(); }
+
+  function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+  function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+
+  function call(fn, arg) {
+    if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+    var t0 = Date.now();
+    return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+      var out;
+      try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+      if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+      return out;
+    });
+  }
+
+  // inside Creative Tools this tool lives in tools/down/
+  function extDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) + '/tools/down' : '.'; }
+  function appDir() { return cs ? cs.getSystemPath(SystemPath.EXTENSION) : '.'; }
+
+  /** Loads host.jsx if Premiere has not (an update may have added this tool after Premiere started). */
+  function ensureHost() {
+    if (!cs) return Promise.resolve(false);
+    return evalRaw('typeof cdl_ping').then(function (t) {
+      if (t === 'function') return true;
+      var p = (extDir() + '/jsx/host.jsx').replace(/\\/g, '/');
+      return evalRaw('$.evalFile(' + literal(p) + ')').then(function () {
+        return evalRaw('typeof cdl_ping').then(function (t2) { return t2 === 'function'; });
+      });
+    });
+  }
+
+  function mkdir(d) { try { node.fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } return d; }
+  /** <user data>/CreativeTools/downloader: bin/ (the tools), temp/, history.json. */
+  function dataDir() {
+    if (!node) return '';
+    var base = cs ? cs.getSystemPath(SystemPath.USER_DATA) : node.home;
+    return mkdir(node.path.join(base, 'CreativeTools', 'downloader'));
+  }
+
+  var tl = null, eng = null;
+  /** The download tools (fetched once), made once per page. */
+  function tools() {
+    if (tl) return tl;
+    if (!node || !root.CDL_TOOLS) return null;
+    // Creative Tools already carries Node for its speech engine on Windows: yt-dlp's JavaScript runtime
+    var nodeExe = node.platform === 'win32' ? node.path.join(appDir(), 'tools', 'subs', 'engine', 'win', 'node.exe') : null;
+    tl = root.CDL_TOOLS.create({ fs: node.fs, path: node.path, https: node.https, crypto: node.crypto, zlib: node.zlib, Buffer: node.Buffer,
+      platform: node.platform, arch: node.arch, binDir: node.path.join(dataDir(), 'bin'), runtime: nodeExe, log: note });
+    return tl;
+  }
+  function engine() { return root.CDL_ENGINE || null; }
+  /** What engine.download needs from this computer. */
+  function deps() {
+    var t = tools(), P = t.paths;
+    return { cp: node.cp, fs: node.fs, path: node.path, process: node.process, ytdlp: P.ytdlp, ffmpeg: P.ffmpeg, ffprobe: P.ffprobe, ffmpegDir: P.ffmpegDir,
+      js: t.runtime(), env: node.env, platform: node.platform, tempRoot: mkdir(node.path.join(dataDir(), 'temp')) };
+  }
+  function clearTemp() { try { node.fs.rmSync(node.path.join(dataDir(), 'temp'), { recursive: true, force: true }); } catch (e) { /* in use: next time */ } }
+
+  function readJson(name, dflt) { try { return JSON.parse(node.fs.readFileSync(node.path.join(dataDir(), name), 'utf8')); } catch (e) { return dflt; } }
+  function writeJson(name, v) {
+    try { var f = node.path.join(dataDir(), name); node.fs.writeFileSync(f + '.part', JSON.stringify(v)); node.fs.renameSync(f + '.part', f); return true; }
+    catch (e) { note('write ' + name + ': ' + e.message); return false; }
+  }
+
+  /** Where downloads go when the project is not saved yet: Documents/Creative Downloads. */
+  function fallbackDir() {
+    if (!node) return '';
+    var docs = node.path.join(node.home, 'Documents');
+    try { if (!node.fs.statSync(docs).isDirectory()) docs = node.home; } catch (e) { docs = node.home; }
+    return node.path.join(docs, 'Creative Downloads');
+  }
+  function exists(p) { try { return !!p && node.fs.statSync(p).isDirectory(); } catch (e) { return false; } }
+  function fileThere(p) { try { return !!p && node.fs.statSync(p).isFile(); } catch (e) { return false; } }
+
+  function pickFolder(title, start) {
+    try {
+      var api = root.cep && root.cep.fs;
+      if (!api) return null;
+      var r = api.showOpenDialogEx ? api.showOpenDialogEx(false, true, title, start || '') : api.showOpenDialog(false, true, title, start || '');
+      if (!r || r.err) return null;
+      return Array.isArray(r.data) ? (r.data.length ? r.data[0] : null) : (r.data || null);
+    } catch (e) { note('pickFolder: ' + e.message); return null; }
+  }
+  /** Opens a folder (or shows a file in its folder) in Explorer / Finder. */
+  function reveal(p) {
+    if (!node || !p) return;
+    try {
+      var isDir = exists(p);
+      if (node.platform === 'win32') node.cp.spawn('explorer.exe', isDir ? [p] : ['/select,' + p], { detached: true });
+      else node.cp.spawn('open', isDir ? [p] : ['-R', p], { detached: true });
+    } catch (e) { note('reveal: ' + e.message); }
+  }
+  function openBrowser(url) {
+    if (!/^https?:\/\//i.test(String(url))) return false;
+    try { if (cs && cs.openURLInDefaultBrowser) { cs.openURLInDefaultBrowser(url); return true; } } catch (e) { note('openURL: ' + e.message); }
+    try { if (root.cep && root.cep.util && root.cep.util.openURLInDefaultBrowser) { root.cep.util.openURLInDefaultBrowser(url); return true; } } catch (e) { /* next */ }
+    return false;
+  }
+  /** Free space on the disk that holds `p`, in bytes, or -1 when this Node cannot tell. */
+  function freeSpace(p) {
+    try {
+      if (!node.fs.statfsSync) return -1;
+      var d = p; while (d && !exists(d)) { var up = node.path.dirname(d); if (up === d) break; d = up; }
+      var s = node.fs.statfsSync(d);
+      return s.bavail * s.bsize;
+    } catch (e) { return -1; }
+  }
+
+  /** The clipboard's text: the panel's own clipboard access, else the computer's (pbpaste / PowerShell). */
+  function clipboardText() {
+    var nav = root.navigator && root.navigator.clipboard;
+    var first = nav && nav.readText ? nav.readText().catch(function () { return ''; }) : Promise.resolve('');
+    return first.then(function (t) {
+      if (t || !node) return t || '';
+      return new Promise(function (resolve) {
+        var exe = node.platform === 'win32' ? 'powershell.exe' : node.platform === 'darwin' ? 'pbpaste' : null;
+        if (!exe) return resolve('');
+        var args = node.platform === 'win32' ? ['-NoProfile', '-NonInteractive', '-Command', '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-Clipboard -Raw'] : [];
+        node.cp.execFile(exe, args, { encoding: 'utf8', timeout: 4000, windowsHide: true, maxBuffer: 1 << 20 }, function (err, out) { resolve(err ? '' : String(out || '')); });
+      });
+    });
+  }
+
+  /**
+   * A sign-in the editor already made in the Creative Downloader program on this computer (its cookies/<site>.txt),
+   * copied for one download (yt-dlp writes back into the file it reads). → the copy's path, or null.
+   */
+  function appCookies(siteKey, jobId) {
+    if (!node || !/^[a-z]+$/.test(String(siteKey))) return null;
+    var base = node.platform === 'win32' ? (node.env.APPDATA || node.path.join(node.home, 'AppData', 'Roaming')) : node.path.join(node.home, 'Library', 'Application Support');
+    var f = node.path.join(base, 'Creative Downloader', 'cookies', siteKey + '.txt');
+    if (!fileThere(f)) return null;
+    try {
+      var copy = node.path.join(mkdir(node.path.join(dataDir(), 'temp')), 'cookies-' + jobId + '.txt');
+      node.fs.copyFileSync(f, copy);
+      return copy;
+    } catch (e) { note('cookies: ' + e.message); return null; }
+  }
+  function removeFile(p) { try { if (p) node.fs.unlinkSync(p); } catch (e) { /* gone */ } }
+  function size(p) { try { return node.fs.statSync(p).size; } catch (e) { return 0; } }
+
+  root.CDL.bridge = {
+    inCEP: inCEP, hasNode: !!node, platform: node ? node.platform : '', call: call, ensureHost: ensureHost, tools: tools, engine: engine, deps: deps, clearTemp: clearTemp,
+    readJson: readJson, writeJson: writeJson, fallbackDir: fallbackDir, exists: function (p) { return !!node && exists(p); }, fileThere: function (p) { return !!node && fileThere(p); },
+    pickFolder: pickFolder, reveal: reveal, openBrowser: openBrowser, freeSpace: freeSpace, clipboardText: clipboardText, appCookies: appCookies, removeFile: removeFile, size: size,
+    join: function () { return node ? node.path.join.apply(node.path, arguments) : Array.prototype.join.call(arguments, '/'); },
+    dirname: function (p) { return node ? node.path.dirname(p) : String(p).replace(/[\\/][^\\/]*$/, ''); },
+    basename: function (p) { return node ? node.path.basename(p) : String(p).replace(/^.*[\\/]/, ''); },
+    log: log, note: note
+  };
+})(window);

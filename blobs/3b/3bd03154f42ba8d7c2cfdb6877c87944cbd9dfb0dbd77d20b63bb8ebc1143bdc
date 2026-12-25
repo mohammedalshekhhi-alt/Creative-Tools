@@ -1,0 +1,350 @@
+/*
+ * CreativeDownloader — its download tools, fetched once from their own releases on GitHub into
+ * <user data>/CreativeTools/downloader/bin, each checked against its checksum before it is ever used:
+ *   Windows  yt-dlp.exe (SHA2-256SUMS) · ffmpeg + ffprobe, win64 GPL shared build of yt-dlp/FFmpeg-Builds (checksums.sha256)
+ *            · yt-dlp's JavaScript runtime is the node.exe Creative Tools already has (tools/subs/engine/win)
+ *   macOS    yt-dlp_macos (SHA2-256SUMS) · ffmpeg + ffprobe from eugeneware/ffmpeg-static b6.1.1, which publishes no
+ *            checksums, so theirs are written here · Deno, the JavaScript runtime (its .sha256sum)
+ * yt-dlp is kept current (the sites change often, and yt-dlp follows them within days); the others stay as they are.
+ * Runs in the panel's Node (CEP 11: Node 15), with Node's own https: no fetch, no zip library.
+ */
+(function (root) {
+  'use strict';
+
+  var GH = 'https://github.com/';
+  var YT = GH + 'yt-dlp/yt-dlp/releases/latest/download/';
+  var FF_WIN = GH + 'yt-dlp/FFmpeg-Builds/releases/download/latest/';
+  var FF_MAC = GH + 'eugeneware/ffmpeg-static/releases/download/b6.1.1/';
+  var DENO = GH + 'denoland/deno/releases/latest/download/';
+  var FF_MAC_SHA = {
+    'ffmpeg-darwin-arm64.gz': '8923876afa8db5585022d7860ec7e589af192f441c56793971276d450ed3bbfa',
+    'ffprobe-darwin-arm64.gz': 'd986a8ec7b030899fe66a8a288ed809a3543338705a3ce178cfb85869c5d80be',
+    'ffmpeg-darwin-x64.gz': '929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106',
+    'ffprobe-darwin-x64.gz': 'd4da574d6e2e197bd259b47d69cf262df9e312af24ad960444f6d806d3d4c186'
+  };
+
+  /**
+   * What to fetch on this computer: [{ key, url, sums | sha, name, as: 'file'|'gz'|'zip', pick, size }] and where the
+   * tools end up. `pick(entryName)` → the file name to keep from a zip, or null.
+   */
+  function plan(platform, arch) {
+    if (platform === 'win32') {
+      return {
+        exe: function (n) { return n + '.exe'; },
+        items: [
+          { key: 'ytdlp', url: YT + 'yt-dlp.exe', sums: YT + 'SHA2-256SUMS', name: 'yt-dlp.exe', as: 'file', out: 'yt-dlp.exe', size: 18e6 },
+          { key: 'ffmpeg', url: FF_WIN + 'ffmpeg-master-latest-win64-gpl-shared.zip', sums: FF_WIN + 'checksums.sha256', name: 'ffmpeg-master-latest-win64-gpl-shared.zip',
+            as: 'zip', dir: 'ffmpeg', size: 95e6,
+            pick: function (n) { var m = /(?:^|\/)bin\/([^/]+\.(?:exe|dll))$/i.exec(n); return m && !/^ffplay/i.test(m[1]) ? m[1] : null; },
+            needs: ['ffmpeg.exe', 'ffprobe.exe'] }
+        ]
+      };
+    }
+    if (platform === 'darwin') {
+      var a = arch === 'arm64' ? 'arm64' : 'x64', d = arch === 'arm64' ? 'aarch64' : 'x86_64';
+      return {
+        exe: function (n) { return n; },
+        items: [
+          { key: 'ytdlp', url: YT + 'yt-dlp_macos', sums: YT + 'SHA2-256SUMS', name: 'yt-dlp_macos', as: 'file', out: 'yt-dlp', size: 36e6 },
+          { key: 'ffmpeg', url: FF_MAC + 'ffmpeg-darwin-' + a + '.gz', sha: FF_MAC_SHA['ffmpeg-darwin-' + a + '.gz'], as: 'gz', dir: 'ffmpeg', out: 'ffmpeg', size: 22e6 },
+          { key: 'ffprobe', url: FF_MAC + 'ffprobe-darwin-' + a + '.gz', sha: FF_MAC_SHA['ffprobe-darwin-' + a + '.gz'], as: 'gz', dir: 'ffmpeg', out: 'ffprobe', size: 22e6 },
+          { key: 'deno', url: DENO + 'deno-' + d + '-apple-darwin.zip', sums: DENO + 'deno-' + d + '-apple-darwin.zip.sha256sum', name: 'deno-' + d + '-apple-darwin.zip',
+            as: 'zip', dir: 'deno', size: 42e6, pick: function (n) { return n === 'deno' ? 'deno' : null; }, needs: ['deno'] }
+        ]
+      };
+    }
+    return null;
+  }
+
+  /** The checksum for `name` in a checksum file ("<hash>  <name>" lines), or the only one there. */
+  function hashOf(text, name) {
+    var lines = String(text || '').split(/\r?\n/), only = null, count = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var m = /\b([0-9a-fA-F]{64})\b/.exec(lines[i]);
+      if (!m) continue;
+      count++; only = m[1];
+      var rest = lines[i].replace(m[1], '').replace(/^[\s*]+|\s+$/g, '');
+      if (rest === name || rest.split(/[\\/\s*]+/).pop() === name) return m[1].toLowerCase();
+    }
+    if (count === 1) return only.toLowerCase();
+    var e = new Error('no checksum for ' + name); e.code = 'NET'; throw e;
+  }
+
+  /**
+   * o: { fs, path, https, http (tests), crypto, zlib, platform, arch, binDir, runtime: path of a JavaScript runtime
+   *      already on this computer or null, plan (tests), log }
+   */
+  function create(o) {
+    var fs = o.fs, path = o.path, bin = o.binDir, log = o.log || function () {};
+    var P = o.plan || plan(o.platform, o.arch);
+    var exe = P ? P.exe : function (n) { return n; };
+    var paths = {
+      bin: bin,
+      ytdlp: path.join(bin, exe('yt-dlp')),
+      ffmpegDir: path.join(bin, 'ffmpeg'),
+      ffmpeg: path.join(bin, 'ffmpeg', exe('ffmpeg')),
+      ffprobe: path.join(bin, 'ffmpeg', exe('ffprobe')),
+      deno: path.join(bin, 'deno', exe('deno')),
+      state: path.join(bin, 'tools.json')
+    };
+    function readState() { try { return JSON.parse(fs.readFileSync(paths.state, 'utf8')) || {}; } catch (e) { return {}; } }
+    function writeState(s) { try { fs.writeFileSync(paths.state + '.part', JSON.stringify(s)); fs.renameSync(paths.state + '.part', paths.state); } catch (e) { log('tools: state ' + e.message); } }
+    function has(f) { try { return fs.statSync(f).size > 0; } catch (e) { return false; } }
+    function needsDeno() { return !!P && P.items.some(function (it) { return it.key === 'deno'; }); }
+
+    /** yt-dlp's JavaScript runtime ("node:<path>" / "deno:<path>"), or null (YouTube may then miss formats). */
+    function runtime() {
+      if (needsDeno() && has(paths.deno)) return 'deno:' + paths.deno;
+      if (o.runtime && has(o.runtime)) return 'node:' + o.runtime;
+      return null;
+    }
+    function ready() { return !!P && has(paths.ytdlp) && has(paths.ffmpeg) && has(paths.ffprobe) && (!needsDeno() || has(paths.deno)); }
+    function missing() {
+      if (!P) return [];
+      return P.items.filter(function (it) {
+        if (it.key === 'ytdlp') return !has(paths.ytdlp);
+        if (it.key === 'ffmpeg') return it.as === 'zip' ? !(has(paths.ffmpeg) && has(paths.ffprobe)) : !has(paths.ffmpeg);
+        if (it.key === 'ffprobe') return !has(paths.ffprobe);
+        if (it.key === 'deno') return !has(paths.deno);
+        return false;
+      });
+    }
+
+    // ------------------------------------------------------------ network
+    function fail(code, msg) { var e = new Error(msg); e.code = code; return e; }
+    /** GET with redirects (https only, except a test's own http server); resolves with the response stream. */
+    function get(url, hops) {
+      hops = hops || 0;
+      return new Promise(function (resolve, reject) {
+        var lib = /^http:\/\//.test(url) && o.http ? o.http : o.https;
+        if (!/^https:\/\//.test(url) && lib === o.https) return reject(fail('NET', 'not https: ' + url));
+        var req = lib.get(url, { headers: { 'User-Agent': 'CreativeTools', Accept: '*/*' } }, function (res) {
+          var code = res.statusCode;
+          if (code >= 300 && code < 400 && res.headers.location) {
+            res.resume();
+            if (hops > 8) return reject(fail('NET', 'too many redirects'));
+            var next; try { next = new URL(res.headers.location, url).href; } catch (e) { return reject(fail('NET', 'bad redirect')); }
+            return resolve(get(next, hops + 1));
+          }
+          if (code !== 200) { res.resume(); return reject(fail('NET', 'HTTP ' + code + ' for ' + url)); }
+          resolve(res);
+        });
+        req.setTimeout(60000, function () { req.destroy(fail('NET', 'timed out: ' + url)); });
+        req.on('error', function (e) { reject(e.code === 'NET' ? e : fail('NET', e.message)); });
+      });
+    }
+    function text(url) {
+      return get(url).then(function (res) {
+        return new Promise(function (resolve, reject) {
+          var chunks = [];
+          res.on('data', function (d) { chunks.push(d); });
+          res.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
+          res.on('error', function (e) { reject(fail('NET', e.message)); });
+        });
+      });
+    }
+    var Buffer = o.Buffer || (root && root.Buffer) || (typeof global !== 'undefined' && global.Buffer);
+    /** Downloads url into file while hashing it; the file only appears when all of it came with the right hash. */
+    function fetchTo(url, file, want, onProgress, cancelled) {
+      var part = file + '.part';
+      return get(url).then(function (res) {
+        return new Promise(function (resolve, reject) {
+          var total = Number(res.headers['content-length']) || 0, h = o.crypto.createHash('sha256'), done = 0, ws;
+          try { fs.mkdirSync(path.dirname(file), { recursive: true }); ws = fs.createWriteStream(part); } catch (e) { res.resume(); return reject(fail(e.code === 'ENOSPC' ? 'DISK' : 'FOLDER', e.message)); }
+          var over = false, closed = false;
+          ws.on('close', function () { closed = true; });
+          function end(e) {
+            if (over) return; over = true;
+            if (!e) return resolve();
+            try { res.destroy(); } catch (x) { /* */ }
+            // the half file goes before the error is told (Windows can't delete a file still open)
+            function gone() { try { fs.unlinkSync(part); } catch (x) { /* */ } reject(e); }
+            if (closed) gone(); else { ws.once('close', gone); ws.destroy(); }
+          }
+          res.on('data', function (d) {
+            if (cancelled && cancelled()) return end(fail('CANCELLED', 'cancelled'));
+            h.update(d); done += d.length;
+            if (!ws.write(d)) { res.pause(); ws.once('drain', function () { res.resume(); }); }
+            if (onProgress) onProgress(done, total);
+          });
+          res.on('error', function (e) { end(fail('NET', 'cut off: ' + e.message)); });
+          res.on('aborted', function () { end(fail('NET', 'cut off')); });
+          ws.on('error', function (e) { end(fail(e.code === 'ENOSPC' ? 'DISK' : 'FOLDER', e.message)); });
+          res.on('end', function () {
+            if (over) return;
+            if (total && done !== total) return end(fail('NET', 'cut off at ' + done + ' of ' + total));
+            var got = h.digest('hex');
+            ws.end(function () {
+              if (over) return;
+              if (got !== want) { over = true; try { fs.unlinkSync(part); } catch (x) { /* */ } return reject(fail('CHECKSUM', 'checksum does not match ' + url)); }
+              try { fs.renameSync(part, file); } catch (e) { over = true; return reject(fail('FOLDER', e.message)); }
+              end();
+            });
+          });
+        });
+      });
+    }
+
+    // ------------------------------------------------------------ archives
+    /** Unzips the entries pick() names into dir (deflate or stored; zip64 sizes too). Resolves with the names written. */
+    function unzip(file, dir, pick) {
+      return new Promise(function (resolve, reject) {
+        var fd;
+        try { fd = fs.openSync(file, 'r'); } catch (e) { return reject(fail('CHECKSUM', e.message)); }
+        function rd(pos, len) { var b = Buffer.alloc(len), n = fs.readSync(fd, b, 0, len, pos); return b.subarray(0, n); }
+        var entries = [];
+        try {
+          var size = fs.fstatSync(fd).size, tailLen = Math.min(size, 65557), tail = rd(size - tailLen, tailLen), at = -1;
+          for (var i = tail.length - 22; i >= 0; i--) if (tail.readUInt32LE(i) === 0x06054b50) { at = i; break; }
+          if (at < 0) throw new Error('not a zip file');
+          var count = tail.readUInt16LE(at + 10), cdSize = tail.readUInt32LE(at + 12), cdOff = tail.readUInt32LE(at + 16);
+          if (count === 0xFFFF || cdOff === 0xFFFFFFFF) {                           // zip64: its end record says
+            var loc = at - 20;
+            if (loc < 0 || tail.readUInt32LE(loc) !== 0x07064b50) throw new Error('zip64 without its locator');
+            var e64 = Number(tail.readBigUInt64LE ? tail.readBigUInt64LE(loc + 8) : tail.readUInt32LE(loc + 8)), r64 = rd(e64, 56);
+            if (r64.readUInt32LE(0) !== 0x06064b50) throw new Error('bad zip64 record');
+            count = Number(r64.readBigUInt64LE(32)); cdSize = Number(r64.readBigUInt64LE(40)); cdOff = Number(r64.readBigUInt64LE(48));
+          }
+          var cd = rd(cdOff, cdSize), p = 0;
+          for (var k = 0; k < count; k++) {
+            if (cd.readUInt32LE(p) !== 0x02014b50) throw new Error('bad zip directory');
+            var method = cd.readUInt16LE(p + 10), csize = cd.readUInt32LE(p + 20), usize = cd.readUInt32LE(p + 24);
+            var nl = cd.readUInt16LE(p + 28), xl = cd.readUInt16LE(p + 30), cl = cd.readUInt16LE(p + 32), off = cd.readUInt32LE(p + 42);
+            var name = cd.subarray(p + 46, p + 46 + nl).toString('utf8'), x = p + 46 + nl, xe = x + xl;
+            while (x + 4 <= xe) {                                                     // zip64 sizes and offset
+              var id = cd.readUInt16LE(x), len = cd.readUInt16LE(x + 2), q = x + 4;
+              if (id === 1) {
+                if (usize === 0xFFFFFFFF) { usize = Number(cd.readBigUInt64LE(q)); q += 8; }
+                if (csize === 0xFFFFFFFF) { csize = Number(cd.readBigUInt64LE(q)); q += 8; }
+                if (off === 0xFFFFFFFF) { off = Number(cd.readBigUInt64LE(q)); q += 8; }
+              }
+              x += 4 + len;
+            }
+            entries.push({ name: name, method: method, csize: csize, usize: usize, off: off });
+            p = xe + cl;
+          }
+        } catch (e) { try { fs.closeSync(fd); } catch (x2) { /* */ } return reject(fail('CHECKSUM', 'zip: ' + e.message)); }
+        var want = [];
+        entries.forEach(function (en) {
+          var out = /\/$/.test(en.name) ? null : pick(en.name);
+          if (!out || /[\\/]|^\.\.?$/.test(out)) return;                       // a plain file name, never a path
+          if (en.method !== 0 && en.method !== 8) return;
+          var lh = rd(en.off, 30);
+          if (lh.length < 30 || lh.readUInt32LE(0) !== 0x04034b50) return;
+          want.push({ out: out, method: en.method, start: en.off + 30 + lh.readUInt16LE(26) + lh.readUInt16LE(28), csize: en.csize, usize: en.usize });
+        });
+        try { fs.closeSync(fd); } catch (e) { /* */ }
+        try { fs.mkdirSync(dir, { recursive: true }); } catch (e) { return reject(fail('FOLDER', e.message)); }
+        var names = [], i2 = 0;
+        (function next() {
+          if (i2 >= want.length) return resolve(names);
+          var w = want[i2++], target = path.join(dir, w.out), part = target + '.part', got = 0;
+          var rs = w.csize ? fs.createReadStream(file, { start: w.start, end: w.start + w.csize - 1 }) : null, ws = fs.createWriteStream(part);
+          var src = rs && w.method === 8 ? rs.pipe(o.zlib.createInflateRaw()) : rs;
+          function bad(e) { try { ws.destroy(); fs.unlinkSync(part); } catch (x) { /* */ } reject(fail(e.code === 'ENOSPC' ? 'DISK' : 'CHECKSUM', 'zip ' + w.out + ': ' + e.message)); }
+          ws.on('error', bad);
+          if (!src) { ws.end(function () { fs.renameSync(part, target); names.push(w.out); next(); }); return; }
+          src.on('error', bad); if (rs !== src) rs.on('error', bad);
+          src.on('data', function (d) { got += d.length; });
+          ws.on('finish', function () {
+            if (got !== w.usize) return bad(new Error('size ' + got + ', not ' + w.usize));
+            try { fs.renameSync(part, target); } catch (e) { return bad(e); }
+            names.push(w.out); next();
+          });
+          src.pipe(ws);
+        })();
+      });
+    }
+    function gunzip(file, target) {
+      return new Promise(function (resolve, reject) {
+        var part = target + '.part';
+        try { fs.mkdirSync(path.dirname(target), { recursive: true }); } catch (e) { return reject(fail('FOLDER', e.message)); }
+        var rs = fs.createReadStream(file), z = o.zlib.createGunzip(), ws = fs.createWriteStream(part);
+        function bad(e) { try { ws.destroy(); fs.unlinkSync(part); } catch (x) { /* */ } reject(fail(e.code === 'ENOSPC' ? 'DISK' : 'CHECKSUM', 'gunzip: ' + e.message)); }
+        rs.on('error', bad); z.on('error', bad); ws.on('error', bad);
+        ws.on('finish', function () { try { fs.renameSync(part, target); resolve(target); } catch (e) { bad(e); } });
+        rs.pipe(z).pipe(ws);
+      });
+    }
+
+    /** Swaps a folder in whole: what was there goes only once the new one is complete. */
+    function swapDir(tmp, dir) {
+      var old = dir + '.old';
+      try { fs.rmSync(old, { recursive: true, force: true }); } catch (e) { /* */ }
+      if (fs.existsSync(dir)) {
+        // keep the files of this folder that the new one does not bring (ffmpeg and ffprobe come separately on a Mac)
+        fs.readdirSync(dir).forEach(function (n) { if (!fs.existsSync(path.join(tmp, n)) && !/\.part$/.test(n)) fs.renameSync(path.join(dir, n), path.join(tmp, n)); });
+        fs.renameSync(dir, old);
+      }
+      fs.renameSync(tmp, dir);
+      try { fs.rmSync(old, { recursive: true, force: true }); } catch (e) { /* in use: next time */ }
+    }
+    function runnable(f) { if (o.platform !== 'win32') { try { fs.chmodSync(f, 493); } catch (e) { /* */ } } }
+
+    /** Gets whatever is missing. onProgress({ done, total }) over all of it. cancelled(): stop when true. */
+    function setup(onProgress, cancelled) {
+      if (!P) return Promise.reject(fail('PLATFORM', 'no download tools for ' + o.platform));
+      var todo = missing(), st = readState(), sizes = todo.map(function (it) { return it.size; }), got = todo.map(function () { return 0; });
+      try { fs.mkdirSync(bin, { recursive: true }); } catch (e) { return Promise.reject(fail('FOLDER', e.message)); }
+      function report() { if (onProgress) onProgress({ done: got.reduce(function (a, b) { return a + b; }, 0), total: sizes.reduce(function (a, b) { return a + b; }, 0) }); }
+      var chain = Promise.resolve();
+      todo.forEach(function (it, i) {
+        chain = chain.then(function () {
+          if (cancelled && cancelled()) throw fail('CANCELLED', 'cancelled');
+          return (it.sha ? Promise.resolve(it.sha) : text(it.sums).then(function (s) { return hashOf(s, it.name); })).then(function (want) {
+            var dl = path.join(bin, 'dl-' + it.key + (it.as === 'zip' ? '.zip' : it.as === 'gz' ? '.gz' : ''));
+            log('tools: fetching ' + it.url);
+            return fetchTo(it.url, it.as === 'file' ? path.join(bin, it.out) : dl, want, function (d, t) { got[i] = d; if (t) sizes[i] = t; report(); }, cancelled).then(function () {
+              if (it.as === 'file') { runnable(path.join(bin, it.out)); return; }
+              var dir = path.join(bin, it.dir), tmp = dir + '.new';
+              try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* */ }
+              var step = it.as === 'gz' ? gunzip(dl, path.join(tmp, exe(it.out))).then(function () { return [exe(it.out)]; }) : unzip(dl, tmp, it.pick);
+              return step.then(function (names) {
+                (it.needs || []).forEach(function (n) { if (names.indexOf(n) < 0) throw fail('CHECKSUM', n + ' missing from ' + it.url); });
+                names.forEach(function (n) { runnable(path.join(tmp, n)); });
+                swapDir(tmp, dir);
+              }).then(function () { try { fs.unlinkSync(dl); } catch (e) { /* */ } }, function (e) { try { fs.unlinkSync(dl); } catch (x) { /* */ } try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (x) { /* */ } throw e; });
+            }).then(function () {
+              st[it.key] = want; if (it.key === 'ytdlp') st.ytCheckedAt = Date.now();
+              writeState(st);
+            });
+          });
+        });
+      });
+      return chain.then(function () { if (!ready()) throw fail('CHECKSUM', 'tools still missing'); return paths; });
+    }
+
+    /**
+     * yt-dlp's latest release, when it is not the one here (looked at most every `every` ms). The new one is fetched
+     * and checked beside the old, then swapped in. Only call it when no download is running: Windows can't replace a
+     * program that is running.
+     */
+    function update(every) {
+      if (!P) return Promise.resolve({ checked: false });
+      var st = readState(), it = P.items[0];
+      if (every && st.ytCheckedAt && Date.now() - st.ytCheckedAt < every) return Promise.resolve({ checked: false });
+      return text(it.sums).then(function (s) {
+        var want = hashOf(s, it.name), have = st.ytdlp;
+        if (!have && has(paths.ytdlp)) have = o.crypto.createHash('sha256').update(fs.readFileSync(paths.ytdlp)).digest('hex');
+        st.ytCheckedAt = Date.now();
+        if (have === want) { writeState(st); return { checked: true, updated: false }; }
+        var next = paths.ytdlp + '.next';
+        return fetchTo(it.url, next, want).then(function () {
+          var old = paths.ytdlp + '.old';
+          try { fs.unlinkSync(old); } catch (e) { /* */ }
+          if (fs.existsSync(paths.ytdlp)) fs.renameSync(paths.ytdlp, old);
+          fs.renameSync(next, paths.ytdlp); runnable(paths.ytdlp);
+          try { fs.unlinkSync(old); } catch (e) { /* still running somewhere: next time */ }
+          st.ytdlp = want; writeState(st);
+          return { checked: true, updated: true };
+        });
+      });
+    }
+
+    return { paths: paths, ready: ready, missing: missing, runtime: runtime, setup: setup, update: update, unzip: unzip, gunzip: gunzip, hashOf: hashOf };
+  }
+
+  var api = { create: create, plan: plan, hashOf: hashOf };
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+  else root.CDL_TOOLS = api;
+})(typeof window !== 'undefined' ? window : this);

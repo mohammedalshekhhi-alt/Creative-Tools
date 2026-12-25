@@ -1,0 +1,779 @@
+/*
+ * CreativeSubs — Premiere Pro host script (ExtendScript / ES3).
+ *
+ *  - Every public function returns a JSON string {ok:true,...} or {ok:false,code,msg}.
+ *  - Names use the cm_ prefix so they never collide with other panels in the shared engine.
+ *  - Long edits (placing hundreds of caption clips) run in batches so Premiere stays
+ *    responsive and the panel can show progress. State between batches: $.global.__CM_PLACE.
+ *  - API details that differ between Premiere versions (argument types of setInPoint and
+ *    overwriteClip) are calibrated on the first clip and verified on every clip.
+ */
+
+function cm__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i);
+        code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) {
+            var h = code.toString(16);
+            while (h.length < 4) h = '0' + h;
+            out += '\\u' + h;
+        } else out += c;
+    }
+    return out;
+}
+
+function cm__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + cm__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(cm__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) {
+        if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + cm__esc(k) + '":' + cm__str(v[k]));
+    }
+    return '{' + parts.join(',') + '}';
+}
+
+function cm__ok(o) { o = o || {}; o.ok = true; return cm__str(o); }
+function cm__fail(code, msg, extra) {
+    var o = extra || {};
+    o.ok = false; o.code = code; o.msg = msg ? String(msg) : code;
+    return cm__str(o);
+}
+
+function cm__ticks(t) {
+    if (t === null || t === undefined) return 0;
+    if (typeof t === 'number') return t;
+    if (typeof t === 'string') return parseFloat(t);
+    return parseFloat(t.ticks);
+}
+
+function cm__now() { return new Date().getTime(); }
+
+function cm__timeFromTicks(ticks) {
+    var t = new Time();
+    t.ticks = String(Math.round(ticks));
+    return t;
+}
+
+function cm__qe() {
+    try { app.enableQE(); } catch (e) { return null; }
+    try { return qe; } catch (e2) { return null; }
+}
+
+function cm__eachTrack(seq, fn) {
+    var i;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) fn('V', i, seq.videoTracks[i]);
+    for (i = 0; i < seq.audioTracks.numTracks; i++) fn('A', i, seq.audioTracks[i]);
+}
+
+function cm__trackOf(seq, type, index) {
+    return type === 'V' ? seq.videoTracks[index] : seq.audioTracks[index];
+}
+
+/** Lock state is only exposed through the QE DOM; unknown means "unlocked".
+ *  qsCache (optional) is a QE sequence reused across calls. */
+function cm__isLocked(type, index, qsCache) {
+    try {
+        var qs = qsCache;
+        if (!qs) {
+            var q = cm__qe();
+            if (!q) return false;
+            qs = q.project.getActiveSequence();
+        }
+        if (!qs) return false;
+        var qt = type === 'V' ? qs.getVideoTrackAt(index) : qs.getAudioTrackAt(index);
+        if (qt && typeof qt.isLocked === 'function') return !!qt.isLocked();
+    } catch (e) { /* not available in this version */ }
+    return false;
+}
+
+/** Snapshot of a track's clips: [{i, s, e, node, name, med}] in ticks. */
+function cm__items(track) {
+    var out = [], clips = track.clips, n = clips.numItems, i, c;
+    for (i = 0; i < n; i++) {
+        c = clips[i];
+        out.push({
+            i: i,
+            s: cm__ticks(c.start),
+            e: cm__ticks(c.end),
+            node: (c.nodeId !== undefined && c.nodeId !== null) ? String(c.nodeId) : '',
+            name: String(c.name),
+            med: String(c.mediaType)
+        });
+    }
+    return out;
+}
+
+function cm__findSeqById(id) {
+    var seqs = app.project.sequences, i;
+    for (i = 0; i < seqs.numSequences; i++) {
+        if (String(seqs[i].sequenceID) === String(id)) return seqs[i];
+    }
+    return null;
+}
+
+/** Active sequence, re-activating the expected one if the user switched tabs. */
+function cm__seq(seqId) {
+    if (!app.project) return null;
+    var seq = app.project.activeSequence;
+    if (seqId && (!seq || String(seq.sequenceID) !== String(seqId))) {
+        try { app.project.openSequence(String(seqId)); } catch (e) { /* ignore */ }
+        seq = app.project.activeSequence;
+        if (!seq || String(seq.sequenceID) !== String(seqId)) return null;
+    }
+    return seq;
+}
+
+/** Items on the timeline are normally zero-based; sequences with a start timecode
+ *  (e.g. 01:00:00:00) are detected so all maths stays in one coordinate system. */
+function cm__itemBase(seq) {
+    var zp = cm__ticks(seq.zeroPoint), end = cm__ticks(seq.end);
+    if (!(zp > 0)) return 0;
+    var dur = end - zp, maxEnd = 0;
+    cm__eachTrack(seq, function (type, idx, track) {
+        var clips = track.clips, n = clips.numItems;
+        if (n > 0) {
+            var e = cm__ticks(clips[n - 1].end);
+            if (e > maxEnd) maxEnd = e;
+        }
+    });
+    return (maxEnd > dur + parseFloat(seq.timebase)) ? zp : 0;
+}
+
+/**
+ * In/Out points, zero-based ticks. Premiere reports a point that is not set as a huge
+ * negative "invalid time" (-400000 s), so anything negative means "not set".
+ */
+function cm__inOut(seq, base) {
+    var ft = parseFloat(seq.timebase), dur = cm__ticks(seq.end) - cm__ticks(seq.zeroPoint);
+    var rawI = null, rawO = null, i = 0, o = dur;
+    try { rawI = cm__ticks(seq.getInPointAsTime()); } catch (e1) { rawI = null; }
+    try { rawO = cm__ticks(seq.getOutPointAsTime()); } catch (e2) { rawO = null; }
+    if (rawI !== null && isFinite(rawI) && rawI - base >= 0) i = rawI - base;
+    if (rawO !== null && isFinite(rawO) && rawO - base > 0) o = rawO - base;
+    if (i > dur) i = dur;
+    if (o > dur) o = dur;
+    if (o <= i) { i = 0; o = dur; }
+    return { i: i, o: o, dur: dur, set: (i > ft * 0.5) || (o < dur - ft * 0.5) };
+}
+
+/** Merged clip ranges of a track in seconds (for drawing), at most 400. */
+function cm__ranges(track, base) {
+    var out = [], clips = track.clips, n = clips.numItems, i, s, e, last;
+    for (i = 0; i < n; i++) {
+        s = (cm__ticks(clips[i].start) - base) / 254016000000;
+        e = (cm__ticks(clips[i].end) - base) / 254016000000;
+        last = out.length ? out[out.length - 1] : null;
+        if (last && s <= last[1] + 0.05) { if (e > last[1]) last[1] = e; }
+        else out.push([s, e]);
+    }
+    if (out.length > 400) {
+        var step = Math.ceil(out.length / 400), slim = [];
+        for (i = 0; i < out.length; i += step) slim.push([out[i][0], out[Math.min(out.length - 1, i + step - 1)][1]]);
+        out = slim;
+    }
+    return out;
+}
+
+/* ------------------------------------------------------------------ info */
+
+function cm_ping() {
+    try {
+        return cm__ok({ app: String(app.version), hasProject: !!app.project, os: $.os });
+    } catch (e) { return cm__fail('PING', e); }
+}
+
+function cm_context() {
+    try {
+        if (!app.project) return cm__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return cm__fail('NO_SEQUENCE', 'No active sequence');
+        var ft = parseFloat(seq.timebase);
+        var zp = cm__ticks(seq.zeroPoint);
+        var base = cm__itemBase(seq);
+        var dur = cm__ticks(seq.end) - zp;
+        var io = cm__inOut(seq, base);
+        var inT = io.i, outT = io.o, hasInOut = io.set;
+        var a = [], v = [], i, tr, muted, qs = null;
+        try { var q0 = cm__qe(); qs = q0 ? q0.project.getActiveSequence() : null; } catch (eq) { qs = null; }
+        for (i = 0; i < seq.audioTracks.numTracks; i++) {
+            tr = seq.audioTracks[i];
+            muted = false;
+            try { muted = !!tr.isMuted(); } catch (e2) { /* */ }
+            a.push({ index: i, name: String(tr.name), clips: tr.clips.numItems, muted: muted, locked: qs ? cm__isLocked('A', i, qs) : false, ranges: cm__ranges(tr, base) });
+        }
+        for (i = 0; i < seq.videoTracks.numTracks; i++) {
+            tr = seq.videoTracks[i];
+            v.push({ index: i, name: String(tr.name), clips: tr.clips.numItems, locked: qs ? cm__isLocked('V', i, qs) : false });
+        }
+        var sel = [], selection = null;
+        try { selection = seq.getSelection(); } catch (e3) { selection = null; }
+        if (selection) {
+            for (i = 0; i < selection.length; i++) {
+                sel.push({ s: (cm__ticks(selection[i].start) - base) / 254016000000, e: (cm__ticks(selection[i].end) - base) / 254016000000, med: String(selection[i].mediaType) });
+            }
+        }
+        return cm__ok({
+            seq: {
+                id: String(seq.sequenceID), name: String(seq.name), timebase: String(seq.timebase),
+                fps: 254016000000 / ft, durationSec: dur / 254016000000,
+                inSec: inT / 254016000000, outSec: outT / 254016000000, hasInOut: hasInOut,
+                zeroPoint: String(zp), itemBase: String(base),
+                width: Number(seq.frameSizeHorizontal) || 1920, height: Number(seq.frameSizeVertical) || 1080
+            },
+            projectPath: app.project.path ? String(app.project.path) : '',
+            audioTracks: a, videoTracks: v, selection: sel,
+            app: String(app.version), os: $.os
+        });
+    } catch (e) { return cm__fail('CONTEXT', e); }
+}
+
+/** Cheap fingerprint of the active sequence, polled by the panel. */
+function cm_sig() {
+    try {
+        if (!app.project) return cm__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return cm__fail('NO_SEQUENCE', 'No active sequence');
+        var n = 0, i, sel = 0, io = '';
+        for (i = 0; i < seq.videoTracks.numTracks; i++) n += seq.videoTracks[i].clips.numItems;
+        for (i = 0; i < seq.audioTracks.numTracks; i++) n += seq.audioTracks[i].clips.numItems;
+        try { sel = seq.getSelection().length; } catch (e1) { sel = 0; }
+        try { io = seq.getInPointAsTime().ticks + '-' + seq.getOutPointAsTime().ticks; } catch (e2) { io = ''; }
+        var content = String(seq.sequenceID) + '|' + String(seq.end) + '|' + n + '|' + seq.videoTracks.numTracks + '|' + seq.audioTracks.numTracks;
+        return cm__ok({ id: String(seq.sequenceID), content: content, sig: content + '|' + io + '|' + sel + '|' + String(seq.name) });
+    } catch (e) { return cm__fail('SIG', e); }
+}
+
+function cm_seqsExist(ids) {
+    try {
+        var out = {}, seqs = app.project.sequences, have = {}, i;
+        for (i = 0; i < seqs.numSequences; i++) have[String(seqs[i].sequenceID)] = true;
+        for (i = 0; i < ids.length; i++) out[ids[i]] = !!have[String(ids[i])];
+        return cm__ok({ exists: out });
+    } catch (e) { return cm__fail('SEQ', e); }
+}
+
+function cm_seqExists(id) {
+    try { return cm__ok({ exists: !!cm__findSeqById(id) }); } catch (e) { return cm__fail('SEQ', e); }
+}
+
+function cm_openSequence(id) {
+    try {
+        if (!cm__findSeqById(id)) return cm__fail('SEQ_GONE', 'Sequence no longer exists');
+        app.project.openSequence(String(id));
+        return cm__ok({});
+    } catch (e) { return cm__fail('OPEN_SEQ', e); }
+}
+
+/** Premiere's playhead, in seconds from the start of the sequence. */
+function cm_playhead() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cm__fail('NO_SEQUENCE');
+        var base = cm__itemBase(seq);
+        return cm__ok({ sec: (cm__ticks(seq.getPlayerPosition()) - base) / 254016000000 });
+    } catch (e) { return cm__fail('PLAYHEAD', e); }
+}
+
+/**
+ * The playhead for the caption list (polled several times a second while it is open): seconds from the start, and
+ * which sequence. The item base is kept between calls and worked out again only when the sequence changes.
+ */
+var cm__nowBase = { key: '', base: 0 };
+function cm_now() {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cm__fail('NO_SEQUENCE');
+        var id = String(seq.sequenceID), key = id + '|' + cm__ticks(seq.zeroPoint) + '|' + cm__ticks(seq.end);
+        if (cm__nowBase.key !== key) { cm__nowBase.key = key; cm__nowBase.base = cm__itemBase(seq); }
+        return cm__ok({ id: id, sec: (cm__ticks(seq.getPlayerPosition()) - cm__nowBase.base) / 254016000000 });
+    } catch (e) { return cm__fail('PLAYHEAD', e); }
+}
+
+function cm_setPlayhead(seconds) {
+    try {
+        var seq = app.project.activeSequence;
+        if (!seq) return cm__fail('NO_SEQUENCE');
+        var base = cm__itemBase(seq);
+        seq.setPlayerPosition(String(Math.round(seconds * 254016000000 + base)));
+        return cm__ok({});
+    } catch (e) { return cm__fail('PLAYHEAD', e); }
+}
+
+/* ------------------------------------------------------------------ audio render */
+
+/** Premiere's own stock WAV presets, used if the bundled preset ever fails. */
+function cm_findWavPresets() {
+    var found = [], roots = [], i, j;
+    try {
+        var appFolder = new Folder(app.path);
+        roots.push(appFolder.fsName + '/MediaIO/systempresets');
+        roots.push(appFolder.fsName + '/Contents/MediaIO/systempresets');
+        if (appFolder.parent) {
+            roots.push(appFolder.parent.fsName + '/MediaIO/systempresets');
+            roots.push(appFolder.parent.fsName + '/Contents/MediaIO/systempresets');
+        }
+    } catch (e) { /* app.path unavailable */ }
+    for (i = 0; i < roots.length; i++) {
+        var root = new Folder(roots[i]);
+        if (!root.exists) continue;
+        var subs = root.getFiles(function (f) { return f instanceof Folder; });
+        for (j = 0; j < subs.length; j++) {
+            if (String(subs[j].name).toUpperCase().indexOf('57415645') < 0) continue;   // 'WAVE'
+            var eprs = subs[j].getFiles('*.epr');
+            for (var k = 0; k < eprs.length; k++) found.push(eprs[k].fsName);
+        }
+        if (found.length) break;
+    }
+    // prefer 48 kHz 16-bit
+    found.sort(function (a, b) {
+        var sa = (a.indexOf('48') >= 0 ? 0 : 1) + (a.indexOf('16') >= 0 ? 0 : 1);
+        var sb = (b.indexOf('48') >= 0 ? 0 : 1) + (b.indexOf('16') >= 0 ? 0 : 1);
+        return sa - sb;
+    });
+    return found;
+}
+
+function cm__setInOut(seq, inSec, outSec) {
+    var curOut = 0;
+    try { curOut = seq.getOutPointAsTime().seconds; } catch (e) { curOut = 0; }
+    if (!(curOut > 0)) curOut = 0;
+    if (inSec < curOut) { seq.setInPoint(inSec); seq.setOutPoint(outSec); }
+    else { seq.setOutPoint(outSec); seq.setInPoint(inSec); }
+}
+
+/** Puts the user's In/Out back exactly as read, including "not set". If Premiere refuses
+ *  the "not set" value, the points go to the full sequence so nothing is restricted. */
+function cm__restoreInOut(seq, bk) {
+    try { cm__setInOut(seq, bk.i, bk.o); } catch (e1) { /* checked below */ }
+    var nowI = bk.i, nowO = bk.o;
+    try { nowI = seq.getInPointAsTime().seconds; nowO = seq.getOutPointAsTime().seconds; } catch (e2) { return; }
+    if (Math.abs(nowI - bk.i) > 0.01 || Math.abs(nowO - bk.o) > 0.01) {
+        var durSec = (cm__ticks(seq.end) - cm__ticks(seq.zeroPoint)) / 254016000000;
+        try { cm__setInOut(seq, bk.i > 0 ? bk.i : 0, bk.o > 0 ? bk.o : durSec); } catch (e3) { /* */ }
+    }
+}
+
+/**
+ * Renders the chosen audio tracks of the active sequence to WAV.
+ * args: {seqId, outPath, presets:[...], range:'entire'|'inout'|'span', spanStart, spanEnd, tracks:[audio indices]}
+ */
+function cm_exportAudio(args) {
+    var seq, muteBackup = [], inOutBackup = null, i, result;
+    try {
+        seq = cm__seq(args.seqId);
+        if (!seq) return cm__fail('NO_SEQUENCE', 'Sequence not active');
+        var base = cm__itemBase(seq);
+        var wanted = {};
+        for (i = 0; i < args.tracks.length; i++) wanted[args.tracks[i]] = true;
+
+        // 1) mute everything we are not analysing, unmute what we are
+        for (i = 0; i < seq.audioTracks.numTracks; i++) {
+            var tr = seq.audioTracks[i], was = false;
+            try { was = !!tr.isMuted(); } catch (e0) { was = false; }
+            muteBackup.push(was);
+            try { tr.setMute(wanted[i] ? 0 : 1); } catch (e1) { /* track mute not scriptable */ }
+        }
+
+        // 2) range
+        var workArea = 0, offsetTicks = 0;
+        var ENTIRE = (app.encoder && app.encoder.ENCODE_ENTIRE !== undefined) ? app.encoder.ENCODE_ENTIRE : 0;
+        var INOUT = (app.encoder && app.encoder.ENCODE_IN_TO_OUT !== undefined) ? app.encoder.ENCODE_IN_TO_OUT : 1;
+        if (args.range === 'inout') {
+            var io0 = cm__inOut(seq, base);
+            if (!io0.set) { workArea = ENTIRE; offsetTicks = 0; }       // nothing set: render everything
+            else { workArea = INOUT; offsetTicks = io0.i; }
+        } else if (args.range === 'span') {
+            inOutBackup = { i: seq.getInPointAsTime().seconds, o: seq.getOutPointAsTime().seconds };
+            cm__setInOut(seq, args.spanStart, args.spanEnd);
+            workArea = INOUT;
+            offsetTicks = cm__inOut(seq, base).i;
+        } else {
+            workArea = ENTIRE;
+            offsetTicks = 0;
+        }
+
+        // 3) render with the first preset that produces a valid file
+        //    (bundled 16 kHz mono preset first, Premiere's own stock WAV presets as fallback)
+        var presets = (args.presets || []).slice(0);
+        var used = null, lastStatus = '', outFile, searchedStock = false, tried = 0;
+        for (i = 0; !used; i++) {
+            if (i >= presets.length) {
+                if (searchedStock) break;
+                presets = presets.concat(cm_findWavPresets());
+                searchedStock = true;
+                if (i >= presets.length) break;
+            }
+            var pf = new File(presets[i]);
+            if (!pf.exists) continue;
+            tried++;
+            outFile = new File(args.outPath);
+            if (outFile.exists) { try { outFile.remove(); } catch (e2) { /* */ } }
+            try { lastStatus = String(seq.exportAsMediaDirect(args.outPath, pf.fsName, workArea)); }
+            catch (e3) { lastStatus = String(e3); }
+            outFile = new File(args.outPath);
+            if (outFile.exists && outFile.length > 1024) used = pf.fsName;
+        }
+        if (!used) {
+            result = cm__fail('RENDER_FAILED', 'Audio render failed: ' + lastStatus, { tried: tried });
+        } else {
+            result = cm__ok({ wav: args.outPath, bytes: outFile.length, preset: used, offsetSec: offsetTicks / 254016000000 });
+        }
+    } catch (e) {
+        result = cm__fail('RENDER_FAILED', e);
+    } finally {
+        // 4) always restore the user's mute states and In/Out
+        try {
+            if (seq) {
+                for (i = 0; i < muteBackup.length; i++) {
+                    try { seq.audioTracks[i].setMute(muteBackup[i] ? 1 : 0); } catch (e4) { /* */ }
+                }
+                if (inOutBackup) cm__restoreInOut(seq, inOutBackup);
+            }
+        } catch (e5) { /* nothing else we can do */ }
+    }
+    return result;
+}
+
+/* ------------------------------------------------------------------ project items */
+
+var CM__TPS = 254016000000;
+
+function cm__isBin(item) {
+    try { return item.type === 2 || (typeof ProjectItemType !== 'undefined' && item.type === ProjectItemType.BIN); } catch (e) { return false; }
+}
+
+function cm__findBin(parent, name) {
+    var kids = parent.children, i;
+    for (i = 0; i < kids.numItems; i++) if (cm__isBin(kids[i]) && String(kids[i].name) === name) return kids[i];
+    return null;
+}
+
+/** A bin under the project root, created when missing. */
+function cm__bin(name) {
+    var root = app.project.rootItem, b = cm__findBin(root, name);
+    if (!b) {
+        try { root.createBin(name); } catch (e) { /* read-only project */ }
+        b = cm__findBin(root, name);
+    }
+    return b || root;
+}
+
+function cm__normPath(p) { return String(p).replace(/\\/g, '/').toLowerCase(); }
+
+function cm__findByPath(bin, want, depth) {
+    var kids = bin.children, i, it, mp;
+    if (depth > 6) return null;
+    for (i = 0; i < kids.numItems; i++) {
+        it = kids[i];
+        if (cm__isBin(it)) { var hit = cm__findByPath(it, want, depth + 1); if (hit) return hit; continue; }
+        mp = '';
+        try { mp = it.getMediaPath(); } catch (e) { mp = ''; }
+        if (mp && cm__normPath(mp) === want) return it;
+    }
+    return null;
+}
+
+/** Imports a file into the bin (once) and returns its ProjectItem. */
+function cm__import(path, bin) {
+    var f = new File(path);
+    if (!f.exists) return null;
+    var want = cm__normPath(f.fsName);
+    var it = cm__findByPath(bin, want, 0);
+    if (it) return it;
+    try { app.project.importFiles([f.fsName], true, bin, false); } catch (e) { return null; }
+    return cm__findByPath(bin, want, 0) || cm__findByPath(app.project.rootItem, want, 0);
+}
+
+function cm__tracks(seq, kind) { return kind === 'A' ? seq.audioTracks : seq.videoTracks; }
+
+function cm__counts(seq, kind) {
+    var t = cm__tracks(seq, kind), out = [], i;
+    for (i = 0; i < t.numTracks; i++) out.push(t[i].clips.numItems);
+    return out;
+}
+
+/** Adds one empty track on top (QE). Returns its index, or -1. */
+function cm__addTrack(seqId, kind) {
+    var seq = cm__seq(seqId), q = cm__qe();
+    if (!seq || !q) return -1;
+    var before = cm__counts(seq, kind), qs = null;
+    try { qs = q.project.getActiveSequence(); } catch (e0) { qs = null; }
+    if (!qs) return -1;
+    try {
+        if (kind === 'A') qs.addTracks(0, 0, 1, 1, before.length, 0, 0, 0);
+        else qs.addTracks(1, before.length, 0);
+    } catch (e1) { return -1; }
+    seq = cm__seq(seqId);
+    var after = cm__counts(seq, kind), j, k, okj;
+    if (after.length !== before.length + 1) return -1;
+    // find the new (empty) track: the one whose removal gives back the old list
+    for (j = after.length - 1; j >= 0; j--) {
+        if (after[j] !== 0) continue;
+        okj = true;
+        for (k = 0; k < before.length; k++) if (after[k < j ? k : k + 1] !== before[k]) { okj = false; break; }
+        if (okj) return j;
+    }
+    return -1;
+}
+
+/** Topmost track with nothing between t0 and t1 (ticks, item coordinates). */
+function cm__freeTrack(seq, kind, t0, t1) {
+    var t = cm__tracks(seq, kind), i, j, c, busy;
+    for (i = t.numTracks - 1; i >= 0; i--) {
+        busy = false;
+        for (j = 0; j < t[i].clips.numItems; j++) {
+            c = t[i].clips[j];
+            if (cm__ticks(c.start) < t1 && cm__ticks(c.end) > t0) { busy = true; break; }
+        }
+        if (!busy && !cm__isLocked(kind, i)) return i;
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------ placing clips */
+
+function cm__place() { return $.global.__CM_PLACE || null; }
+
+/**
+ * Starts placing clips of one media file on a track.
+ * args: {seqId, path, bin, kind:'V'|'A', trackIndex (reuse if free), t0, t1 (seconds, range to keep free)}
+ */
+function cm_placeBegin(args) {
+    try {
+        var seq = cm__seq(args.seqId);
+        if (!seq) return cm__fail('NO_SEQUENCE', 'Sequence not active');
+        var base = cm__itemBase(seq), ft = parseFloat(seq.timebase), kind = args.kind === 'A' ? 'A' : 'V';
+        var bin = cm__bin(args.bin || 'CreativeSubs');
+        var item = cm__import(args.path, bin);
+        if (!item) return cm__fail('IMPORT_FAILED', 'Premiere could not import ' + args.path);
+        var t0 = base + Math.round(args.t0 * CM__TPS), t1 = base + Math.round(args.t1 * CM__TPS), ti = -1, added = false;
+        var tracks = cm__tracks(seq, kind);
+        if (args.trackIndex >= 0 && args.trackIndex < tracks.numTracks && !cm__isLocked(kind, args.trackIndex)) {
+            var tr = tracks[args.trackIndex], j, free = true;
+            for (j = 0; j < tr.clips.numItems; j++) if (cm__ticks(tr.clips[j].start) < t1 && cm__ticks(tr.clips[j].end) > t0) { free = false; break; }
+            if (free) ti = args.trackIndex;
+        }
+        if (ti < 0) { ti = cm__addTrack(args.seqId, kind); added = ti >= 0; }
+        seq = cm__seq(args.seqId);
+        if (ti < 0) ti = cm__freeTrack(seq, kind, t0, t1);
+        if (ti < 0) return cm__fail('NO_TRACK', 'No free track');
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e2) { /* */ }
+        $.global.__CM_PLACE = { seqId: String(args.seqId), item: item, kind: kind, ti: ti, base: base, ft: ft,
+            ioVariant: -1, owVariant: -1, placed: 0, renamed: 0, warnings: [] };
+        return cm__ok({ trackIndex: ti, added: added, media: String(item.getMediaPath()) });
+    } catch (e) { return cm__fail('PLACE_BEGIN', e); }
+}
+
+function cm__secTime(sec) { var t = new Time(); t.seconds = sec; return t; }
+
+var CM__IO_VARIANTS = [
+    function (item, inS, outS) { item.setInPoint(inS, 4); item.setOutPoint(outS, 4); },
+    function (item, inS, outS) { item.setInPoint(cm__secTime(inS), 4); item.setOutPoint(cm__secTime(outS), 4); },
+    function (item, inS, outS) { item.setInPoint(String(Math.round(inS * CM__TPS)), 4); item.setOutPoint(String(Math.round(outS * CM__TPS)), 4); }
+];
+
+function cm__readPoint(item, which) {
+    var t = null;
+    try { t = which === 'in' ? item.getInPoint(4) : item.getOutPoint(4); } catch (e) { t = null; }
+    if (t === null || t === undefined) { try { t = which === 'in' ? item.getInPoint() : item.getOutPoint(); } catch (e2) { t = null; } }
+    return t === null || t === undefined ? null : cm__ticks(t) / CM__TPS;
+}
+
+/** Sets the movie's In/Out and checks both landed (an unset point reads as 0 / full length). */
+function cm__setIO(st, inS, outS) {
+    var item = st.item, v, tol = st.ft / CM__TPS * 0.5, order = [], k;
+    if (st.ioVariant >= 0) order.push(st.ioVariant);
+    for (k = 0; k < CM__IO_VARIANTS.length; k++) if (k !== st.ioVariant) order.push(k);
+    for (v = 0; v < order.length; v++) {
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e0) { /* */ }
+        try { CM__IO_VARIANTS[order[v]](item, inS, outS); } catch (e) { continue; }
+        var gi = cm__readPoint(item, 'in'), go = cm__readPoint(item, 'out');
+        if (gi === null && go === null) { st.ioVariant = order[v]; return true; }     // cannot read back: trust it
+        if ((gi === null || Math.abs(gi - inS) <= tol) && (go === null || Math.abs(go - outS) <= tol)) { st.ioVariant = order[v]; return true; }
+    }
+    return false;
+}
+
+var CM__OW_VARIANTS = [
+    function (track, item, sec, ticks) { track.overwriteClip(item, sec); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, String(ticks)); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, cm__timeFromTicks(ticks)); }
+];
+
+/** The clip that starts at ticks on the track (newest placement is usually the last). */
+function cm__clipAt(track, ticks, tol) {
+    var clips = track.clips, n = clips.numItems, i;
+    for (i = n - 1; i >= 0 && i >= n - 4; i--) if (Math.abs(cm__ticks(clips[i].start) - ticks) <= tol) return clips[i];
+    for (i = 0; i < n; i++) if (Math.abs(cm__ticks(clips[i].start) - ticks) <= tol) return clips[i];
+    return null;
+}
+
+/** jobs: [{i, o (source seconds), t (sequence seconds), name}] */
+function cm_placeBatch(jobs) {
+    var st = cm__place();
+    if (!st) return cm__fail('NO_STATE', 'cm_placeBegin first');
+    try {
+        var seq = cm__seq(st.seqId);
+        if (!seq) return cm__fail('NO_SEQUENCE', 'Sequence not active');
+        var track = cm__tracks(seq, st.kind)[st.ti], k, failed = 0;
+        for (k = 0; k < jobs.length; k++) {
+            var job = jobs[k], ticks = st.base + Math.round(job.t * CM__TPS), clip = null, v;
+            if (!(job.o > job.i)) continue;
+            if (!cm__setIO(st, job.i, job.o)) { failed++; st.warnings.push('inout@' + job.t); continue; }
+            var order = st.owVariant >= 0 ? [st.owVariant] : [0, 1, 2];
+            for (v = 0; v < order.length && !clip; v++) {
+                try { CM__OW_VARIANTS[order[v]](track, st.item, st.base / CM__TPS + job.t, ticks); } catch (e1) { continue; }
+                track = cm__tracks(seq, st.kind)[st.ti];
+                clip = cm__clipAt(track, ticks, st.ft * 0.5);
+                if (clip) st.owVariant = order[v];
+            }
+            if (!clip) { failed++; st.warnings.push('place@' + job.t); continue; }
+            st.placed++;
+            if (job.name) { try { clip.name = job.name; st.renamed++; } catch (e2) { /* read-only name */ } }
+        }
+        return cm__ok({ placed: st.placed, failed: failed });
+    } catch (e) { return cm__fail('PLACE', e); }
+}
+
+function cm_placeEnd() {
+    var st = cm__place();
+    if (!st) return cm__ok({ placed: 0 });
+    $.global.__CM_PLACE = null;
+    try { st.item.clearInPoint(); st.item.clearOutPoint(); } catch (e) { /* */ }
+    return cm__ok({ placed: st.placed, renamed: st.renamed, trackIndex: st.ti, kind: st.kind,
+        ioVariant: st.ioVariant, owVariant: st.owVariant, warnings: st.warnings.slice(0, 20) });
+}
+
+/** Removes the clips of the given media files from one track (no ripple). */
+function cm_removeClips(args) {
+    try {
+        var seq = cm__seq(args.seqId);
+        if (!seq) return cm__fail('NO_SEQUENCE', 'Sequence not active');
+        var tracks = cm__tracks(seq, args.kind === 'A' ? 'A' : 'V');
+        if (!(args.trackIndex >= 0 && args.trackIndex < tracks.numTracks)) return cm__ok({ removed: 0 });
+        var want = {}, i, removed = 0;
+        for (i = 0; i < args.paths.length; i++) want[cm__normPath(args.paths[i])] = true;
+        var clips = tracks[args.trackIndex].clips;
+        for (i = clips.numItems - 1; i >= 0; i--) {
+            var c = clips[i], mp = '';
+            try { mp = c.projectItem ? c.projectItem.getMediaPath() : ''; } catch (e1) { mp = ''; }
+            if (mp && want[cm__normPath(mp)]) { try { c.remove(false, false); removed++; } catch (e2) { /* locked */ } }
+        }
+        return cm__ok({ removed: removed });
+    } catch (e) { return cm__fail('REMOVE', e); }
+}
+
+/** How many clips of these media files are on one track (to know if captions are still on the timeline). */
+function cm_countClips(args) {
+    try {
+        var seq = cm__findSeqById(args.seqId);
+        if (!seq) return cm__ok({ count: 0, gone: true });
+        var tracks = cm__tracks(seq, args.kind === 'A' ? 'A' : 'V');
+        if (!(args.trackIndex >= 0 && args.trackIndex < tracks.numTracks)) return cm__ok({ count: 0 });
+        var want = {}, i, n = 0;
+        for (i = 0; i < args.paths.length; i++) want[cm__normPath(args.paths[i])] = true;
+        var clips = tracks[args.trackIndex].clips;
+        for (i = 0; i < clips.numItems; i++) {
+            var mp = '';
+            try { mp = clips[i].projectItem ? clips[i].projectItem.getMediaPath() : ''; } catch (e1) { mp = ''; }
+            if (mp && want[cm__normPath(mp)]) n++;
+        }
+        return cm__ok({ count: n });
+    } catch (e) { return cm__fail('COUNT', e); }
+}
+
+/**
+ * Takes old caption movies out of the project once no sequence uses them any more.
+ * Returns the paths that were taken out (the panel may then delete those files).
+ */
+function cm_retireMedia(args) {
+    try {
+        var root = app.project.rootItem, want = {}, used = {}, i, j, k, retired = [];
+        for (i = 0; i < args.paths.length; i++) want[cm__normPath(args.paths[i])] = args.paths[i];
+        var seqs = app.project.sequences;
+        for (i = 0; i < seqs.numSequences; i++) {
+            var sq = seqs[i], groups = [sq.videoTracks, sq.audioTracks];
+            for (k = 0; k < groups.length; k++) for (j = 0; j < groups[k].numTracks; j++) {
+                var clips = groups[k][j].clips;
+                for (var c = 0; c < clips.numItems; c++) {
+                    var mp = '';
+                    try { mp = clips[c].projectItem ? cm__normPath(clips[c].projectItem.getMediaPath()) : ''; } catch (e1) { mp = ''; }
+                    if (mp && want[mp]) used[mp] = true;
+                }
+            }
+        }
+        var items = [];
+        for (var key in want) {
+            if (!want.hasOwnProperty(key) || used[key]) continue;
+            var it = cm__findByPath(root, key, 0);
+            if (it) items.push({ item: it, path: want[key] });
+        }
+        if (!items.length) return cm__ok({ retired: [] });
+        // a temporary bin of our own: never the root, never a bin that already holds something
+        var name = 'CreativeSubs (old)', tmp = cm__findBin(root, name);
+        if (!tmp) { try { root.createBin(name); } catch (e4) { /* read-only project */ } tmp = cm__findBin(root, name); }
+        if (!tmp || tmp === root || !cm__isBin(tmp) || String(tmp.name) !== name || tmp.children.numItems !== 0) return cm__ok({ retired: [] });
+        for (i = 0; i < items.length; i++) {
+            try { items[i].item.moveBin(tmp); retired.push(items[i].path); } catch (e2) { /* keep it */ }
+        }
+        if (tmp.children.numItems !== retired.length) return cm__ok({ retired: [] });
+        try { tmp.deleteBin(); } catch (e3) { return cm__ok({ retired: [] }); }
+        return cm__ok({ retired: retired });
+    } catch (e) { return cm__fail('RETIRE', e); }
+}
+
+/* ------------------------------------------------------------------ native captions */
+
+/** Imports an .srt and turns it into a Premiere caption track (style it in Essential Graphics). */
+function cm_captionTrack(args) {
+    try {
+        var seq = cm__seq(args.seqId);
+        if (!seq) return cm__fail('NO_SEQUENCE', 'Sequence not active');
+        if (typeof seq.createCaptionTrack !== 'function') return cm__fail('NO_CAPTIONS_API', 'This Premiere version cannot create caption tracks from scripts');
+        var item = cm__import(args.srt, cm__bin(args.bin || 'CreativeSubs'));
+        if (!item) return cm__fail('IMPORT_FAILED', 'Premiere could not import the captions file');
+        var fmt;
+        try { fmt = Sequence.CAPTION_FORMAT_SUBTITLE; } catch (e1) { fmt = undefined; }
+        var before = 0;
+        try { before = seq.captionTracks ? seq.captionTracks.numTracks : 0; } catch (e2) { before = 0; }
+        var r = fmt === undefined ? seq.createCaptionTrack(item, 0) : seq.createCaptionTrack(item, 0, fmt);
+        return cm__ok({ result: String(r), tracksBefore: before });
+    } catch (e) { return cm__fail('CAPTION_TRACK', e); }
+}
+
+/* ------------------------------------------------------------------ preview frame */
+
+/** Exports the frame at "sec" as a PNG for the design preview (QE). */
+function cm_exportFrame(args) {
+    try {
+        var seq = cm__seq(args.seqId), q = cm__qe();
+        if (!seq || !q) return cm__fail('NO_QE', 'Frame export unavailable');
+        var qs = q.project.getActiveSequence(), base = cm__itemBase(seq);
+        var keep = null;
+        try { keep = seq.getPlayerPosition().ticks; } catch (e0) { keep = null; }
+        seq.setPlayerPosition(String(Math.round(base + args.sec * CM__TPS)));
+        var tc = qs.CTI ? qs.CTI.timecode : null;
+        if (!tc) return cm__fail('NO_QE', 'No timecode');
+        qs.exportFramePNG(tc, args.path);
+        if (keep !== null) { try { seq.setPlayerPosition(String(keep)); } catch (e1) { /* */ } }
+        var f = new File(args.path), f2 = new File(args.path + '.png');
+        if (f.exists) return cm__ok({ path: f.fsName });
+        if (f2.exists) return cm__ok({ path: f2.fsName });
+        return cm__fail('NO_FRAME', 'Premiere wrote no image');
+    } catch (e) { return cm__fail('FRAME', e); }
+}

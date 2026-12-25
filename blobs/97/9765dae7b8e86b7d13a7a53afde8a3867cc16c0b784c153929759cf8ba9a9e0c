@@ -1,0 +1,249 @@
+/* CreativeSubs — Edit Captions screen: words, timing, line breaks, splitting, moving words, Undo. */
+(function (root) {
+  'use strict';
+  var CM = root.CM, A = CM.app, B = CM.bridge, C = CM.captions, I = CM.i18n, doc = root.document, $ = A.$, t = A.t;
+  var E = CM.edit = {};
+  var undo = [], rec = null, openTiming = null;
+
+  function open(r) {
+    rec = r; undo = []; openTiming = null;
+    A.state.record = r;
+    follow.ci = -1; follow.last = null;
+    render();
+    A.show('scrEdit');
+    $('capList').scrollTop = 0;
+    schedule(0);
+  }
+  E.open = open;
+
+  function commit(fn) {
+    follow.hand = Date.now();                       // an edit: the list stays where the editor is
+    var before = C.clone(rec.caps), after = fn(rec.caps);
+    if (!after) return;
+    C.retime(after, rec.fillGaps);
+    undo.push(before); if (undo.length > 80) undo.shift();
+    rec.caps = after;
+    A.saveRecord(rec);
+    render();
+  }
+  E.commit = commit;
+
+  function render() {
+    var list = $('capList'), caps = rec.caps, keepScroll = list.scrollTop;
+    $('editCount').textContent = I.caps(caps.length);
+    $('editUndo').disabled = !undo.length;
+    $('toDesign').disabled = !caps.length; $('ccBtn').disabled = !caps.length;
+    list.innerHTML = '';
+    if (!caps.length) { var e = doc.createElement('div'); e.className = 'empty'; e.textContent = t('noCaps'); list.appendChild(e); return; }
+    var frag = doc.createDocumentFragment();
+    var hint = doc.createElement('div'); hint.className = 'hint'; hint.textContent = t('jumpHint'); frag.appendChild(hint);
+    caps.forEach(function (c, i) { frag.appendChild(card(c, i, caps.length)); });
+    list.appendChild(frag);
+    list.scrollTop = keepScroll;
+    follow.ci = -1; follow.wi = -1;                 // the new cards get the mark again, without moving the list
+    if (follow.last !== null) locate(follow.last, true);
+  }
+  E.render = function () { if (rec) render(); };
+
+  function ib(icon, title, fn, on) {
+    var b = doc.createElement('button'); b.type = 'button'; b.className = 'ibtn' + (on ? ' on' : '');
+    b.title = title; b.setAttribute('aria-label', title); b.innerHTML = CM.icon(icon, 13); b.onclick = fn; return b;
+  }
+
+  function card(c, i, n) {
+    var el = doc.createElement('div'); el.className = 'cap'; el.setAttribute('data-id', c.id);
+    var top = doc.createElement('div'); top.className = 'top2';
+    var acts = doc.createElement('div'); acts.className = 'acts';
+    acts.appendChild(ib('x', t('delCap'), function () { commit(function (cs) { return C.ops.deleteCaption(cs, i); }); }));
+    acts.appendChild(ib('timer', t('timing'), function () { openTiming = openTiming === c.id ? null : c.id; render(); }, openTiming === c.id));
+    if (c.words.length > 1) {
+      acts.appendChild(ib('corner-down-left', t('lineBreak'), function () { commit(function (cs) { return C.ops.toggleBreak(cs, i); }); }, c.br >= 0));
+      acts.appendChild(ib('scissors', t('split'), function () { commit(function (cs) { return C.ops.split(cs, i); }); }));
+    }
+    top.appendChild(acts);
+    var tm = doc.createElement('button'); tm.type = 'button'; tm.className = 'time';
+    tm.textContent = A.fmtTime(c.s) + ' → ' + A.fmtTime(c.e);
+    tm.onclick = function () { B.call('cm_setPlayhead', c.s + 0.001); };
+    top.appendChild(tm);
+    el.appendChild(top);
+
+    var words = doc.createElement('div');
+    words.className = 'words ' + (CM.render.baseRTL(c.words.map(function (w) { return w.t; })) ? 'rtl' : 'ltr');
+    c.words.forEach(function (w, wi) {
+      var b = doc.createElement('button'); b.type = 'button'; b.className = 'w' + (c.br === wi && wi < c.words.length - 1 ? ' br' : '');
+      b.textContent = w.t; b.title = t('editWord');
+      b.onclick = function () { editWord(b, i, wi, w.t); };
+      words.appendChild(b);
+    });
+    var add = doc.createElement('button'); add.type = 'button'; add.className = 'w add'; add.title = t('addWord'); add.setAttribute('aria-label', t('addWord'));
+    add.innerHTML = CM.icon('plus', 14);
+    add.onclick = function () { editWord(add, i, -1, ''); };
+    words.appendChild(add);
+    el.appendChild(words);
+
+    if (openTiming === c.id) el.appendChild(timing(c, i));
+
+    var mv = doc.createElement('div'); mv.className = 'moves';
+    var up = doc.createElement('button'); up.type = 'button'; up.className = 'mv'; up.disabled = i === 0;
+    up.innerHTML = '<span>' + A.esc(t('pullFirst')) + '</span>' + CM.icon('arrow-up', 11);
+    up.onclick = function () { commit(function (cs) { return C.ops.pullFirst(cs, i); }); };
+    var dn = doc.createElement('button'); dn.type = 'button'; dn.className = 'mv'; dn.disabled = i === n - 1 || c.words.length < 1;
+    dn.innerHTML = '<span>' + A.esc(t('moveLast')) + '</span>' + CM.icon('arrow-down', 11);
+    dn.onclick = function () { commit(function (cs) { return C.ops.moveLast(cs, i); }); };
+    mv.appendChild(up); mv.appendChild(dn);
+    el.appendChild(mv);
+    return el;
+  }
+
+  function editWord(anchor, ci, wi, value) {
+    var inp = doc.createElement('input'); inp.type = 'text'; inp.className = 'winput'; inp.value = value;
+    inp.dir = 'auto'; inp.setAttribute('aria-label', wi < 0 ? t('addWord') : t('editWord'));
+    anchor.replaceWith(inp); inp.focus(); inp.select();
+    var done = false;
+    function finish(save) {
+      if (done) return; done = true;
+      var v = inp.value;
+      if (!save || (wi >= 0 && v === value) || (wi < 0 && !v.trim())) { render(); return; }
+      commit(function (cs) { return wi < 0 ? C.ops.addWord(cs, ci, v) : C.ops.setWord(cs, ci, wi, v); });
+    }
+    inp.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      else if (e.key === 'Backspace' && !inp.value && wi >= 0) { e.preventDefault(); done = true; commit(function (cs) { return C.ops.deleteWord(cs, ci, wi); }); }
+    };
+    inp.onblur = function () { finish(true); };
+  }
+
+  function parseTime(s) {
+    s = String(s).trim().replace(',', '.');
+    var m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(s);
+    if (!m) return NaN;
+    return (m[1] ? +m[1] * 60 : 0) + +m[2];
+  }
+  function timing(c, i) {
+    var box = doc.createElement('div'); box.className = 'timing';
+    function field(label, v) {
+      var l = doc.createElement('label'); l.textContent = label;
+      var inp = doc.createElement('input'); inp.type = 'text'; inp.value = A.fmtTime(v); inp.inputMode = 'decimal';
+      l.appendChild(inp); box.appendChild(l); return inp;
+    }
+    var si = field(t('tStart'), c.s), ei = field(t('tEnd'), c.e);
+    var sp = doc.createElement('span'); sp.className = 'sp'; box.appendChild(sp);
+    var even = doc.createElement('button'); even.type = 'button'; even.className = 'ghost'; even.textContent = t('spread');
+    even.onclick = function () { commit(function (cs) { return C.ops.evenTiming(cs, i); }); };
+    box.appendChild(even);
+    var ok = doc.createElement('button'); ok.type = 'button'; ok.className = 'ghost'; ok.textContent = t('done');
+    function apply() {
+      var s = parseTime(si.value), e = parseTime(ei.value);
+      if (!(s >= 0) || !(e > s)) { si.value = A.fmtTime(c.s); ei.value = A.fmtTime(c.e); return; }
+      if (Math.abs(s - c.s) < 0.001 && Math.abs(e - c.e) < 0.001) { openTiming = null; render(); return; }
+      openTiming = c.id;
+      commit(function (cs) { return C.ops.setTimes(cs, i, s, e); });
+    }
+    ok.onclick = function () { apply(); openTiming = null; render(); };
+    [si, ei].forEach(function (inp) { inp.onkeydown = function (e) { if (e.key === 'Enter') { e.preventDefault(); apply(); } }; inp.onchange = apply; });
+    box.appendChild(ok);
+    return box;
+  }
+
+  // ---------------------------------------------------------------- following Premiere's playhead
+  // While this screen is open, the caption and the word under Premiere's playhead are marked as the clip plays, and
+  // the list scrolls to keep them in view when they leave it, except just after the editor scrolled or edited, or
+  // while a word is being typed. Premiere is asked ~8 times a second while the playhead moves, ~2 when it rests,
+  // never while the panel is writing to Premiere, and not at all on the other screens.
+  var follow = { timer: 0, last: null, ci: -1, wi: -1, hand: 0, asking: false };
+  function schedule(ms) { clearTimeout(follow.timer); follow.timer = setTimeout(tick, ms); }
+  function tick() {
+    if (!rec || A.state.screen !== 'scrEdit') { mark(-1, -1); schedule(700); return; }
+    if (doc.visibilityState === 'hidden' || A.state.busy || follow.asking) { schedule(600); return; }
+    follow.asking = true;
+    B.call('cm_now').then(function (r) {
+      follow.asking = false;
+      if (!rec || A.state.screen !== 'scrEdit') { mark(-1, -1); schedule(700); return; }
+      if (!r || !r.ok || r.id !== rec.seqId) { follow.last = null; mark(-1, -1); schedule(800); return; }
+      var moving = follow.last !== null && Math.abs(r.sec - follow.last) > 0.0005;
+      follow.last = r.sec; locate(r.sec);
+      schedule(moving ? 120 : 400);
+    }, function () { follow.asking = false; schedule(1000); });
+  }
+  /** The caption the time falls in, and in it the last word that has started. */
+  function locate(sec, still) {
+    var caps = rec.caps, ci = -1, wi = -1, i;
+    for (i = 0; i < caps.length; i++) if (sec >= caps[i].s - 0.02 && sec < caps[i].e) { ci = i; break; }
+    if (ci >= 0) { var ws = caps[ci].words; for (i = ws.length - 1; i >= 0; i--) if (sec >= ws[i].s - 0.02) { wi = i; break; } if (wi < 0) wi = 0; }
+    mark(ci, wi, still);
+  }
+  function cardEl(ci) {
+    var c = rec && rec.caps[ci], kids = $('capList').children;
+    if (!c) return null;
+    for (var i = 0; i < kids.length; i++) if (kids[i].getAttribute('data-id') === String(c.id)) return kids[i];
+    return null;
+  }
+  function mark(ci, wi, still) {
+    if (ci === follow.ci && wi === follow.wi) return;
+    var olds = $('capList').querySelectorAll('.cap.now, .w.now');
+    for (var i = 0; i < olds.length; i++) olds[i].classList.remove('now');
+    follow.ci = ci; follow.wi = wi;
+    if (ci < 0) return;
+    var card = cardEl(ci); if (!card) return;
+    card.classList.add('now');
+    var w = card.querySelectorAll('.words .w:not(.add)')[wi]; if (w) w.classList.add('now');
+    if (!still) keepInView(card);
+  }
+  function keepInView(card) {
+    var list = $('capList'), a = doc.activeElement;
+    if (Date.now() - follow.hand < 2500 || (a && a.tagName === 'INPUT' && list.contains(a))) return;
+    var lr = list.getBoundingClientRect(), cr = card.getBoundingClientRect();
+    if (cr.top >= lr.top + 4 && cr.bottom <= lr.bottom - 4) return;
+    var y = Math.max(0, list.scrollTop + (cr.top - lr.top) - Math.round(list.clientHeight * 0.25));
+    // A short way glides; a jump (the playhead clicked far along) goes straight there, so the list is never left
+    // half way through a long glide when the next word comes.
+    var near = Math.abs(y - list.scrollTop) <= list.clientHeight * 1.5;
+    if (list.scrollTo) list.scrollTo({ top: y, behavior: near ? 'smooth' : 'auto' }); else list.scrollTop = y;
+  }
+  ['wheel', 'touchstart', 'pointerdown', 'keydown'].forEach(function (ev) {
+    $('capList').addEventListener(ev, function (e) {
+      if (ev === 'keydown' && !/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown| )$/.test(e.key)) return;
+      follow.hand = Date.now();                     // the editor is moving the list: following waits a moment
+    }, { passive: true });
+  });
+  E.follow = { state: function () { return { ci: follow.ci, wi: follow.wi, last: follow.last }; } };
+
+  function doUndo() {
+    if (!undo.length) return;
+    rec.caps = undo.pop();
+    A.saveRecord(rec); render();
+  }
+
+  // native Premiere captions (style them in Essential Graphics)
+  function nativeCaptions() {
+    var s = A.seq();
+    if (!s || s.id !== rec.seqId) { A.toast(t('err.NO_SEQUENCE'), true); return; }
+    var btn = $('ccBtn'); if (btn.classList.contains('busy')) return;
+    A.setBusyBtn(btn, $('ccBar'), $('ccLbl'), t('stWrite'), 0.5);
+    A.state.busy = true;
+    var timing = C.frames(rec.caps, s.fps, rec.fillGaps);
+    var dir = B.captionsDir(A.state.ctx.projectPath), f = B.node.path.join(dir, B.safeName(s.name) + ' ' + stamp() + '.srt');
+    try { B.node.fs.writeFileSync(f, C.toSRT(rec.caps, timing, s.fps), 'utf8'); }
+    catch (e) { A.state.busy = false; A.clearBusyBtn(btn, $('ccBar'), $('ccLbl'), t('designInPremiere')); A.toast(A.errText(e), true); return; }
+    B.call('cm_captionTrack', { seqId: s.id, srt: f, bin: 'CreativeSubs Captions' }).then(function (r) {
+      A.state.busy = false; A.clearBusyBtn(btn, $('ccBar'), $('ccLbl'), t('designInPremiere'));
+      if (!r.ok) { A.toast(A.errText(r), true); return; }
+      rec.cc = true; A.saveRecord(rec, true);
+      A.toast(t('ccDone'));
+    });
+  }
+  function stamp() { var d = new Date(); function p(n) { return (n < 10 ? '0' : '') + n; } return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + '.' + p(d.getMinutes()) + '.' + p(d.getSeconds()); }
+  E.nativeCaptions = function (r) { if (r) rec = r; nativeCaptions(); };
+  CM.stamp = stamp;
+
+  $('editUndo').onclick = doUndo;
+  $('editClose').onclick = function () { A.show('scrMain'); A.renderMain(); };
+  $('toDesign').onclick = function () { CM.design.open(rec); };
+  $('ccBtn').onclick = nativeCaptions;
+  doc.addEventListener('keydown', function (e) {
+    if (A.state.screen !== 'scrEdit' || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || /INPUT|TEXTAREA/.test(doc.activeElement.tagName)) return;
+    e.preventDefault(); doUndo();
+  });
+  A.onLang.push(function () { if (rec && A.state.screen === 'scrEdit') render(); });
+})(this);
