@@ -1,15 +1,15 @@
 {
- "version": "1.6.4",
- "date": "2026-12-25",
+ "version": "1.6.5",
+ "date": "2026-12-26",
  "notes": {
-  "ar": "CreativeSubs: الكلمات ما عاد تنقسم (مثل «خمن» تطلع كلمة وحدة)، والكلمة اللي تنقال تتلوّن وأنت تعدّل والقائمة تنزل معها. جديد: CreativeDownloader من زر التحميل جنب مناطق الأمان: حط أي رابط (تيك توك، يوتيوب، إنستقرام…) وينزل في بريمير على طول.",
-  "en": "CreativeSubs: words are no longer split (\"خمن\" comes out as one word), and while you edit, the word being said is marked and the list follows it. New: CreativeDownloader, from the download arrow beside Safe zones: paste any link (TikTok, YouTube, Instagram…) and it goes straight into Premiere."
+  "ar": "CreativeDownloader: انصلح الخطأ اللي كان يخلي الرابط ما يسوي شي. حط الرابط وينزل في بريمير.",
+  "en": "CreativeDownloader: fixed the fault that made a pasted link do nothing. Paste a link and it goes into Premiere."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "aa19bf8b339d203a7074301b34d3072d818ab15259766e2da9e104716c409c3c",
+   "h": "d6eee778eca49a10ca77ea91fc5eab68d07b24ae1017ce8a398f5a0ad2c17712",
    "s": 2704
   },
   {
@@ -124,7 +124,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "06ede111b1ce2002db2b705ed0da8024354441f1f75b6a04f6918f04027a002b",
+   "h": "eb8b0b68cbc7a76a2749372335edc92239385afa7b1252957c62141e3d6d11e6",
    "s": 44
   },
   {
@@ -264,13 +264,13 @@
   },
   {
    "p": "tools/down/js/engine.js",
-   "h": "cd8990c1e0c911820e00701730fba6666dd29a71fc002873fa2b397188529ddc",
-   "s": 18600
+   "h": "31b8201d7830a55cf4ea5408b6d121d2955a2bf9471fe09c79af9ea0c44b2ecc",
+   "s": 18684
   },
   {
    "p": "tools/down/js/tools.js",
-   "h": "3bd03154f42ba8d7c2cfdb6877c87944cbd9dfb0dbd77d20b63bb8ebc1143bdc",
-   "s": 21745
+   "h": "fb34c26541db4f9e3f9ccf9d97db0e400f2c0daab40a36c9a365312bedb57d46",
+   "s": 21829
   },
   {
    "p": "tools/down/jsx/host.jsx",
