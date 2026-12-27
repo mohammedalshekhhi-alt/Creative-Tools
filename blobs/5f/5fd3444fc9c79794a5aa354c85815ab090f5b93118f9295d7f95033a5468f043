@@ -1,0 +1,66 @@
+/*
+ * CreativeNotes — a client's message, as pasted, into notes: one per line; numbers before ":" say which clips
+ * ("2 ، 8: التايمر…" → clips 2 and 8); times in the text ("0:13", "الثانية 13", "13 ثانية", "13s") become places on the
+ * timeline; links are references; filler lines ("نقطة اخرى") are dropped. Arabic-Indic digits are read too.
+ * parse(text) → [{id, text, refs: [n], times: [sec], kind: 'note'|'link'}]
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) { root.CN = root.CN || {}; root.CN.parse = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  function digits(s) {
+    return String(s).replace(/[\u0660-\u0669]/g, function (c) { return String(c.charCodeAt(0) - 0x0660); })
+      .replace(/[\u06F0-\u06F9]/g, function (c) { return String(c.charCodeAt(0) - 0x06F0); });
+  }
+  /** A short stable id for a note's words, so a tick stays on it. */
+  function hash(s) {
+    var h = 2166136261, i;
+    for (i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul ? Math.imul(h, 16777619) : (h * 16777619) | 0; }
+    return 'n' + (h >>> 0).toString(36);
+  }
+  var URL_RE = /https?:\/\/[^\s<>"']+/i;
+  var FILLER = /^(?:نقطة|ملاحظة|نقطه|ملاحظه)\s+(?:اخرى|أخرى|ثانية|ثانيه|كمان)\s*[:.]?$|^(?:reference|references|ref|مرجع|المرجع|مراجع|الريفرنس|ريفرنس)\s*[:.]?$/i;
+
+  /** Times mentioned in a note → seconds. "0:13" "1:02:03" "الثانية 13" "ثانية ١٣" "13 ثانية" "13s" "د 1:20" */
+  function times(s) {
+    var t = digits(s), out = [], m, re;
+    re = /(?:^|[^\d:])(\d{1,2}):(\d{2})(?::(\d{2}))?(?![\d:])/g;
+    while ((m = re.exec(t))) out.push(m[3] !== undefined ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]));
+    re = /(?:الثانية|الثانيه|ثانية|ثانيه|sec(?:ond)?)\s*(\d{1,4})(?!\d)/gi;
+    while ((m = re.exec(t))) out.push(+m[1]);
+    re = /(?:^|[^\d:.])(\d{1,4})\s*(?:ثانية|ثانيه|ثواني|ثوان|s\b|sec\b|seconds?\b)/gi;
+    while ((m = re.exec(t))) out.push(+m[1]);
+    var seen = {};
+    return out.filter(function (x) { if (seen[x] || !(x >= 0) || x > 36000) return false; seen[x] = 1; return true; }).sort(function (a, b) { return a - b; });
+  }
+
+  function parse(text) {
+    var lines = String(text || '').replace(/\r\n?/g, '\n').split('\n'), out = [], seen = {};
+    lines.forEach(function (raw) {
+      var line = raw.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+      if (!line) return;
+      line = line.replace(/^[-•*–—▪◦·]+\s*/, '');
+      if (!line || FILLER.test(line)) return;
+      var refs = [], m = digits(line).match(/^(\d{1,3}(?:\s*[،,و&+\/]\s*\d{1,3})*)\s*[:：\-–)]\s*(?!\d)/);
+      if (m) {
+        refs = m[1].split(/[^\d]+/).filter(Boolean).map(Number);
+        line = line.slice(m[0].length).trim();
+      }
+      if (!line) return;
+      var kind = URL_RE.test(line) && line.replace(URL_RE, '').replace(/[\s:،,.]/g, '').length < 12 ? 'link' : 'note';
+      var key = refs.join(',') + '|' + line, id = hash(key);
+      if (seen[id]) return;
+      seen[id] = 1;
+      out.push({ id: id, text: line, refs: refs, times: kind === 'note' ? times(line) : [], kind: kind });
+    });
+    return out;
+  }
+
+  /** The numbers in a sequence's name ("2", "Reel 02", "مقطع ٣ - final") — the clips it is. */
+  function seqNumbers(name) { return (digits(name).match(/\d+/g) || []).map(Number); }
+
+  return { parse: parse, times: times, seqNumbers: seqNumbers, hash: hash, digits: digits };
+});

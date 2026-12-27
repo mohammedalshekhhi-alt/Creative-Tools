@@ -1,0 +1,22 @@
+/* CreativeCheck — the verdict, what to fix, what passed; the check docked at the bottom. */
+.verdict { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--ct-r); border: 1px solid var(--ct-line-2); background: var(--ct-surface); }
+.verdict .vi { width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 15px; }
+.verdict .vi svg { width: 18px; height: 18px; }
+.verdict .vt { display: flex; flex-direction: column; min-width: 0; }
+.verdict .vt b { font-weight: 600; font-size: 14px; color: var(--ct-text); }
+.verdict .vt small { color: var(--ct-muted); font-size: 12px; }
+.verdict.good { border-color: var(--ct-green-line); background: var(--ct-green-soft); }
+.verdict.good .vi { background: var(--ct-green); color: var(--ct-bg); }
+.verdict.err { border-color: var(--ct-red-line); background: var(--ct-red-soft); }
+.verdict.err .vi { background: var(--ct-red); color: var(--ct-bg); }
+.verdict.warn { border-color: var(--ct-amber-line); background: var(--ct-amber-soft); }
+.verdict.warn .vi { background: var(--ct-amber); color: var(--ct-bg); }
+#found { margin-top: 10px; }
+#hPassed { margin: 18px 0 4px; }
+.passed .kt-item { padding: 6px 8px; }
+.passed .kt-item .tx b { font-weight: 400; color: var(--ct-text-2); font-size: 12.5px; }
+.times { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.times .more { font-size: 11px; color: var(--ct-dim); align-self: center; }
+.fix { margin-top: 8px; }
+.sw-word { font-weight: 600; color: var(--ct-red-text); }
+.sw-right { font-weight: 600; color: var(--ct-green); }

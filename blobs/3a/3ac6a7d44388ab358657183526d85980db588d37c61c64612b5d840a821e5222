@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="notes">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>CreativeNotes</title>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="../../shared/kit.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" id="mark"></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <span class="dot off" id="dot"></span><span class="nm" id="seqName" dir="auto"></span><span class="meta" id="seqMeta"></span>
+      <button class="ct-ibtn sm" id="refreshBtn" type="button"></button>
+    </div>
+
+    <main class="scroll" id="scroll">
+      <section id="paste" hidden>
+        <p class="kt-lead" id="lead"></p>
+        <textarea class="kt-area big" id="msg" dir="auto" spellcheck="false"></textarea>
+        <div class="kt-acts">
+          <button class="kt-go" id="makeBtn" type="button"></button>
+          <button class="kt-act" id="cancelBtn" type="button"></button>
+        </div>
+      </section>
+      <section id="board" hidden>
+        <div class="prog"><span id="progTxt"></span><span class="ct-sp"></span><button class="kt-act sm" id="newBtn" type="button"></button></div>
+        <div class="kt-bar"><i id="progBar"></i></div>
+        <div id="groups"></div>
+        <div class="addrow"><input class="kt-in" id="ownIn" type="text" dir="auto" maxlength="300"><button class="kt-act sm" id="ownBtn" type="button"></button></div>
+        <div class="btns"><button class="kt-act sm bad" id="clearBtn" type="button"></button></div>
+      </section>
+    </main>
+
+    <footer class="kt-dock" id="dock" hidden>
+      <p class="kt-hint" id="markHint"></p>
+      <div class="kt-acts">
+        <button class="kt-go" id="markBtn" type="button"><span class="spin" aria-hidden="true"></span><span id="markTxt"></span></button>
+        <button class="kt-act" id="unmarkBtn" type="button"></button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="../../shared/kit.js"></script>
+  <script src="js/parse.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

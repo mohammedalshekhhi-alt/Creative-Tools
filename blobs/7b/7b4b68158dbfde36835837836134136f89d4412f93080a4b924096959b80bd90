@@ -1,0 +1,44 @@
+/*
+ * CreativeCheck — what is read from this computer (Node): the captions CreativeSubs made for a sequence, and how loud a
+ * rendered WAV is. Takes fs/path so the tests can run it as is.
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) { root.CK = root.CK || {}; root.CK.local = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  function readJson(fs, f) { try { return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null; } catch (e) { return null; } }
+  function same(a, b) { return String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase(); }
+
+  /** The newest CreativeSubs captions of this sequence: [{text, s, e, where:'subs'}] (empty when none). */
+  function subsCaptions(fs, path, subsDir, seqId, projectPath) {
+    var index = readJson(fs, path.join(subsDir, 'history.json'));
+    if (!Array.isArray(index)) return [];
+    var hit = null, i;
+    for (i = 0; i < index.length && !hit; i++) {
+      var x = index[i];
+      if (x && x.seqId === seqId && (!projectPath || !x.projectPath || same(x.projectPath, projectPath))) hit = x;
+    }
+    if (!hit || !/^[A-Za-z0-9_-]+$/.test(String(hit.id))) return [];
+    var rec = readJson(fs, path.join(subsDir, 'rec_' + hit.id + '.json'));
+    if (!rec || !Array.isArray(rec.caps)) return [];
+    return rec.caps.filter(function (c) { return c && Array.isArray(c.words); }).map(function (c) {
+      return { text: c.words.map(function (w) { return String(w && w.t || ''); }).join(' '), s: +c.s || 0, e: +c.e || 0, where: 'subs' };
+    });
+  }
+
+  /** Measures a WAV file with CK.loud, reading it 1 MB at a time. → Promise<result> */
+  function measure(fs, file, loud) {
+    var fd = fs.openSync(file, 'r'), size = fs.fstatSync(fd).size;
+    function read(off, len) {
+      var b = new Uint8Array(len), got = fs.readSync(fd, b, 0, len, off);
+      return got === len ? b : b.subarray(0, got);
+    }
+    return loud.measure(read, size).then(function (r) { try { fs.closeSync(fd); } catch (e) { /* */ } return r; },
+      function (e) { try { fs.closeSync(fd); } catch (e2) { /* */ } throw e; });
+  }
+
+  return { subsCaptions: subsCaptions, measure: measure };
+});

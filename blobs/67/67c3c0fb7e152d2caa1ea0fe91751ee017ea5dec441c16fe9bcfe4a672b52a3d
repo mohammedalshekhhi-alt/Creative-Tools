@@ -1,0 +1,162 @@
+/*
+ * CreativeClean — the project tidied for handover: loose items into bins by kind, what no sequence uses into "Unused",
+ * empty bins removed, missing files found in a folder and relinked, repeats shown. Shows what it will do first, never
+ * deletes a file on disk, and one press puts everything back.
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, PL = root.CC_CLEAN;
+  var S = {
+    ar: {
+      title: 'CreativeClean', lead: 'يرتّب المشروع قبل التسليم: يحط كل شي في فولدره، ويجمع اللي ما انستخدم، ويشيل الفولدرات الفاضية، ويدوّر على الملفات الناقصة. يوريك وش بيسوي قبل، وما يحذف أي ملف من الجهاز.',
+      scan: 'افحص المشروع', go: 'رتّب المشروع', nothing: 'المشروع مرتب', undo: 'تراجع',
+      st_items: 'عنصر في المشروع', st_unused: 'ما انستخدم', st_unusedSize: 'ما انستخدم (\u2066{size}\u2069)', st_empty: 'فولدر فاضي', st_offline: 'ملف ناقص', st_dupes: 'مستورد أكثر من مرة', st_seqs: 'تسلسل',
+      hDo: 'وش يسوي', sort: 'رتّب اللي برّا الفولدرات حسب نوعه', sortSub: '{n} عنصر، كل نوع في فولدره: \u2066Sequences, Footage, Audio, Images, Graphics\u2069', sortNone: 'كل شي داخل فولدرات',
+      unused: 'حط اللي ما انستخدم في فولدر Unused', unusedSub: '{n} عنصر ما هو في أي تسلسل. التسلسلات ما تنحط فيه.', unusedNone: 'كل شي مستخدم',
+      empty: 'شيل الفولدرات الفاضية', emptySub: '{n} فولدر', emptyNone: 'ما فيه فولدرات فاضية',
+      safe: 'ما ينحذف أي ملف من الجهاز، ولا شي من التسلسلات. واللي ما انستخدم يتجمع بس؛ تقدر تحذف فولدر Unused بنفسك بعد ما تشيك عليه.',
+      plan: 'بيتحرك {m} عنصر، وبينشال {e} فولدر فاضي.', planNone: 'ما فيه شي يتغيّر بهالاختيارات.',
+      hOff: 'ملفات ناقصة', find: 'دوّر عليها في فولدر', found: 'لقينا وربطنا {d} من {n}.', foundNone: 'ما لقينا ولا ملف منها في هالفولدر.',
+      hUn: 'اللي ما انستخدم في أي تسلسل', hDup: 'مستورد أكثر من مرة', dupHint: 'نفس الملف داخل المشروع أكثر من مرة. خلّه لو مقصود.', times: '×{n}', more: 'و{n} غيرها',
+      done: 'تحرّك {m} عنصر، وانشال {e} فولدر.', undone: 'رجع كل شي لمكانه.', undoneLost: 'رجع {b}، و{l} ما لقيناه.', noProject: 'ما فيه مشروع مفتوح', refresh: 'حدّث',
+      e_NO_HOST: 'افتح Creative Tools داخل بريمير.', e_NO_PROJECT: 'افتح مشروع في بريمير.', eAny: 'صار خطأ: {m}'
+    },
+    en: {
+      title: 'CreativeClean', lead: 'Tidies the project for handover: everything into its bin, what isn\u2019t used gathered, empty bins removed, missing files found. It shows what it will do first and never deletes a file on disk.',
+      scan: 'Check the project', go: 'Tidy the project', nothing: 'The project is tidy', undo: 'Undo',
+      st_items: 'items in the project', st_unused: 'not used', st_unusedSize: 'not used ({size})', st_empty: 'empty bins', st_offline: 'missing files', st_dupes: 'imported twice or more', st_seqs: 'sequences',
+      hDo: 'What it does', sort: 'Sort what is outside bins by kind', sortSub: '{n} items into Sequences, Footage, Audio, Images and Graphics', sortNone: 'Everything is in a bin',
+      unused: 'Gather what isn\u2019t used into an Unused bin', unusedSub: '{n} items no sequence uses. Sequences never go in it.', unusedNone: 'Everything is used',
+      empty: 'Remove empty bins', emptySub: '{n} bins', emptyNone: 'No empty bins',
+      safe: 'No file on disk is deleted and no sequence is touched. Unused items are only gathered; delete the Unused bin yourself once you have looked at it.',
+      plan: '{m} items will move and {e} empty bins go.', planNone: 'Nothing changes with these choices.',
+      hOff: 'Missing files', find: 'Look for them in a folder', found: 'Found and relinked {d} of {n}.', foundNone: 'None of them is in that folder.',
+      hUn: 'Not used', hDup: 'Imported more than once', dupHint: 'The same file is in the project more than once. Keep it if you meant it.', times: '×{n}', more: 'and {n} more',
+      done: '{m} items moved, {e} bins removed.', undone: 'Everything is back where it was.', undoneLost: '{b} back, {l} not found.', noProject: 'No project open', refresh: 'Refresh',
+      e_NO_HOST: 'Open Creative Tools inside Premiere Pro.', e_NO_PROJECT: 'Open a project in Premiere Pro.', eAny: 'Something went wrong: {m}'
+    }
+  };
+  var K = root.CT_KIT(S), t = K.t, $ = K.$, esc = K.esc, B = root.CT_BRIDGE('clean', 'ccl_ping');
+  var cfg = (function () { var s = CT.settings(); s.clean = s.clean || {}; ['sort', 'unused', 'empty'].forEach(function (k) { if (s.clean[k] === undefined) s.clean[k] = true; }); return s.clean; })();
+  var st = { scan: null, plan: null, busy: false, size: null, project: '' };
+  CT.busy = function () { return st.busy; };
+
+  function fail(r) { var e = new Error(r.msg || r.code); e.code = r.code; e.msg = r.msg; return e; }
+  function errText(e) { var s = S[K.lang()]['e_' + (e && e.code)]; return s || t('eAny', { m: String((e && (e.msg || e.message)) || e).slice(0, 160) }); }
+  function host(fn, arg) { return B.ensureHost().then(function () { return B.call(fn, arg); }).then(function (r) { if (!r.ok) throw fail(r); return r; }); }
+  function gb(n) { return n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB'; }
+  function base(p) { return String(p).split(/[\\/]/).pop(); }
+  /** Sizes of files on disk (tests put their own in the bridge). */
+  function sizes(paths) {
+    if (B.sizes) return Promise.resolve(B.sizes(paths));
+    if (!B.node) return Promise.resolve(null);
+    var n = 0; paths.forEach(function (p) { try { n += B.node.fs.statSync(p).size; } catch (e) { /* missing */ } });
+    return Promise.resolve(n);
+  }
+  function findIn(dir, names) { return B.findFiles ? Promise.resolve(B.findFiles(dir, names)) : Promise.resolve(PL.find(B.node.fs, B.node.path, dir, names)); }
+  function undoRec() { var u = CT.settings().cleanUndo; return u && u.project === st.project && u.undo ? u : null; }
+
+  // ---------------------------------------------------------------- reading and planning
+  function scan() {
+    if (st.busy) return Promise.resolve();
+    st.busy = true; paint();
+    return host('ccl_scan').then(function (r) {
+      st.scan = r; st.project = r.project;
+      replan();
+      return sizes(st.plan.unused.filter(function (x) { return x.path; }).map(function (x) { return x.path; })).then(function (n) { st.size = n; });
+    }).catch(function (e) { K.note(errText(e)); }).then(function () { st.busy = false; render(); });
+  }
+  function replan() { if (st.scan) st.plan = PL.plan(st.scan, { sort: cfg.sort, unused: cfg.unused, emptyBins: cfg.empty }); }
+
+  function apply() {
+    if (st.busy || !st.plan) return;
+    var p = st.plan;
+    if (!p.moves.length && !p.empty.length) return;
+    st.busy = true; paint();
+    host('ccl_apply', { moves: p.moves, emptyBins: cfg.empty, keep: PL.KEEP }).then(function (r) {
+      var s = CT.settings(); s.cleanUndo = { project: st.project, at: Date.now(), undo: r.undo }; CT.save();
+      K.note(t('done', { m: r.moved, e: r.removed.length }));
+    }).catch(function (e) { K.note(errText(e)); }).then(function () { st.busy = false; return scan(); });
+  }
+  function undo() {
+    var u = undoRec(); if (!u || st.busy) return;
+    st.busy = true; paint();
+    host('ccl_undo', u.undo).then(function (r) {
+      var s = CT.settings(); delete s.cleanUndo; CT.save();
+      K.note(r.lost ? t('undoneLost', { b: r.back, l: r.lost }) : t('undone'));
+    }).catch(function (e) { K.note(errText(e)); }).then(function () { st.busy = false; return scan(); });
+  }
+  function find() {
+    var off = st.plan ? st.plan.offline : [];
+    if (!off.length || st.busy) return;
+    B.pick({ folder: true, title: t('find') }).then(function (dirs) {
+      if (!dirs.length) return;
+      st.busy = true; paint();
+      return findIn(dirs[0], off.map(function (x) { return base(x.path); })).then(function (hits) {
+        var pairs = [];
+        off.forEach(function (x) { var c = PL.pick(x.path, hits[base(x.path).toLowerCase()]); if (c) pairs.push({ id: x.id, path: c }); });
+        if (!pairs.length) { K.note(t('foundNone')); return; }
+        return host('ccl_relink', { pairs: pairs }).then(function (r) { K.note(t('found', { d: r.done, n: off.length })); });
+      }).catch(function (e) { K.note(errText(e)); }).then(function () { st.busy = false; return scan(); });
+    });
+  }
+
+  // ---------------------------------------------------------------- showing it
+  function names(list, max, fmt) {
+    var html = list.slice(0, max).map(fmt).join('');
+    if (list.length > max) html += '<li class="more-n">' + esc(t('more', { n: list.length - max })) + '</li>';
+    return html;
+  }
+  function render() {
+    $('lead').textContent = t('lead');
+    $('refreshBtn').innerHTML = K.icons.refresh; $('refreshBtn').title = t('refresh'); $('refreshBtn').setAttribute('aria-label', t('refresh'));
+    var s = st.scan, p = st.plan;
+    $('sum').hidden = !s;
+    if (s && p) {
+      var stat = function (n, label, cls) { return '<li class="' + (n && cls ? cls : '') + '"><b>' + n + '</b><span>' + esc(label) + '</span></li>'; };
+      $('stats').innerHTML = stat(p.counts.items, t('st_items')) + stat(s.sequences, t('st_seqs')) +
+        stat(p.unused.length, st.size ? t('st_unusedSize', { size: gb(st.size) }) : t('st_unused'), 'warn') + stat(PL.plan(s, { emptyBins: true }).empty.length, t('st_empty'), 'warn') +
+        stat(p.offline.length, t('st_offline'), 'bad') + stat(p.dupes.length, t('st_dupes'), 'warn');
+      $('hDo').textContent = t('hDo');
+      var only = function (o) { return PL.plan(s, o).counts; };
+      var cs = only({ sort: true, unused: cfg.unused }).sort, cu = only({ unused: true }).unused, ce = PL.plan(s, { sort: cfg.sort, unused: cfg.unused, emptyBins: true }).empty.length;
+      $('lSort').textContent = t('sort'); $('sSortSub').textContent = cs ? t('sortSub', { n: cs }) : t('sortNone');
+      $('lUnused').textContent = t('unused'); $('sUnusedSub').textContent = cu ? t('unusedSub', { n: cu }) : t('unusedNone');
+      $('lEmpty').textContent = t('empty'); $('sEmptySub').textContent = ce ? t('emptySub', { n: ce }) : t('emptyNone');
+      [['swSort', 'sort', 'sort'], ['swUnused', 'unused', 'unused'], ['swEmpty', 'empty', 'empty']].forEach(function (x) { $(x[0]).setAttribute('aria-checked', cfg[x[1]] ? 'true' : 'false'); $(x[0]).setAttribute('aria-label', t(x[2])); });
+      $('safe').textContent = t('safe');
+      $('offGrp').hidden = !p.offline.length; $('hOff').textContent = t('hOff'); $('findBtn').textContent = t('find');
+      $('offList').innerHTML = names(p.offline, 30, function (x) { return '<li class="kt-item err"><span class="lv"></span><span class="tx"><b dir="auto">' + esc(x.name) + '</b><small class="path">' + esc(x.path) + '</small></span></li>'; });
+      $('unGrp').hidden = !p.unused.length; $('hUn').textContent = t('hUn');
+      $('unList').innerHTML = names(p.unused, 40, function (x) { return '<li class="kt-item"><span class="lv"></span><span class="tx"><b dir="auto">' + esc(x.name) + '</b></span></li>'; });
+      $('dupGrp').hidden = !p.dupes.length; $('hDup').textContent = t('hDup'); $('dupHint').textContent = t('dupHint');
+      $('dupList').innerHTML = names(p.dupes, 20, function (g) { return '<li class="kt-item warn"><span class="lv"></span><span class="tx"><b dir="auto">' + esc(base(g[0].path)) + '  ' + esc(t('times', { n: g.length })) + '</b></span></li>'; });
+    }
+    paint();
+  }
+  function paint() {
+    var p = st.plan, has = p && (p.moves.length || p.empty.length), u = undoRec();
+    $('plan').textContent = p ? (has ? t('plan', { m: p.moves.length, e: p.empty.length }) : t('planNone')) : '';
+    $('plan').hidden = !p;
+    $('goTxt').textContent = !st.scan ? t('scan') : has ? t('go') : t('nothing');
+    $('goBtn').disabled = st.busy || (!!st.scan && !has); $('goBtn').classList.toggle('busy', st.busy);
+    $('undoBtn').textContent = t('undo'); $('undoBtn').hidden = !u; $('undoBtn').disabled = st.busy;
+    doc.querySelectorAll('.kt-sw, #findBtn').forEach(function (b) { b.disabled = st.busy; });
+    $('dot').className = 'dot' + (st.project || st.scan ? '' : ' off');
+    $('projName').textContent = st.project ? base(st.project).replace(/\.prproj$/i, '') : (st.scan ? '' : t('noProject'));
+    $('projMeta').textContent = '';
+  }
+
+  $('goBtn').addEventListener('click', function () { if (!st.scan) scan(); else apply(); });
+  $('undoBtn').addEventListener('click', undo);
+  $('findBtn').addEventListener('click', find);
+  [['swSort', 'sort'], ['swUnused', 'unused'], ['swEmpty', 'empty']].forEach(function (x) {
+    $(x[0]).addEventListener('click', function () { if (st.busy) return; cfg[x[1]] = !cfg[x[1]]; CT.save(); replan(); render(); });
+  });
+  $('refreshBtn').addEventListener('click', function () { scan(); });
+
+  K.bar('Creative', 'Clean', 'title', render);
+  render();
+  B.ensureHost().then(function () { return B.call('ccl_ping'); }).then(function (r) { if (r && r.ok && r.hasProject) scan(); else render(); });
+  root.CC_CLEAN.app = { scan: scan, render: render, state: function () { return st; } };
+})(window);

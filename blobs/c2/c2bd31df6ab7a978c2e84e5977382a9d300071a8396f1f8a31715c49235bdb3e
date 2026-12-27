@@ -1,0 +1,155 @@
+/*
+ * Creative Tools — what the client, check, notes and clean pages share:
+ *   CT_BRIDGE(id, ping)  the way to Premiere (CSInterface) and to the computer (Node, CEP mixed context);
+ *   CT_KIT(S)            words in two languages, the top bar, small icons, a yes/no question, times.
+ * A browser preview or a test puts its own bridge in window.CT_BRIDGE_MOCK[id] before this file runs.
+ */
+(function (root) {
+  'use strict';
+  if (root.CT_BRIDGE) return;
+  var doc = root.document;
+
+  function nodeKit() {
+    var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+    if (!req) return null;
+    try {
+      var proc = root.process || req('process');
+      return { fs: req('fs'), path: req('path'), os: req('os'), Buffer: req('buffer').Buffer, platform: proc.platform, env: proc.env || {}, home: req('os').homedir() };
+    } catch (e) { return null; }
+  }
+
+  /** The bridge of one tool: id is its folder under tools/, ping a function its host.jsx defines. */
+  root.CT_BRIDGE = function (id, ping) {
+    var mock = root.CT_BRIDGE_MOCK && root.CT_BRIDGE_MOCK[id];
+    if (mock) return mock;
+    var inCEP = !!root.__adobe_cep__, cs = null;
+    try { cs = inCEP ? new root.CSInterface() : null; } catch (e) { cs = null; }
+    var node = nodeKit(), fs = node && node.fs, path = node && node.path, log = [];
+    function note(line) { log.push(new Date().toISOString().slice(11, 19) + ' ' + line); if (log.length > 300) log.shift(); }
+    function literal(v) { return JSON.stringify(v).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029'); }
+    function evalRaw(src) { return new Promise(function (resolve) { cs.evalScript(src, function (r) { resolve(r); }); }); }
+    function ext() { return cs ? String(cs.getSystemPath(root.SystemPath.EXTENSION)).replace(/\\/g, '/') : '.'; }
+
+    function call(fn, arg) {
+      if (!cs) return Promise.resolve({ ok: false, code: 'NO_HOST', msg: 'Not running inside Premiere Pro' });
+      var t0 = Date.now();
+      return evalRaw(fn + '(' + (arg === undefined ? '' : literal(arg)) + ')').then(function (raw) {
+        var out;
+        try { out = JSON.parse(raw); } catch (e) { out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) }; }
+        if (!out || typeof out !== 'object') out = { ok: false, code: 'EVAL', msg: String(raw).slice(0, 300) };
+        if (!out.ok || Date.now() - t0 > 1500) note(fn + ' ' + (out.ok ? 'ok' : out.code + ': ' + out.msg) + ' (' + (Date.now() - t0) + ' ms)');
+        return out;
+      });
+    }
+    /** Loads tools/<id>/jsx/host.jsx (and any others named) if Premiere's engine does not have them. */
+    function ensureHost(more) {
+      if (!cs) return Promise.resolve(false);
+      var list = [[ping, 'tools/' + id + '/jsx/host.jsx']].concat(more || []);
+      return list.reduce(function (p, pair) {
+        return p.then(function (okSoFar) {
+          return evalRaw('typeof ' + pair[0]).then(function (t) {
+            if (t === 'function') return okSoFar;
+            return evalRaw('$.evalFile(' + literal(ext() + '/' + pair[1]) + ')').then(function () {
+              return evalRaw('typeof ' + pair[0]).then(function (t2) { return okSoFar && t2 === 'function'; });
+            });
+          });
+        });
+      }, Promise.resolve(true));
+    }
+    function mkdir(d) { try { fs.mkdirSync(d, { recursive: true }); } catch (e) { /* exists */ } return d; }
+    /** <user data>/CreativeTools[/sub] */
+    function dataDir(sub) {
+      if (!fs) return '';
+      var base = cs ? cs.getSystemPath(root.SystemPath.USER_DATA) : node.home;
+      return mkdir(sub ? path.join(base, 'CreativeTools', sub) : path.join(base, 'CreativeTools'));
+    }
+    function readJson(f, fallback) { try { return fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : fallback; } catch (e) { note('read ' + f + ': ' + e.message); return fallback; } }
+    function writeJson(f, v) {
+      try { mkdir(path.dirname(f)); var tmp = f + '.tmp'; fs.writeFileSync(tmp, JSON.stringify(v), 'utf8'); fs.renameSync(tmp, f); return true; }
+      catch (e) { note('write ' + f + ': ' + e.message); return false; }
+    }
+    /** A file or folder picker. → Promise<[paths]> (empty when cancelled). */
+    function pick(o) {
+      o = o || {};
+      var c = root.cep && root.cep.fs, r = null;
+      try {
+        if (c && c.showOpenDialogEx) r = c.showOpenDialogEx(!!o.many, !!o.folder, o.title || '', o.at || '', o.types || []);
+        else if (c && c.showOpenDialog) r = c.showOpenDialog(!!o.many, !!o.folder, o.title || '', o.at || '', o.types || []);
+      } catch (e) { r = null; }
+      return Promise.resolve(r && !r.err && r.data ? r.data.filter(Boolean) : []);
+    }
+    function save(o) {
+      o = o || {};
+      var c = root.cep && root.cep.fs, r = null;
+      try { if (c && c.showSaveDialogEx) r = c.showSaveDialogEx(o.title || '', o.at || '', o.types || [], o.name || ''); } catch (e) { r = null; }
+      return Promise.resolve(r && !r.err && r.data ? String(r.data) : '');
+    }
+    return { inCEP: inCEP, hasNode: !!node, node: node, call: call, ensureHost: ensureHost, dataDir: dataDir, mkdir: mkdir, ext: ext,
+      readJson: readJson, writeJson: writeJson, pick: pick, save: save, note: note, log: log };
+  };
+
+  var ICONS = {
+    x: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    tick: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+    refresh: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>'
+  };
+
+  /** S = { ar: {...}, en: {...} } with {name} holes. */
+  root.CT_KIT = function (S) {
+    var CT = root.CT;
+    var lang = (CT && CT.lang()) || 'ar';
+    var kit = {
+      icons: ICONS,
+      lang: function () { return lang; },
+      t: function (k, v) {
+        var s = S[lang][k];
+        if (s === undefined) s = S.en[k] !== undefined ? S.en[k] : k;
+        if (v) Object.keys(v).forEach(function (n) { s = String(s).split('{' + n + '}').join(v[n]); });
+        return s;
+      },
+      $: function (id) { return doc.getElementById(id); },
+      esc: function (s) { return String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); },
+      /** m:ss (h:mm:ss past an hour), Latin digits. */
+      clock: function (sec) {
+        sec = Math.max(0, Math.floor((Number(sec) || 0) + 1e-6));
+        var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+        return (h ? h + ':' + (m < 10 ? '0' : '') + m : String(m)) + ':' + (s < 10 ? '0' : '') + s;
+      },
+      /** The top bar: the name in two parts (Arabic: one), the flags, the all-tools button. onLang runs after a switch. */
+      bar: function (a, b, title, onLang) {
+        var mark = doc.getElementById('mark'), sw = doc.getElementById('langSwitch');
+        function paint() {
+          var h = doc.documentElement; h.lang = lang; h.dir = lang === 'ar' ? 'rtl' : 'ltr';
+          var A = typeof a === 'function' ? a() : a, B = typeof b === 'function' ? b() : b;
+          mark.innerHTML = '<span class="a"></span><span class="b"></span>';
+          mark.querySelector('.a').textContent = A; mark.querySelector('.b').textContent = B;
+          mark.setAttribute('dir', A ? 'ltr' : 'auto'); mark.setAttribute('aria-label', kit.t(title)); doc.title = A + B;
+          sw.setAttribute('aria-checked', lang === 'ar' ? 'true' : 'false');
+          sw.setAttribute('aria-label', lang === 'ar' ? 'غيّر اللغة للإنجليزي' : 'Switch language to Arabic');
+        }
+        sw.addEventListener('click', function () { lang = lang === 'ar' ? 'en' : 'ar'; if (CT) CT.setLang(lang); paint(); if (onLang) onLang(); });
+        paint();
+        return paint;
+      },
+      /** A yes/no question over the page. → Promise<boolean> */
+      ask: function (text, yes, no, bad) {
+        return new Promise(function (resolve) {
+          var w = doc.createElement('div'); w.className = 'kt-ask'; w.setAttribute('role', 'dialog'); w.setAttribute('aria-modal', 'true');
+          w.innerHTML = '<div><p></p><div class="kt-acts"><button type="button" class="kt-act" data-a="no"></button><button type="button" class="kt-go' + (bad ? ' bad' : '') + '" data-a="yes"></button></div></div>';
+          w.querySelector('p').textContent = text;
+          w.querySelector('[data-a="yes"]').textContent = yes;
+          w.querySelector('[data-a="no"]').textContent = no || (lang === 'ar' ? 'لا' : 'Cancel');
+          function done(v) { doc.removeEventListener('keydown', key); w.remove(); resolve(v); }
+          function key(e) { if (e.key === 'Escape') done(false); }
+          w.addEventListener('click', function (e) { var a = e.target.closest('[data-a]'); if (a) done(a.getAttribute('data-a') === 'yes'); else if (e.target === w) done(false); });
+          doc.addEventListener('keydown', key);
+          doc.body.appendChild(w);
+          w.querySelector('[data-a="yes"]').focus();
+        });
+      },
+      note: function (m) { if (CT) CT.note(m); }
+    };
+    return kit;
+  };
+})(typeof window !== 'undefined' ? window : this);

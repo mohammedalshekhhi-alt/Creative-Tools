@@ -1,0 +1,128 @@
+/*
+ * CreativeCheck — spelling in on-screen words (CreativeSubs captions, text layers). Only sure things are flagged:
+ *   common Arabic slips in social captions (لاتنسون، الأشتراك، إنشاء الله، هاذا…), a short word written twice
+ *   (في في), a space before punctuation, Latin ? and , inside Arabic, and anything one letter away from a word the
+ *   client profile says must be written exactly so.
+ * check(texts, words) → [{kind, wrong, right, at: [{s, where}], n}]
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) { root.CK = root.CK || {}; root.CK.spell = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  var MARKS = /[\u064B-\u0652\u0670\u0640]/g;                     // tashkeel and tatweel
+  function bare(s) { return String(s).replace(MARKS, ''); }
+
+  // masdars that start with hamzat wasl: written ا, never أ or إ (also after ال)
+  var WASL = ('استخدام اشتراك انتظار اختبار اجتماع استشارة استمرار انتشار احتياج اختيار اتصال استعداد استفسار ابتسامة انتباه استراحة ' +
+    'استقبال انطلاق احترام اهتمام امتحان ابتداء ارتفاع انخفاض استمتاع استثمار استراتيجية اكتشاف انتقال استماع اعتماد ارتباط احتفال ' +
+    'افتتاح اقتراح اعتذار امتياز استطاعة استعمال ازدحام استيقاظ اتفاق اتجاه انضمام انسحاب اختصار اختصاص استعادة استغلال استهلاك اجتهاد ' +
+    'احتراف انتصار ابتكار اختراع استجابة استكشاف انفصال امتلاك ارتياح استقرار اختلاف انتهاء ابتعاد اقتراب استلام استخراج انتباهكم اشتراكك اشتراككم').split(' ');
+  var FIX = {
+    'لاتنسون': 'لا تنسون', 'لاتنسوا': 'لا تنسوا', 'لاتنسو': 'لا تنسون', 'لاتنسى': 'لا تنسى', 'لاتنسي': 'لا تنسي', 'لاتنسا': 'لا تنسى',
+    'لاتفوتكم': 'لا تفوتكم', 'لاتفوتك': 'لا تفوتك', 'لاتتردد': 'لا تتردد', 'لاتترددون': 'لا تترددون', 'لاتخاف': 'لا تخاف', 'لاتشيل': 'لا تشيل',
+    'انشالله': 'إن شاء الله', 'انشاالله': 'إن شاء الله', 'انشاءالله': 'إن شاء الله', 'إنشاءالله': 'إن شاء الله', 'انشاء': null,
+    'هاذا': 'هذا', 'هاذي': 'هذي', 'هاذه': 'هذه', 'هاذول': 'هذول', 'ذالك': 'ذلك', 'لاكن': 'لكن', 'هاكذا': 'هكذا', 'شيئ': 'شيء',
+    'مسائكم': 'مساءكم', 'إلي': null
+  };
+  WASL.forEach(function (w) {
+    var tail = w.slice(1);
+    FIX['إ' + tail] = w; FIX['أ' + tail] = w; FIX['الإ' + tail] = 'ال' + w; FIX['الأ' + tail] = 'ال' + w;
+  });
+  delete FIX['انشاء']; delete FIX['إلي'];
+  // short words that are almost never meant twice
+  var TWICE = { 'في': 1, 'من': 1, 'على': 1, 'علي': 1, 'إلى': 1, 'الى': 1, 'عن': 1, 'و': 1, 'اللي': 1, 'إن': 1, 'ان': 1, 'أن': 1, 'مع': 1, 'هذا': 1, 'هذي': 1, 'the': 1, 'a': 1, 'to': 1, 'of': 1, 'and': 1, 'is': 1 };
+  var CONJ = ['و', 'ف'], PREP = ['ب', 'ل', 'ك'];
+
+  /** A slip in one word, looking past و/ف and ب/ل/ك (لل → ل + ال). → the right word, or null */
+  function fixWord(tok) {
+    var w = bare(tok), cands = [['', w]], i, j, r;
+    for (i = 0; i < CONJ.length; i++) if (w.length > 3 && w.charAt(0) === CONJ[i]) cands.push([CONJ[i], w.slice(1)]);
+    var more = [];
+    cands.forEach(function (c) {
+      for (j = 0; j < PREP.length; j++) if (c[1].length > 3 && c[1].charAt(0) === PREP[j]) more.push([c[0] + PREP[j], c[1].slice(1)]);
+      if (c[1].slice(0, 2) === 'لل' && c[1].length > 4) more.push([c[0] + 'ل', 'ا' + c[1].slice(1)]);
+    });
+    cands = cands.concat(more);
+    for (i = 0; i < cands.length; i++) {
+      r = FIX[cands[i][1]];
+      if (r) {
+        if (cands[i][0].slice(-1) === 'ل' && cands[i][1].slice(0, 2) === 'ال' && r.slice(0, 2) === 'ال') return cands[i][0] + r.slice(1);   // ل + الاشتراك → للاشتراك
+        return cands[i][0] + r;
+      }
+    }
+    return null;
+  }
+
+  function lev(a, b, max) {
+    if (Math.abs(a.length - b.length) > max) return max + 1;
+    var prev = [], cur, i, j;
+    for (j = 0; j <= b.length; j++) prev.push(j);
+    for (i = 1; i <= a.length; i++) {
+      cur = [i]; var best = i;
+      for (j = 1; j <= b.length; j++) {
+        cur.push(Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a.charAt(i - 1) === b.charAt(j - 1) ? 0 : 1)));
+        if (cur[j] < best) best = cur[j];
+      }
+      if (best > max) return max + 1;
+      prev = cur;
+    }
+    return prev[b.length];
+  }
+  function low(s) { return /[A-Za-z]/.test(s) ? s.toLowerCase() : s; }
+  /** Prefixes an exact word may carry (والخياط، لخياط، بالنخبة) without being a different spelling. */
+  function strips(tok) {
+    var out = [tok], pre = ['وال', 'بال', 'فال', 'كال', 'لل', 'ال', 'و', 'ب', 'ل', 'ف', 'ك'];
+    pre.forEach(function (p) { if (tok.length > p.length + 2 && tok.slice(0, p.length) === p) out.push(tok.slice(p.length)); });
+    return out;
+  }
+
+  var ARABIC = /[\u0600-\u06FF]/;
+  /** texts: [{text, s, where}] — words: the client's exact words. */
+  function check(texts, words) {
+    var found = {}, list = [];
+    function add(kind, wrong, right, t) {
+      var k = kind + '\u0000' + wrong + '\u0000' + right, f = found[k];
+      if (!f) { f = found[k] = { kind: kind, wrong: wrong, right: right, at: [], n: 0 }; list.push(f); }
+      f.n++;
+      if (f.at.length < 8) f.at.push({ s: t.s, where: t.where });
+    }
+    var exact = (words || []).map(function (w) { return bare(String(w).trim()); }).filter(function (w) { return w.replace(/\s/g, '').length >= 4; });
+    (texts || []).forEach(function (t) {
+      var text = String(t.text || '');
+      if (!text.trim()) return;
+      var toks = text.split(/[\s\u200f\u200e]+/).filter(Boolean), clean = toks.map(function (x) { return x.replace(/^[«"'(\[“]+|[»"')\]”.,،؛:!?؟…]+$/g, ''); });
+      // two-word slips
+      for (var i = 0; i + 1 < clean.length; i++) {
+        var a = bare(clean[i]), b = bare(clean[i + 1]);
+        if ((a === 'انشاء' || a === 'إنشاء') && b === 'الله') add('fix', clean[i] + ' ' + clean[i + 1], 'إن شاء الله', t);
+        if (a && a === b && TWICE[low(a)]) add('twice', clean[i] + ' ' + clean[i + 1], clean[i], t);
+      }
+      clean.forEach(function (w) { var r = fixWord(w); if (r && r !== bare(w)) add('fix', w, r, t); });
+      // punctuation
+      var m, re = /(\S+)\s+([،؛:.!؟?,])(?=\s|$)/g;
+      while ((m = re.exec(text))) if (ARABIC.test(m[1]) && !/\d/.test(m[1])) add('space', m[1] + ' ' + m[2], m[1] + m[2], t);
+      re = /([\u0600-\u06FF]+)([?,])/g;
+      while ((m = re.exec(text))) add('latin', m[1] + m[2], m[1] + (m[2] === '?' ? '؟' : '،'), t);
+      // the client's exact words
+      exact.forEach(function (w) {
+        var n = w.split(/\s+/).length, max = w.replace(/\s/g, '').length >= 6 ? 2 : 1;
+        for (var j = 0; j + n <= clean.length; j++) {
+          var phrase = bare(clean.slice(j, j + n).join(' '));
+          if (!phrase) continue;
+          var vars = n === 1 ? strips(phrase) : [phrase], hit = false, near = null;
+          vars.forEach(function (v) {
+            if (low(v) === low(w)) hit = true;
+            else if (!near && v.length >= 3 && lev(low(v), low(w), max) <= max && lev(low(v), low(w), max) > 0) near = v;
+          });
+          if (!hit && near && (max === 1 || Math.abs(near.length - w.length) <= 2)) add('word', clean.slice(j, j + n).join(' '), w, t);
+        }
+      });
+    });
+    return list;
+  }
+
+  return { check: check, fixWord: fixWord, lev: lev, bare: bare };
+});

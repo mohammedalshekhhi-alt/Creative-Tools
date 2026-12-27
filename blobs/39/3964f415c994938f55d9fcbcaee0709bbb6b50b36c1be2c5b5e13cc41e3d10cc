@@ -1,0 +1,235 @@
+/*
+ * CreativeCheck — one press before export: the Safe zones guide, missing media, black gaps, switched-off clips and
+ * tracks, In/Out, size and frame rate, the sound (peak and loudness of the real mix) and the spelling of the captions
+ * and on-screen text (with the chosen client's exact words). Each finding jumps to its place on the timeline.
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, CK = root.CK, L = CK.local;
+  var S = {
+    ar: {
+      title: 'CreativeCheck', lead: 'يفحص التسلسل المفتوح قبل التصدير: دليل مناطق الأمان، الملفات الناقصة، الفراغ الأسود، الصوت، المقاس، وإملاء الكابشن والنصوص.',
+      client: 'ملف العميل: {name}', clientPlat: 'ملف العميل: {name}، المنصة {platform}', clientWords: '، و{n} كلمة تنكتب بالضبط',
+      reels: 'ريلز', tiktok: 'تيك توك', shorts: 'شورتس', snap: 'سناب',
+      sound: 'قِس الصوت', soundSub: 'يصدّر صوت التسلسل مؤقتاً ويقيسه', go: 'افحص التسلسل', again: 'افحص مرة ثانية',
+      s_scan: 'يقرأ التسلسل…', s_render: 'يصدّر الصوت…', s_measure: 'يقيس الصوت…', s_spell: 'يراجع الإملاء…',
+      vGood: 'جاهز للتصدير', vGoodSub: 'كل الفحوصات سليمة.', vErr: '{n} لازم تتصلح قبل التصدير', vErrSub: 'و{w} تنبيه', vWarn: 'جاهز، بس شيك على {w}', vWarnSub: 'ما فيه شي يخرب التصدير.',
+      passed: 'سليم', stale: 'التسلسل تغيّر بعد الفحص. افحص مرة ثانية.', checkedAt: 'انفحص {when}',
+      f_empty: 'التسلسل فاضي', d_empty: 'ما فيه شي يتصدّر.',
+      f_guide: 'دليل مناطق الأمان ظاهر', d_guide: 'بيطلع في الفيديو. اخفه قبل التصدير.', x_guide: 'اخفه',
+      f_offline: 'ملفات ناقصة (Media Offline): {n}', d_offline: '{names}', d_offlineMore: '{names} و{more} غيرها',
+      f_gaps: 'فراغ أسود: {n}', d_gaps: 'مجموعها {sec} ثانية ما عليها أي صورة.',
+      f_disabled: 'كلبات مطفية: {n}', d_disabled: 'ما بتطلع في التصدير.',
+      f_hiddenTrack: 'تراك مخفي وفيه كلبات: {tracks}', d_hiddenTrack: 'اللي عليه ما بيطلع في التصدير.',
+      f_mutedTrack: 'تراك صوت مكتوم: {tracks}', d_mutedTrack: 'صوته ما بيطلع في التصدير.',
+      f_inOut: 'In/Out مضبوطة (\u2066{i}–{o}\u2069)', d_inOut: 'لو صدّرت على In/Out بيطلع هذا الجزء بس.',
+      f_notVertical: 'التسلسل مو طولي: \u2066{w}×{h}\u2069', d_notVertical: '{platform} يحتاج 9:16، مثل \u20661080×1920\u2069.',
+      f_small: 'المقاس صغير: \u2066{w}×{h}\u2069', d_small: 'الأنسب \u20661080×1920\u2069 عشان ما يطلع مشوّش.',
+      f_fps: 'فريم ريت غريب: {fps}', d_fps: 'الشائع 24 أو 25 أو 30.',
+      f_clipping: 'الصوت يقصّ (\u2066Peak {db} dB\u2069)', d_clipping: 'فيه مكان الصوت واصل فيه للحد ويتشوّه.',
+      f_peak: 'الصوت قريب من الحد (\u2066Peak {db} dB\u2069)', d_peak: 'الأسلم يكون تحت \u2066-1 dB\u2069 عشان ما يتشوّه في أي جهاز.',
+      f_loud: 'الصوت عالي (\u2066{lufs} LUFS\u2069)', d_loud: 'المنصات بتخفّضه، والأنسب يكون \u2066-14 LUFS\u2069 تقريباً.',
+      f_quiet: 'الصوت واطي (\u2066{lufs} LUFS\u2069)', d_quiet: 'بيطلع ضعيف، والأنسب يكون \u2066-14 LUFS\u2069 تقريباً.',
+      f_silent: 'ما فيه صوت', d_silent: 'الصوت المصدّر ساكت تماماً.',
+      f_soundFailed: 'ما قدرنا نقيس الصوت', d_soundFailed: 'بريمير ما صدّر الصوت. باقي الفحص تمام.',
+      sp_fix: '«{wrong}» ← «{right}»', sp_twice: 'كلمة مكررة: «{wrong}»', sp_space: 'مسافة قبل علامة الترقيم: «{wrong}»', sp_latin: 'علامة إنجليزية: «{wrong}» ← «{right}»',
+      sp_word: '«{wrong}» قريبة من «{right}»', spd_word: 'في ملف العميل تنكتب «{right}».', spd_subs: 'في الكابشن', spd_text: 'في نص على الشاشة', spd_n: ' ({n} مرات)',
+      p_noGuide: 'دليل مناطق الأمان مخفي', p_noGuide0: 'ما فيه دليل على الفيديو', p_noOffline: 'كل الملفات موجودة', p_noGaps: 'ما فيه فراغ أسود',
+      p_size: 'المقاس \u2066{w}×{h}\u2069', p_fps: '{fps} فريم بالثانية', p_sound: 'الصوت \u2066{lufs} LUFS\u2069، \u2066Peak {db} dB\u2069', p_soundApprox: ' (تقريبي)',
+      p_spellOk: 'الإملاء سليم في {n} نص', p_noText: 'ما فيه كابشن أو نص نراجعه', more: '+{n}', jump: 'روح لـ {t}',
+      hidden: 'انخفى.', seqNone: 'ما فيه تسلسل مفتوح', refresh: 'حدّث',
+      e_NO_HOST: 'افتح Creative Tools داخل بريمير.', e_NO_SEQUENCE: 'افتح التسلسل في التايملاين أول.', e_NO_PROJECT: 'افتح مشروع في بريمير.', e_LOCKED: 'التراك مقفول. افتح القفل وجرّب.', eAny: 'صار خطأ: {m}'
+    },
+    en: {
+      title: 'CreativeCheck', lead: 'Checks the open sequence before you export: the Safe zones guide, missing files, black gaps, the sound, the size, and the spelling of captions and on-screen text.',
+      client: 'Client profile: {name}', clientPlat: 'Client profile: {name}, platform {platform}', clientWords: ', {n} exact words',
+      reels: 'Reels', tiktok: 'TikTok', shorts: 'Shorts', snap: 'Snapchat',
+      sound: 'Measure the sound', soundSub: 'Renders the sequence\u2019s sound for a moment and measures it', go: 'Check the sequence', again: 'Check again',
+      s_scan: 'Reading the sequence…', s_render: 'Rendering the sound…', s_measure: 'Measuring the sound…', s_spell: 'Checking the spelling…',
+      vGood: 'Ready to export', vGoodSub: 'Every check passed.', vErr: '{n} to fix before exporting', vErrSub: 'and {w} to look at', vWarn: 'Ready, but look at {w}', vWarnSub: 'Nothing that breaks the export.',
+      passed: 'Passed', stale: 'The sequence changed after the check. Check again.', checkedAt: 'Checked {when}',
+      f_empty: 'The sequence is empty', d_empty: 'There is nothing to export.',
+      f_guide: 'The Safe zones guide is visible', d_guide: 'It would be in the video. Hide it before exporting.', x_guide: 'Hide it',
+      f_offline: 'Missing files (Media Offline): {n}', d_offline: '{names}', d_offlineMore: '{names} and {more} more',
+      f_gaps: 'Black gaps: {n}', d_gaps: '{sec} seconds in all with no picture.',
+      f_disabled: 'Switched-off clips: {n}', d_disabled: 'They won\u2019t be in the export.',
+      f_hiddenTrack: 'Hidden track with clips: {tracks}', d_hiddenTrack: 'What is on it won\u2019t be in the export.',
+      f_mutedTrack: 'Muted audio track: {tracks}', d_mutedTrack: 'Its sound won\u2019t be in the export.',
+      f_inOut: 'In/Out are set ({i}–{o})', d_inOut: 'Exporting In to Out gives only this part.',
+      f_notVertical: 'The sequence isn\u2019t vertical: {w}×{h}', d_notVertical: '{platform} needs 9:16, like 1080×1920.',
+      f_small: 'Small frame: {w}×{h}', d_small: '1080×1920 keeps it sharp.',
+      f_fps: 'Unusual frame rate: {fps}', d_fps: 'The usual ones are 24, 25 or 30.',
+      f_clipping: 'The sound clips (peak {db} dB)', d_clipping: 'Somewhere the sound hits the limit and distorts.',
+      f_peak: 'The sound is close to the limit (peak {db} dB)', d_peak: 'Below −1 dB is safer.',
+      f_loud: 'The sound is loud ({lufs} LUFS)', d_loud: 'The platforms will turn it down. Around −14 LUFS is best.',
+      f_quiet: 'The sound is quiet ({lufs} LUFS)', d_quiet: 'It will sound weak. Around −14 LUFS is best.',
+      f_silent: 'No sound', d_silent: 'The exported sound is completely silent.',
+      f_soundFailed: 'The sound couldn\u2019t be measured', d_soundFailed: 'Premiere didn\u2019t render it. The rest of the check is fine.',
+      sp_fix: '"{wrong}" → "{right}"', sp_twice: 'Word written twice: "{wrong}"', sp_space: 'Space before a mark: "{wrong}"', sp_latin: 'Latin mark: "{wrong}" → "{right}"',
+      sp_word: '"{wrong}" is close to "{right}"', spd_word: 'The client profile writes it "{right}".', spd_subs: 'In the captions', spd_text: 'In on-screen text', spd_n: ' ({n} times)',
+      p_noGuide: 'The Safe zones guide is hidden', p_noGuide0: 'No guide on the video', p_noOffline: 'Every file is there', p_noGaps: 'No black gaps',
+      p_size: 'Frame {w}×{h}', p_fps: '{fps} frames a second', p_sound: 'Sound {lufs} LUFS, peak {db} dB', p_soundApprox: ' (approximate)',
+      p_spellOk: 'Spelling fine in {n} texts', p_noText: 'No captions or text to check', more: '+{n}', jump: 'Go to {t}',
+      hidden: 'Hidden.', seqNone: 'No sequence open', refresh: 'Refresh',
+      e_NO_HOST: 'Open Creative Tools inside Premiere Pro.', e_NO_SEQUENCE: 'Open the sequence in the timeline first.', e_NO_PROJECT: 'Open a project in Premiere Pro.', e_LOCKED: 'The track is locked. Unlock it and try again.', eAny: 'Something went wrong: {m}'
+    }
+  };
+  var K = root.CT_KIT(S), t = K.t, $ = K.$, esc = K.esc, B = root.CT_BRIDGE('check', 'cck_ping'), C = root.CT_CLIENTS;
+  var cfg = (function () { var s = CT.settings(); s.check = s.check || {}; if (s.check.sound === undefined) s.check.sound = true; return s.check; })();
+  var st = { ctx: null, busy: false, res: null, sig: '', sound: null };
+  CT.busy = function () { return st.busy; };
+  var OKI = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+
+  function fail(r) { var e = new Error(r.msg || r.code); e.code = r.code; e.msg = r.msg; return e; }
+  function errText(e) { var s = S[K.lang()]['e_' + (e && e.code)]; return s || t('eAny', { m: String((e && (e.msg || e.message)) || e).slice(0, 160) }); }
+  function host(fn, arg) { return B.call(fn, arg).then(function (r) { if (!r.ok) throw fail(r); return r; }); }
+  function sigOf(c) { return c && c.seq ? c.seq.id + '|' + c.seq.width + 'x' + c.seq.height + '|' + Math.round(c.seq.dur * 100) : ''; }
+
+  // ---------------------------------------------------------------- what is read on this computer (tests put their own in the bridge)
+  function captionsFor(seqId, project) {
+    if (B.subsCaptions) return Promise.resolve(B.subsCaptions(seqId, project));
+    if (!B.node) return Promise.resolve([]);
+    var n = B.node, dir = n.path.join(n.path.dirname(B.dataDir()), 'CreativeSubs');
+    return Promise.resolve(L.subsCaptions(n.fs, n.path, dir, seqId, project));
+  }
+  function wavPath() {
+    if (B.tempWav) return B.tempWav();
+    var n = B.node, d = n.path.join(n.os.tmpdir(), 'CreativeTools-check');
+    B.mkdir(d);
+    try { n.fs.readdirSync(d).forEach(function (f) { var p = n.path.join(d, f); try { if (Date.now() - n.fs.statSync(p).mtimeMs > 864e5) n.fs.unlinkSync(p); } catch (e) { /* in use */ } }); } catch (e2) { /* */ }
+    return n.path.join(d, 'mix-' + Date.now() + '.wav');
+  }
+  function presets() { return B.presets ? B.presets() : [B.ext() + '/tools/cut/presets/cc_wav_mono_16k.epr']; }
+  function measure(f) { return B.measure ? Promise.resolve(B.measure(f)) : L.measure(B.node.fs, f, CK.loud); }
+  function drop(f) { if (B.removeFile) return B.removeFile(f); try { B.node.fs.unlinkSync(f); } catch (e) { /* */ } }
+  function guideDir() { return B.guideDir ? B.guideDir() : B.dataDir('guides'); }
+
+  // ---------------------------------------------------------------- the check
+  function step(key, frac) {
+    $('step').hidden = !key; $('step').textContent = key ? t(key) : '';
+    $('bar').hidden = !key; $('barFill').style.width = Math.round((frac || 0) * 100) + '%';
+  }
+  function run(keepSound) {
+    if (st.busy) return Promise.resolve();
+    st.busy = true; paintDock();
+    var ctx, scan, captions = [], sound = keepSound ? st.sound : null, client = C ? C.active() : null;
+    step('s_scan', 0.1);
+    return B.ensureHost().then(function () { return host('cck_context'); }).then(function (c) {
+      ctx = c;
+      return host('cck_scan', { seqId: c.seq.id, guideDir: guideDir() });
+    }).then(function (r) {
+      scan = r;
+      return captionsFor(ctx.seq.id, ctx.project).then(function (c) { captions = Array.isArray(c) ? c : []; }, function () { captions = []; });
+    }).then(function () {
+      if (keepSound || !cfg.sound || !scan.clips) return;
+      step('s_render', 0.4);
+      var wav = wavPath();
+      return host('cck_exportAudio', { seqId: ctx.seq.id, outPath: wav, presets: presets() }).then(function (r) {
+        step('s_measure', 0.75);
+        return measure(r.wav).then(function (m) { sound = m; drop(r.wav); }, function (e) { drop(r.wav); throw e; });
+      }).catch(function (e) { sound = { error: e && e.code || 'RENDER_FAILED' }; B.note('sound: ' + (e && (e.code || e.message))); });
+    }).then(function () {
+      step('s_spell', 0.9);
+      st.res = CK.rules.build({ scan: scan, captions: captions, sound: sound, client: client, spell: CK.spell });
+      st.res.seq = ctx.seq; st.res.at = Date.now(); st.sound = sound; st.sig = sigOf(ctx); st.ctx = ctx;
+    }).catch(function (e) { K.note(errText(e)); }).then(function () {
+      st.busy = false; step(null); paintDock(); render(); $('scroll').scrollTop = 0;
+    });
+  }
+
+  // ---------------------------------------------------------------- showing it
+  function words(f) {
+    var d = f.data, k = f.key;
+    if (k === 'spell') {
+      var title = t('sp_' + d.kind, d), sub = d.kind === 'word' ? t('spd_word', d) : t(d.where === 'text' ? 'spd_text' : 'spd_subs');
+      return { title: title, sub: sub + (d.n > 1 ? t('spd_n', d) : ''), quote: true };
+    }
+    var v = Object.assign({}, d);
+    if (k === 'inOut') { v.i = K.clock(d.i); v.o = K.clock(d.o); }
+    if (k === 'notVertical') v.platform = t(d.platform);
+    var sub = t('d_' + k, v);
+    if (k === 'offline' && d.more) sub = t('d_offlineMore', v);
+    if (k === 'soundFailed') sub = t('d_soundFailed');
+    return { title: t('f_' + k, v), sub: sub };
+  }
+  function chips(at) {
+    var seen = {};
+    at = at.filter(function (s) { var k = K.clock(s); if (seen[k]) return false; seen[k] = 1; return true; });     // one chip per second shown
+    if (!at.length) return '';
+    var show = at.slice(0, 6), html = show.map(function (s) { return '<button type="button" class="kt-time" data-jump="' + s + '" aria-label="' + esc(t('jump', { t: K.clock(s) })) + '">' + esc(K.clock(s)) + '</button>'; }).join('');
+    if (at.length > show.length) html += '<span class="more">' + esc(t('more', { n: at.length - show.length })) + '</span>';
+    return '<div class="times">' + html + '</div>';
+  }
+  function render() {
+    var c = C ? C.active() : null;
+    $('lead').textContent = t('lead');
+    if (c) {
+      var line = c.platform ? t('clientPlat', { name: c.name, platform: t(c.platform) }) : t('client', { name: c.name });
+      if (c.words.length) line += t('clientWords', { n: c.words.length });
+      $('clientLine').textContent = line;
+    }
+    $('clientLine').hidden = !c;
+    $('refreshBtn').innerHTML = K.icons.refresh; $('refreshBtn').title = t('refresh'); $('refreshBtn').setAttribute('aria-label', t('refresh'));
+    var r = st.res;
+    $('result').hidden = !r; $('intro').hidden = !!r && !c;
+    if (r) {
+      var errs = r.found.filter(function (f) { return f.level === 'err'; }).length, warns = r.found.length - errs, v = $('verdict');
+      v.className = 'verdict ' + (errs ? 'err' : warns ? 'warn' : 'good');
+      $('vIcon').innerHTML = errs || warns ? '!' : OKI;
+      $('vTitle').textContent = errs ? t('vErr', { n: errs }) : warns ? t('vWarn', { w: warns }) : t('vGood');
+      $('vSub').textContent = errs ? (warns ? t('vErrSub', { w: warns }) : '') : warns ? t('vWarnSub') : t('vGoodSub');
+      $('found').innerHTML = r.found.map(function (f, i) {
+        var w = words(f);
+        return '<li class="kt-item ' + f.level + '"><span class="lv"></span><span class="tx"><b' + (w.quote ? ' class="q"' : '') + '>' + esc(w.title) + '</b>' +
+          (w.sub ? '<small>' + esc(w.sub) + '</small>' : '') + chips(f.at) +
+          (f.key === 'guide' ? '<span class="fix"><button type="button" class="kt-act sm" data-fix="guide">' + esc(t('x_guide')) + '</button></span>' : '') + '</span></li>';
+      }).join('');
+      $('hPassed').textContent = t('passed'); $('hPassed').hidden = !r.passed.length;
+      $('passed').innerHTML = r.passed.map(function (p) {
+        var d = p.data || {}, txt;
+        if (p.key === 'noGuide') txt = d.n ? t('p_noGuide') : t('p_noGuide0');
+        else if (p.key === 'sound') txt = t('p_sound', d) + (d.approx ? t('p_soundApprox') : '');
+        else txt = t('p_' + p.key, d);
+        return '<li class="kt-item good"><span class="lv"></span><span class="tx"><b>' + esc(txt) + '</b></span></li>';
+      }).join('');
+    }
+    paintStale(); paintCtx(); paintDock();
+  }
+  function paintStale() { $('stale').hidden = !(st.res && st.ctx && st.sig !== sigOf(st.live)); $('stale').textContent = t('stale'); }
+  function paintCtx() {
+    var c = st.live && st.live.seq;
+    $('dot').className = 'dot' + (c ? '' : ' off');
+    $('seqName').textContent = c ? c.name : t('seqNone');
+    $('seqMeta').textContent = c ? c.width + '×' + c.height + '  ·  ' + K.clock(c.dur) : '';
+  }
+  function paintDock() {
+    $('lSound').textContent = t('sound'); $('lSoundSub').textContent = t('soundSub');
+    $('sSound').setAttribute('aria-checked', cfg.sound ? 'true' : 'false'); $('sSound').setAttribute('aria-label', t('sound')); $('sSound').disabled = st.busy;
+    $('goTxt').textContent = st.res ? t('again') : t('go');
+    $('goBtn').disabled = st.busy || !(st.live && st.live.seq); $('goBtn').classList.toggle('busy', st.busy);
+  }
+  function refreshCtx() {
+    return B.call('cck_context').then(function (r) {
+      if (!r.ok && r.code === 'EVAL') return B.ensureHost().then(function () { return B.call('cck_context'); });
+      return r;
+    }).then(function (r) { st.live = r && r.ok ? r : null; paintCtx(); paintStale(); paintDock(); });
+  }
+
+  doc.addEventListener('click', function (e) {
+    var j = e.target.closest('[data-jump]');
+    if (j && !st.busy) { var seq = st.res && st.res.seq; B.call('cck_jump', { seqId: seq && seq.id, s: Number(j.getAttribute('data-jump')) }).then(function (r) { if (!r.ok) K.note(errText(r)); }); return; }
+    var f = e.target.closest('[data-fix]');
+    if (f && !st.busy && f.getAttribute('data-fix') === 'guide') {
+      host('cck_hideGuides', { seqId: st.res.seq.id, guideDir: guideDir() }).then(function () { K.note(t('hidden')); return run(true); }, function (er) { K.note(errText(er)); });
+    }
+  });
+  $('goBtn').addEventListener('click', function () { run(false); });
+  $('sSound').addEventListener('click', function () { if (st.busy) return; cfg.sound = !cfg.sound; CT.save(); paintDock(); });
+  $('refreshBtn').addEventListener('click', function () { refreshCtx(); });
+
+  K.bar('Creative', 'Check', 'title', render);
+  render();
+  B.ensureHost().then(refreshCtx);
+  setInterval(function () { if (!doc.hidden && !st.busy) refreshCtx(); }, 2500);
+  root.CK.app = { run: run, render: render, refresh: refreshCtx, state: function () { return st; } };
+})(window);

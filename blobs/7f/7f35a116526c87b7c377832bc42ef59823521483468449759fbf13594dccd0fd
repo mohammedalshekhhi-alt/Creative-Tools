@@ -1,0 +1,218 @@
+/*
+ * Creative Tools — client profiles. One profile per client: fonts, colours, the caption style (saved from
+ * CreativeSubs), a LUT, a logo (and where it sits), an end card, the platform, words that must be spelled exactly.
+ * The chosen client is used by every tool. Profiles live in CreativeTools' settings (clients: {list, active});
+ * their files (LUT, logo, end card) in <user data>/CreativeTools/clients/<id>/. Nothing here talks to Premiere.
+ * A test puts its own file layer in window.CT_CLIENT_FILES before this file runs.
+ */
+(function (root) {
+  'use strict';
+  if (root.CT_CLIENTS) return;
+  var CT = root.CT;
+  var PLATFORMS = ['reels', 'tiktok', 'shorts', 'snap'];
+  var KINDS = { lut: ['cube'], logo: ['png', 'jpg', 'jpeg', 'psd', 'tif', 'tiff', 'ai', 'svg'], end: ['mp4', 'mov', 'mxf', 'm4v', 'png', 'jpg', 'jpeg', 'psd'] };
+  var BUNDLE_MAX = 120 * 1024 * 1024;
+
+  // ---------------------------------------------------------------- files (Node inside Premiere)
+  function nodeFiles() {
+    var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+    var fs = null, path = null, os = null, Buf = null;
+    try { if (req) { fs = req('fs'); path = req('path'); os = req('os'); Buf = req('buffer').Buffer; } } catch (e) { fs = null; }
+    if (!fs) return null;
+    function base() {
+      var b;
+      try { b = root.__adobe_cep__ && root.CSInterface ? new root.CSInterface().getSystemPath(root.SystemPath.USER_DATA) : os.homedir(); } catch (e) { b = os.homedir(); }
+      return path.join(b, 'CreativeTools', 'clients');
+    }
+    function p(fn) { return new Promise(function (res, rej) { try { fn(function (e, v) { if (e) rej(e); else res(v); }); } catch (e2) { rej(e2); } }); }
+    return {
+      dir: function (id) { return path.join(base(), String(id).replace(/[^A-Za-z0-9_-]/g, '')); },
+      join: function (a, b) { return path.join(a, b); },
+      ext: function (f) { return path.extname(String(f)).slice(1).toLowerCase(); },
+      base: function (f) { return path.basename(String(f)); },
+      exists: function (f) { return Promise.resolve(!!f && fs.existsSync(f)); },
+      size: function (f) { return p(function (cb) { fs.stat(f, cb); }).then(function (s) { return s.isFile() ? s.size : -1; }, function () { return -1; }); },
+      mkdir: function (d) { return p(function (cb) { fs.mkdir(d, { recursive: true }, function (e) { cb(e && e.code !== 'EEXIST' ? e : null); }); }); },
+      copy: function (src, dest) {
+        var tmp = dest + '.part';
+        return p(function (cb) { fs.copyFile(src, tmp, cb); }).then(function () { return p(function (cb) { fs.rename(tmp, dest, cb); }); }, function (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* */ } throw e; });
+      },
+      remove: function (f) { return p(function (cb) { fs.unlink(f, function () { cb(null); }); }); },
+      removeDir: function (d) { return p(function (cb) { (fs.rm || fs.rmdir)(d, { recursive: true, force: true }, function () { cb(null); }); }); },
+      readBase64: function (f) { return p(function (cb) { fs.readFile(f, cb); }).then(function (b) { return b.toString('base64'); }); },
+      writeBase64: function (f, s) { return p(function (cb) { fs.writeFile(f, Buf.from(s, 'base64'), cb); }); },
+      url: function (f) {
+        var parts = String(f).replace(/\\/g, '/').split('/');
+        var enc = parts.map(function (seg, i) { return (i === 0 && /^[A-Za-z]:$/.test(seg)) ? seg : encodeURIComponent(seg); }).join('/');
+        return 'file://' + (enc.charAt(0) === '/' ? '' : '/') + enc;
+      },
+      readText: function (f) { return p(function (cb) { fs.readFile(f, 'utf8', cb); }); },
+      writeText: function (f, s) { var tmp = f + '.part'; return p(function (cb) { fs.writeFile(tmp, s, 'utf8', cb); }).then(function () { return p(function (cb) { fs.rename(tmp, f, cb); }); }); }
+    };
+  }
+  var F = root.CT_CLIENT_FILES || nodeFiles();
+
+  // ---------------------------------------------------------------- the store
+  function store() {
+    var s = CT.settings();
+    if (!s.clients || typeof s.clients !== 'object') s.clients = {};
+    if (!Array.isArray(s.clients.list)) s.clients.list = [];
+    return s.clients;
+  }
+  function str(v, n) { return typeof v === 'string' ? v.slice(0, n || 200) : ''; }
+  function strs(v, n, each) {
+    var out = [], seen = {};
+    (Array.isArray(v) ? v : []).forEach(function (x) { x = str(x, each || 80).trim(); var k = x.toLowerCase(); if (x && !seen[k] && out.length < n) { seen[k] = 1; out.push(x); } });
+    return out;
+  }
+  function file(v) {
+    if (!v || typeof v !== 'object' || typeof v.file !== 'string' || !/^[A-Za-z0-9_.-]+$/.test(v.file)) return null;
+    return { file: v.file, name: str(v.name, 120) || v.file, size: +v.size || 0, savedAt: +v.savedAt || 0, place: v.place };
+  }
+  /** A profile as it may be used: every field present and of the right kind (a damaged settings file never stops a tool). */
+  function clean(p) {
+    if (!p || typeof p !== 'object' || typeof p.id !== 'string') return null;
+    var c = {
+      id: p.id, name: str(p.name, 80).trim() || '—', created: +p.created || 0, updated: +p.updated || 0,
+      fonts: strs(p.fonts, 8, 80), colors: strs(p.colors, 8, 7).filter(function (x) { return /^#[0-9a-fA-F]{6}$/.test(x); }).map(function (x) { return x.toLowerCase(); }),
+      platform: PLATFORMS.indexOf(p.platform) >= 0 ? p.platform : '', words: strs(p.words, 200, 60),
+      subs: p.subs && typeof p.subs === 'object' && p.subs.design && typeof p.subs.design === 'object' ? { design: p.subs.design, savedAt: +p.subs.savedAt || 0 } : null,
+      lut: file(p.lut), logo: file(p.logo), end: file(p.end)
+    };
+    if (c.logo && c.logo.place && typeof c.logo.place === 'object') {
+      var pl = c.logo.place, pos = Array.isArray(pl.pos) && pl.pos.length === 2 && isFinite(pl.pos[0]) && isFinite(pl.pos[1]) ? [+pl.pos[0], +pl.pos[1]] : null;
+      c.logo.place = { pos: pos, scale: isFinite(pl.scale) ? +pl.scale : null, opacity: isFinite(pl.opacity) ? +pl.opacity : null, w: +pl.w || 0, h: +pl.h || 0 };
+    } else if (c.logo) c.logo.place = null;
+    return c;
+  }
+  function save() { CT.save(); }
+  function list() {
+    return store().list.map(clean).filter(Boolean).sort(function (a, b) { return a.name.localeCompare(b.name, 'ar'); });
+  }
+  function raw(id) { var l = store().list; for (var i = 0; i < l.length; i++) if (l[i] && l[i].id === id) return l[i]; return null; }
+  function get(id) { return clean(raw(id)); }
+  function activeId() { var a = store().active; return a && raw(a) ? a : ''; }
+  function active() { var a = activeId(); return a ? get(a) : null; }
+  function setActive(id) { var st = store(); st.active = id && raw(id) ? id : ''; save(); return active(); }
+  function newId() { return 'c' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36); }
+  function create(name) {
+    var p = { id: newId(), name: str(name, 80).trim(), created: Date.now(), updated: Date.now(), fonts: [], colors: [], platform: '', words: [], subs: null, lut: null, logo: null, end: null };
+    store().list.push(p); save();
+    return get(p.id);
+  }
+  /** Changes some fields (null clears one). → the profile. */
+  function update(id, patch) {
+    var p = raw(id);
+    if (!p) return null;
+    Object.keys(patch || {}).forEach(function (k) { if (k !== 'id' && k !== 'created') p[k] = patch[k]; });
+    p.updated = Date.now(); save();
+    return get(id);
+  }
+  function remove(id) {
+    var st = store(), i;
+    for (i = st.list.length - 1; i >= 0; i--) if (st.list[i] && st.list[i].id === id) st.list.splice(i, 1);
+    if (st.active === id) st.active = '';
+    save();
+    return F ? F.removeDir(F.dir(id)).catch(function () { /* in use */ }) : Promise.resolve();
+  }
+
+  // ---------------------------------------------------------------- the profile's files
+  function kindOk(kind, f) { return !!KINDS[kind] && !!F && KINDS[kind].indexOf(F.ext(f)) >= 0; }
+  /** The file of a profile's LUT, logo or end card on this computer, or ''. */
+  function assetPath(p, kind) { return p && p[kind] && p[kind].file && F ? F.join(F.dir(p.id), p[kind].file) : ''; }
+  /** Copies src into the profile as its LUT, logo or end card. → Promise<profile> */
+  function setAsset(id, kind, src) {
+    if (!F) return Promise.reject(code('NO_FILES'));
+    if (!kindOk(kind, src)) return Promise.reject(code('KIND'));
+    var p = get(id); if (!p) return Promise.reject(code('GONE'));
+    var dir = F.dir(id), name = kind + '-' + Date.now().toString(36) + '.' + F.ext(src), dest = F.join(dir, name), old = assetPath(p, kind);
+    return F.mkdir(dir).then(function () { return F.copy(src, dest); }).then(function () { return F.size(dest); }).then(function (size) {
+      var v = { file: name, name: F.base(src).slice(0, 120), size: size, savedAt: Date.now() };
+      if (kind === 'logo' && p.logo && p.logo.place) v.place = p.logo.place;           // a new logo keeps where the old one sat
+      var patch = {}; patch[kind] = v;
+      var out = update(id, patch);
+      if (old) F.remove(old);
+      return out;
+    });
+  }
+  function clearAsset(id, kind) {
+    var p = get(id), old = assetPath(p, kind), patch = {};
+    patch[kind] = null; var out = update(id, patch);
+    return (old && F ? F.remove(old) : Promise.resolve()).then(function () { return out; });
+  }
+  function missing(p) {
+    var kinds = ['lut', 'logo', 'end'].filter(function (k) { return p && p[k]; });
+    return Promise.all(kinds.map(function (k) { return F ? F.exists(assetPath(p, k)) : Promise.resolve(false); })).then(function (ex) {
+      var m = {}; kinds.forEach(function (k, i) { if (!ex[i]) m[k] = true; }); return m;
+    });
+  }
+  function code(c, extra) { var e = new Error(c); e.code = c; if (extra) Object.keys(extra).forEach(function (k) { e[k] = extra[k]; }); return e; }
+
+  // ---------------------------------------------------------------- one file to pass a profile to another editor
+  /** Writes the profile and its files into one .ctclient file. → Promise<{bytes, left: [kinds not included]}> */
+  function exportTo(id, dest) {
+    if (!F) return Promise.reject(code('NO_FILES'));
+    var p = get(id); if (!p) return Promise.reject(code('GONE'));
+    var kinds = ['lut', 'logo', 'end'].filter(function (k) { return p[k]; }), total = 0, left = [], files = {};
+    return kinds.reduce(function (chain, k) {
+      return chain.then(function () {
+        var f = assetPath(p, k);
+        return F.size(f).then(function (n) {
+          if (n < 0) { left.push(k); return; }
+          if (total + n > BUNDLE_MAX) { left.push(k); return; }
+          total += n;
+          return F.readBase64(f).then(function (b) { files[k] = { name: p[k].name, ext: F.ext(f), data: b }; });
+        });
+      });
+    }, Promise.resolve()).then(function () {
+      var out = JSON.parse(JSON.stringify(p));
+      left.forEach(function (k) { out[k] = null; });
+      var text = JSON.stringify({ format: 'creative-tools-client', v: 1, saved: Date.now(), profile: out, files: files });
+      return F.writeText(dest, text).then(function () { return { bytes: text.length, left: left }; });
+    });
+  }
+  /** Reads a .ctclient file. Same id as a profile here: that profile is replaced. → Promise<{profile, replaced}> */
+  function importFrom(src) {
+    if (!F) return Promise.reject(code('NO_FILES'));
+    return F.readText(src).then(function (text) {
+      var b;
+      try { b = JSON.parse(text); } catch (e) { throw code('BAD_FILE'); }
+      if (!b || b.format !== 'creative-tools-client' || !b.profile || typeof b.profile.id !== 'string' || !/^[A-Za-z0-9_-]{2,40}$/.test(b.profile.id)) throw code('BAD_FILE');
+      var p = clean(b.profile); if (!p) throw code('BAD_FILE');
+      var replaced = !!raw(p.id), dir = F.dir(p.id);
+      ['lut', 'logo', 'end'].forEach(function (k) { p[k] = null; });
+      var files = b.files && typeof b.files === 'object' ? b.files : {};
+      return F.mkdir(dir).then(function () {
+        return ['lut', 'logo', 'end'].reduce(function (chain, k) {
+          return chain.then(function () {
+            var f = files[k];
+            if (!f || typeof f.data !== 'string' || !KINDS[k] || KINDS[k].indexOf(String(f.ext)) < 0) return;
+            var name = k + '-' + Date.now().toString(36) + '.' + f.ext;
+            return F.writeBase64(F.join(dir, name), f.data).then(function () {
+              p[k] = { file: name, name: str(f.name, 120) || name, savedAt: Date.now() };
+              if (k === 'logo' && b.profile.logo && b.profile.logo.place) p.logo.place = clean({ id: 'x', logo: { file: 'x', place: b.profile.logo.place } }).logo.place;
+            });
+          });
+        }, Promise.resolve());
+      }).then(function () {
+        var st = store(), i;
+        for (i = st.list.length - 1; i >= 0; i--) if (st.list[i] && st.list[i].id === p.id) st.list.splice(i, 1);
+        p.updated = Date.now(); if (!p.created) p.created = Date.now();
+        st.list.push(p); save();
+        return { profile: get(p.id), replaced: replaced };
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------- what the tools read
+  /** The caption style saved for the chosen client (CreativeSubs), or null. */
+  function subsDesign() { var a = active(); return a && a.subs ? JSON.parse(JSON.stringify(a.subs.design)) : null; }
+  function saveSubsDesign(id, design) { return update(id, { subs: { design: JSON.parse(JSON.stringify(design)), savedAt: Date.now() } }); }
+
+  root.CT_CLIENTS = {
+    PLATFORMS: PLATFORMS, KINDS: KINDS, files: F,
+    list: list, get: get, active: active, activeId: activeId, setActive: setActive, create: create, update: update, remove: remove,
+    assetPath: assetPath, setAsset: setAsset, clearAsset: clearAsset, missing: missing, kindOk: kindOk,
+    exportTo: exportTo, importFrom: importFrom, subsDesign: subsDesign, saveSubsDesign: saveSubsDesign, clean: clean
+  };
+})(typeof window !== 'undefined' ? window : this);

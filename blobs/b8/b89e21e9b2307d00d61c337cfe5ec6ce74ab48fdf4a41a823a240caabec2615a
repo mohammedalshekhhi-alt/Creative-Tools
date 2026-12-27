@@ -1,0 +1,155 @@
+/*
+ * CreativeCheck — how loud a WAV is: sample peak (and when), integrated loudness (ITU-R BS.1770-4 / EBU R128:
+ * K-weighting, 400 ms blocks every 100 ms, absolute gate −70 LUFS, relative gate −10 LU) and the loudest 3 seconds.
+ * Fed in chunks, so a long render never has to sit in memory. Works in the panel and in Node (tests).
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) { root.CK = root.CK || {}; root.CK.loud = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+
+  function u16(b, o) { return b[o] | (b[o + 1] << 8); }
+  function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+  function tag(b, o) { return String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]); }
+
+  /** The header of a RIFF/RF64 WAV, from its first bytes (64 KB is plenty). → {sr, ch, bits, float, dataOff, dataLen} or null */
+  function header(b, fileSize) {
+    if (!b || b.length < 44) return null;
+    var riff = tag(b, 0);
+    if ((riff !== 'RIFF' && riff !== 'RF64') || tag(b, 8) !== 'WAVE') return null;
+    var o = 12, fmt = null, ds64 = 0, out = null;
+    while (o + 8 <= b.length) {
+      var id = tag(b, o), len = u32(b, o + 4), body = o + 8;
+      if (id === 'ds64' && body + 16 <= b.length) ds64 = u32(b, body + 8) + u32(b, body + 12) * 4294967296;
+      if (id === 'fmt ' && body + 16 <= b.length) {
+        var f = u16(b, body), ch = u16(b, body + 2), sr = u32(b, body + 4), bits = u16(b, body + 14);
+        if (f === 0xFFFE && body + 26 <= b.length) f = u16(b, body + 24);
+        fmt = { sr: sr, ch: ch, bits: bits, float: f === 3 };
+        if (f !== 1 && f !== 3) return null;
+      }
+      if (id === 'data') {
+        if (!fmt) return null;
+        var dl = len === 0xFFFFFFFF && ds64 ? ds64 : len;
+        if (fileSize && body + dl > fileSize) dl = fileSize - body;
+        out = { sr: fmt.sr, ch: fmt.ch, bits: fmt.bits, float: fmt.float, dataOff: body, dataLen: dl };
+        break;
+      }
+      o = body + len + (len & 1);
+    }
+    if (!out || !(out.sr > 0) || !(out.ch > 0) || [16, 24, 32].indexOf(out.bits) < 0 || (out.float && out.bits !== 32)) return null;
+    return out;
+  }
+
+  function biquad(b0, b1, b2, a1, a2) { return { b0: b0, b1: b1, b2: b2, a1: a1, a2: a2 }; }
+  /** The two K-weighting stages for any sample rate (the BS.1770 analogue prototypes). */
+  function kWeights(sr) {
+    var f0 = 1681.974450955533, G = 3.999843853973347, Q = 0.7071752369554196;
+    var K = Math.tan(Math.PI * f0 / sr), Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416), a0 = 1 + K / Q + K * K;
+    var s1 = biquad((Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0);
+    f0 = 38.13547087602444; Q = 0.5003270373238773; K = Math.tan(Math.PI * f0 / sr);
+    var d = 1 + K / Q + K * K;
+    var s2 = biquad(1, -2, 1, 2 * (K * K - 1) / d, (1 - K / Q + K * K) / d);
+    return [s1, s2];
+  }
+
+  /**
+   * A meter: push(samples) with interleaved floats (−1…1), then done().
+   * done() → {peakDb, peakAt, lufs (null when silent), loudest3: {lufs, at}, seconds, approx}
+   */
+  function meter(sr, ch) {
+    var ks = kWeights(sr), st = [], c;
+    for (c = 0; c < ch; c++) st.push([0, 0, 0, 0, 0, 0, 0, 0]);     // x1 x2 y1 y2 for each stage
+    var step = Math.round(sr / 10), stepSum = new Float64Array(ch), stepN = 0, steps = [], n = 0, peak = 0, peakAt = 0;
+    function push(x) {
+      var frames = Math.floor(x.length / ch), i, k, v, s, y, a = ks[0], b = ks[1], m;
+      for (i = 0; i < frames; i++) {
+        for (k = 0; k < ch; k++) {
+          v = x[i * ch + k];
+          m = v < 0 ? -v : v;
+          if (m > peak) { peak = m; peakAt = n / sr; }
+          s = st[k];
+          y = a.b0 * v + a.b1 * s[0] + a.b2 * s[1] - a.a1 * s[2] - a.a2 * s[3];
+          s[1] = s[0]; s[0] = v; s[3] = s[2]; s[2] = y;
+          v = y;
+          y = b.b0 * v + b.b1 * s[4] + b.b2 * s[5] - b.a1 * s[6] - b.a2 * s[7];
+          s[5] = s[4]; s[4] = v; s[7] = s[6]; s[6] = y;
+          stepSum[k] += y * y;
+        }
+        n++; stepN++;
+        if (stepN === step) {
+          var e = 0; for (k = 0; k < ch; k++) { e += stepSum[k] / step; stepSum[k] = 0; }
+          steps.push(e); stepN = 0;
+        }
+      }
+    }
+    function lu(z) { return z > 0 ? -0.691 + 10 * Math.log(z) / Math.LN10 : -Infinity; }
+    function done() {
+      var blocks = [], i, j, z;
+      for (i = 0; i + 4 <= steps.length; i++) { z = (steps[i] + steps[i + 1] + steps[i + 2] + steps[i + 3]) / 4; blocks.push(z); }
+      var abs = blocks.filter(function (b) { return lu(b) > -70; }), lufs = null;
+      if (abs.length) {
+        var mean = abs.reduce(function (a2, b2) { return a2 + b2; }, 0) / abs.length, gate = lu(mean) - 10;
+        var rel = abs.filter(function (b) { return lu(b) > gate; });
+        if (rel.length) lufs = lu(rel.reduce(function (a2, b2) { return a2 + b2; }, 0) / rel.length);
+      }
+      var best = null;
+      for (i = 0; i + 30 <= steps.length; i++) {                     // 3 s windows, every 100 ms
+        z = 0; for (j = i; j < i + 30; j++) z += steps[j];
+        z /= 30;
+        if (!best || z > best.z) best = { z: z, at: i / 10 };
+      }
+      return {
+        peakDb: peak > 0 ? 20 * Math.log(peak) / Math.LN10 : -Infinity, peakAt: peakAt,
+        lufs: lufs === null || !isFinite(lufs) ? null : lufs,
+        loudest3: best && lu(best.z) > -70 ? { lufs: lu(best.z), at: best.at } : null,
+        seconds: n / sr, sr: sr, ch: ch
+      };
+    }
+    return { push: push, done: done };
+  }
+
+  /** Bytes of PCM (16/24-bit integer or 32-bit float, little-endian) → floats. */
+  function decode(b, h) {
+    var bps = h.bits / 8, n = Math.floor(b.length / bps), out = new Float32Array(n), i, o, v;
+    if (h.float) { var dv = new DataView(b.buffer, b.byteOffset, n * 4); for (i = 0; i < n; i++) out[i] = dv.getFloat32(i * 4, true); }
+    else if (h.bits === 16) { for (i = 0; i < n; i++) { o = i * 2; v = b[o] | (b[o + 1] << 8); out[i] = (v > 32767 ? v - 65536 : v) / 32768; } }
+    else if (h.bits === 24) { for (i = 0; i < n; i++) { o = i * 3; v = b[o] | (b[o + 1] << 8) | (b[o + 2] << 16); out[i] = (v > 8388607 ? v - 16777216 : v) / 8388608; } }
+    else { for (i = 0; i < n; i++) { o = i * 4; v = (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)); out[i] = v / 2147483648; } }
+    return out;
+  }
+
+  /**
+   * Measures a WAV through read(offset, length) → Uint8Array (sync or a Promise). size = the file's bytes.
+   * A mono or low-rate render (the fallback preset) is marked approx; mono is read as a centred stereo mix (+3 dB).
+   */
+  function measure(read, size) {
+    function get(o, l) { return Promise.resolve(read(o, l)); }
+    return get(0, Math.min(size, 65536)).then(function (first) {
+      var h = header(first, size);
+      if (!h) { var e = new Error('BAD_WAV'); e.code = 'BAD_WAV'; throw e; }
+      var M = meter(h.sr, h.ch), frame = h.ch * h.bits / 8, CH = Math.max(frame, Math.floor((1 << 20) / frame) * frame), off = 0;
+      function next() {
+        if (off >= h.dataLen) {
+          var r = M.done();
+          r.approx = h.ch === 1 || h.sr < 44100;
+          if (h.ch === 1 && r.lufs !== null) r.lufs += 3.0103;
+          if (h.ch === 1 && r.loudest3) r.loudest3.lufs += 3.0103;
+          return r;
+        }
+        var len = Math.min(CH, h.dataLen - off);
+        return get(h.dataOff + off, len).then(function (b) {
+          if (!b || !b.length) { off = h.dataLen; return next(); }
+          var whole = b.length - b.length % frame;
+          M.push(decode(whole === b.length ? b : b.subarray(0, whole), h));
+          off += whole || len;
+          return next();
+        });
+      }
+      return next();
+    });
+  }
+
+  return { header: header, meter: meter, measure: measure, decode: decode, kWeights: kWeights };
+});

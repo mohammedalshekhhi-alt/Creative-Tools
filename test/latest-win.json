@@ -1,21 +1,21 @@
 {
- "version": "1.6.5",
- "date": "2026-12-26",
+ "version": "1.7.0",
+ "date": "2026-12-27",
  "notes": {
-  "ar": "CreativeDownloader: انصلح الخطأ اللي كان يخلي الرابط ما يسوي شي. حط الرابط وينزل في بريمير.",
-  "en": "CreativeDownloader: fixed the fault that made a pasted link do nothing. Paste a link and it goes into Premiere."
+  "ar": "جديد: ملفات العملاء — اختر العميل مرة من الشاشة الرئيسية وكل الأدوات تاخذ إعداداته (ستايل الكابشن، اللت، المنصة، اللوقو وكرت النهاية، والكلمات بإملائها الصحيح). وقسم «قبل التسليم» فيه ثلاث أدوات: CreativeNotes (الصق ملاحظات العميل زي ما هي وتصير قائمة تشيك مع ماركرز على التايم لاين)، CreativeCheck (فحص بضغطة قبل التصدير: دليل الأمان الظاهر، الملفات الناقصة، الفراغات السوداء، مستوى الصوت، والإملاء)، وCreativeClean (يرتّب المشروع قبل التسليم في مجلدات، ويرجع كل شي بضغطة تراجع).",
+  "en": "New: client profiles — pick the client once on the home screen and every tool uses its settings (caption style, LUT, platform, logo and end card, words spelled exactly). And a \"Before delivery\" group with three tools: CreativeNotes (paste the client's notes as they are: a checklist with markers on the timeline), CreativeCheck (one press before export: a visible safe-zone guide, missing media, black gaps, loudness, spelling) and CreativeClean (tidies the project into bins before handover, and puts everything back with one undo)."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "d6eee778eca49a10ca77ea91fc5eab68d07b24ae1017ce8a398f5a0ad2c17712",
+   "h": "c240e98b0297d46695f6536055f645fdaf18d30da02a53db42b0b77b29401e26",
    "s": 2704
   },
   {
    "p": "index.html",
-   "h": "5f03140156935a772d362733e278955e16ae83da9e93069eaf1602e2acce12b6",
-   "s": 3101
+   "h": "cac5bbc5d759e6a30ebde17f4d8155f503e4d319088046c84ed499d7a65a7c5c",
+   "s": 3828
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,18 +39,18 @@
   },
   {
    "p": "css/home.css",
-   "h": "7c26c37e85920191c53d8b24c4cb331e77ec22bb6c98dc66d46f2c467e12a380",
-   "s": 8534
+   "h": "e0651c2bb3436dc296b4970b3ea0273925106c31c72b73c572972022f61882aa",
+   "s": 9959
   },
   {
    "p": "js/glyphs.js",
-   "h": "1f04dcdcb563e9411e58651d1b0c87964a5d005644d567ff060f4992df29f523",
-   "s": 4555
+   "h": "820fba94ef6615c2bba6726c1d9e946b52e20359aaf64cf168b882c9a48bf915",
+   "s": 6556
   },
   {
    "p": "js/home.js",
-   "h": "22b9d40f4b884a84ee28fa4ea0b1c0dd513e8e774bda03cfe99bb34b3d5a71be",
-   "s": 20069
+   "h": "79a055aad596407f3ef695bf95a4472ee46b179ec2544a143fd893000bfd1942",
+   "s": 21103
   },
   {
    "p": "js/lib/CSInterface.js",
@@ -59,8 +59,8 @@
   },
   {
    "p": "jsx/main.jsx",
-   "h": "a9fef9174f9fcc489fa36d403c3225e81fa45ae7df0b8adabcbcde6e68056e1d",
-   "s": 591
+   "h": "4df76dd778ecae88e75f9f2fb1f58b6f5e46c462fbf93b76fe69dcbfdd46994a",
+   "s": 628
   },
   {
    "p": "licenses/flag-icons-LICENSE.txt",
@@ -93,6 +93,11 @@
    "s": 1194
   },
   {
+   "p": "shared/clients.js",
+   "h": "7f35a116526c87b7c377832bc42ef59823521483468449759fbf13594dccd0fd",
+   "s": 13950
+  },
+  {
    "p": "shared/ct.css",
    "h": "ef9e06a55b4cd5714eb3711510b20f15dcd56220f50e2c4fcf160308d3c6bc59",
    "s": 11806
@@ -103,14 +108,24 @@
    "s": 5875
   },
   {
+   "p": "shared/kit.css",
+   "h": "bb5b4d20a4fa2a030671ad518ff2bb84aa2f56895dc1351acfbda06879739bfd",
+   "s": 9467
+  },
+  {
+   "p": "shared/kit.js",
+   "h": "c2bd31df6ab7a978c2e84e5977382a9d300071a8396f1f8a31715c49235bdb3e",
+   "s": 9681
+  },
+  {
    "p": "shared/license.js",
    "h": "8898de93bd6c606895bc9af72ee8568478901ce04b56ff15a6a9167de1fb8e92",
    "s": 8453
   },
   {
    "p": "shared/tools.js",
-   "h": "6877901570d98d049ac4f893cc94361cfa014687b81617926e40a5f86aeda02e",
-   "s": 1864
+   "h": "55a3087da74b82aaad378200956e882a2b71d9ae1c8f575c64d78251ec631cc5",
+   "s": 2922
   },
   {
    "p": "shared/update.json",
@@ -124,7 +139,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "eb8b0b68cbc7a76a2749372335edc92239385afa7b1252957c62141e3d6d11e6",
+   "h": "5821aadd79ae1578e0d4ba9685f03c6cc046bbd66718e6aba9e27ca50cfd5b30",
    "s": 44
   },
   {
@@ -186,6 +201,91 @@
    "p": "shared/vendor/nacl.js",
    "h": "89d88fe957e08cf509dfd5a290d1e1984fd961e176e8103028159f42b5829c3f",
    "s": 18763
+  },
+  {
+   "p": "tools/check/index.html",
+   "h": "ffc74bf1b10b1e9b9d8ba8b82ab69f26feb1009ea0a5b692ba68173def009668",
+   "s": 2828
+  },
+  {
+   "p": "tools/check/css/app.css",
+   "h": "478e74c724e58b413f8e53581f2f0fea4a8bd709dea1c09c57eea95e9abd0bfd",
+   "s": 1619
+  },
+  {
+   "p": "tools/check/js/app.js",
+   "h": "3964f415c994938f55d9fcbcaee0709bbb6b50b36c1be2c5b5e13cc41e3d10cc",
+   "s": 19637
+  },
+  {
+   "p": "tools/check/js/local.js",
+   "h": "7b4b68158dbfde36835837836134136f89d4412f93080a4b924096959b80bd90",
+   "s": 2316
+  },
+  {
+   "p": "tools/check/js/loud.js",
+   "h": "b89e21e9b2307d00d61c337cfe5ec6ce74ab48fdf4a41a823a240caabec2615a",
+   "s": 7955
+  },
+  {
+   "p": "tools/check/js/rules.js",
+   "h": "6a08f63df07d945c2724f7d39c159d972b3ecf0d4e309eefc43f9962f6442ccb",
+   "s": 4860
+  },
+  {
+   "p": "tools/check/js/spell.js",
+   "h": "b076dc9c2adf637d77b0a003b2a0094f845df243864c05f43ce92ebd39b039a3",
+   "s": 8149
+  },
+  {
+   "p": "tools/check/jsx/host.jsx",
+   "h": "a41a1412026a61bff09b11c0b5920965beca5cb85a16f676ae03299627b19a14",
+   "s": 15205
+  },
+  {
+   "p": "tools/clean/index.html",
+   "h": "7f3f246ceea59e5158aaa5e9d56c265f4ff3a3d4c95c69beb5bdcad73f882164",
+   "s": 3438
+  },
+  {
+   "p": "tools/clean/css/app.css",
+   "h": "5dbc5c5478b1253ea67eafaa423f6680e357126854919c106217fb5622d88d3c",
+   "s": 1217
+  },
+  {
+   "p": "tools/clean/js/app.js",
+   "h": "67c3c0fb7e152d2caa1ea0fe91751ee017ea5dec441c16fe9bcfe4a672b52a3d",
+   "s": 13772
+  },
+  {
+   "p": "tools/clean/js/plan.js",
+   "h": "0f1399ff900459bc83f43f648158a60be2fe5f29a999cdad568f79e45b3faab9",
+   "s": 5080
+  },
+  {
+   "p": "tools/clean/jsx/host.jsx",
+   "h": "a8d616f8ed3b8b992aaa1c6e0c50c17081c8d3d0421baf1957af8edd2d06f12a",
+   "s": 11738
+  },
+  {
+   "p": "tools/client/index.html",
+   "h": "340d373925ad8cec3e0b796ecb8f05e43a7a9aeb6d04968b59113b47ae07e9b1",
+   "s": 2680
+  },
+  {
+   "p": "tools/client/css/app.css",
+   "h": "1eb9aac1be832700e27ec29c2a7b8e425b27aac515c5244e8ce94108792c1e80",
+   "s": 2938
+  },
+  {
+   "p": "tools/client/js/app.js",
+   "h": "8d9a0e9e56b6bb3f00d1ee0dc8bbe3764f6bdaaece31c7f290a8a09268103cc7",
+   "s": 28452
+  },
+  {
+   "p": "tools/client/jsx/host.jsx",
+   "h": "aa6896bfbba16220b8d6f16632d535eb7e91360db6ce36d4ed947f4a440b35d9",
+   "s": 21469
   },
   {
    "p": "tools/cut/index.html",
@@ -344,8 +444,8 @@
   },
   {
    "p": "tools/guides/index.html",
-   "h": "6cb989ccce57aae0e2f8c49e32f3a36591950d61cd86f266ffda650c42bf7f9e",
-   "s": 5254
+   "h": "35234598fa265d277ceb74329516e5e1454e9342b0fcf31a2e1a356049668ff7",
+   "s": 5304
   },
   {
    "p": "tools/guides/css/app.css",
@@ -354,8 +454,8 @@
   },
   {
    "p": "tools/guides/js/app.js",
-   "h": "aa877f095f2c7bb8a30e1c6c3ba29ed0f7f82c18993be0689b62660806fac634",
-   "s": 24682
+   "h": "dde07021c92863d39c34707dd8840c9fc19d12958b5a2eab6b548b87da518174",
+   "s": 24959
   },
   {
    "p": "tools/guides/js/bridge.js",
@@ -374,18 +474,18 @@
   },
   {
    "p": "tools/look/index.html",
-   "h": "93d4fb4a9edd2385cbe0cef0cb4fb46a27fa2b36824ca3a0b1205441d56ae843",
-   "s": 10458
+   "h": "f9a4c1f88a089809cb39248cff9daa9ba36d4f8bdee4499907c05b872d6b6e56",
+   "s": 10792
   },
   {
    "p": "tools/look/css/style.css",
-   "h": "5adb5928c7a306f68b3ecefd1ca7934896584b0c43218f6cca7929a7f7c35933",
-   "s": 20594
+   "h": "bf6bc4a340589ac1203f268d92d7cee7bd210c20faae4484dabb66e1343baa01",
+   "s": 21277
   },
   {
    "p": "tools/look/js/app.js",
-   "h": "c81ead371fc98b0a53cf3d4d1fa1b86595cd45ec70f14d486a871909280c13e2",
-   "s": 28586
+   "h": "1808797d6dee72c14914a91bef233e143d695cb4c8b04bf7024ce3a1b7e136bd",
+   "s": 29864
   },
   {
    "p": "tools/look/js/bridge.js",
@@ -399,8 +499,8 @@
   },
   {
    "p": "tools/look/js/i18n.js",
-   "h": "ba04ee61d4c64b3d77a8db544354259c8279191448fcd6052d6346dab8181165",
-   "s": 13004
+   "h": "c676d3386ed70d9d4d8ad0bc6efa98e23814d821c266abf301d3b8f1fc13f410",
+   "s": 13474
   },
   {
    "p": "tools/look/js/icons.js",
@@ -438,9 +538,34 @@
    "s": 14075
   },
   {
+   "p": "tools/notes/index.html",
+   "h": "3ac6a7d44388ab358657183526d85980db588d37c61c64612b5d840a821e5222",
+   "s": 2855
+  },
+  {
+   "p": "tools/notes/css/app.css",
+   "h": "86aeb0d0bd572a6d0402881cc65cf9bcba8dfb93e375542c49f2c03e2ec7b1f0",
+   "s": 1498
+  },
+  {
+   "p": "tools/notes/js/app.js",
+   "h": "0df748fbacbc1e92857c8c866e61018fb22aa8f6d10fb99f0f9625cf9a4947e8",
+   "s": 15693
+  },
+  {
+   "p": "tools/notes/js/parse.js",
+   "h": "5fd3444fc9c79794a5aa354c85815ab090f5b93118f9295d7f95033a5468f043",
+   "s": 3695
+  },
+  {
+   "p": "tools/notes/jsx/host.jsx",
+   "h": "0ccfc08d0913a88eae680d4c33ab78564432ae1478b1da5fcd5574432c9ccb9c",
+   "s": 7052
+  },
+  {
    "p": "tools/subs/index.html",
-   "h": "db33b915ddbd2fa3ba3e35e1bf0e32cdb5fecd79a4d772a5a4fd61daa02a1465",
-   "s": 14635
+   "h": "361d364f578fa4635cf9669fa2090fd348869f2eecf6133758cc14757891087e",
+   "s": 14798
   },
   {
    "p": "tools/subs/assets/fonts/catalog.js",
@@ -1714,8 +1839,8 @@
   },
   {
    "p": "tools/subs/js/design.js",
-   "h": "337eebee5d13caf1249b050396d8e5b34d2da577d33dc3488f5ff928606b55b8",
-   "s": 30409
+   "h": "a093af7f3cc9d303e890dae267c5f170ba28c5e6a210815d57a07b952dde62d2",
+   "s": 31424
   },
   {
    "p": "tools/subs/js/edit.js",
@@ -1729,8 +1854,8 @@
   },
   {
    "p": "tools/subs/js/i18n.js",
-   "h": "fb2b237b7473b317a865a27d5df22e6cd88e682792fc4691a93ecffdc79ebad0",
-   "s": 20467
+   "h": "81d6ddee9baf901ce6dc07c38149180778303375c4d1b98f2b3a06f00aeca76a",
+   "s": 20744
   },
   {
    "p": "tools/subs/js/icons.js",

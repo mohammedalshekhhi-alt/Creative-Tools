@@ -1,0 +1,19 @@
+/* CreativeNotes — the pasted message, then its notes to tick: this clip, general, other clips, references. */
+.kt-area.big { min-height: 220px; font-size: 13px; }
+.prog { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--ct-text-2); }
+.prog + .kt-bar { margin: 8px 0 4px; }
+.grp-n { font-size: 11px; color: var(--ct-dim); font-weight: 400; }
+.chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+.clip { height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--ct-gold-line); background: var(--ct-gold-soft); color: var(--ct-chip-text); font-size: 11.5px; }
+.clip:hover { color: var(--ct-text); }
+.clip.here { border-color: var(--ct-green-line); background: var(--ct-green-soft); color: var(--ct-green); }
+.kt-item .del { width: 22px; height: 22px; flex: none; border-radius: 50%; display: grid; place-items: center; color: var(--ct-dim); opacity: 0; transition: opacity .15s; }
+.kt-item:hover .del, .kt-item .del:focus-visible { opacity: 1; }
+.kt-item .del:hover { background: rgba(255, 255, 255, .06); color: var(--ct-text); }
+.kt-item .del svg { width: 11px; height: 11px; }
+.kt-item .tx b { font-weight: 400; line-height: 1.55; }
+.kt-item.link .tx b { direction: ltr; text-align: start; font-size: 12px; }
+.kt-item.link a { color: var(--ct-gold); overflow-wrap: anywhere; }
+.addrow { display: flex; gap: 6px; margin-top: 14px; }
+.addrow .kt-in { flex: 1; }
+.btns { display: flex; justify-content: flex-start; margin-top: 18px; }

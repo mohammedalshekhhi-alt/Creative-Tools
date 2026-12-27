@@ -1,0 +1,94 @@
+/*
+ * CreativeClean — what tidying would do, from the scan, before anything changes:
+ *   loose items at the top level into bins by kind (Sequences, Footage, Audio, Images, Graphics, Other),
+ *   items no sequence uses into "Unused" (sequences never: they may be what gets delivered),
+ *   empty bins, including those the moves leave empty; missing media; the same file imported more than once.
+ * Pure: plan(scan, opts) → {moves: [{id, to}], counts, unused: [item], empty: [bin], offline: [item], dupes: [[item]]}
+ */
+(function (root, factory) {
+  var api = factory();
+  if (root) { root.CC_CLEAN = api; }
+  if (typeof module === 'object' && module && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : this, function () {
+  'use strict';
+  var BINS = { seq: 'Sequences', video: 'Footage', audio: 'Audio', image: 'Images', graphic: 'Graphics', other: 'Other' };
+  var UNUSED = 'Unused';
+  var KEEP = [BINS.seq, BINS.video, BINS.audio, BINS.image, BINS.graphic, BINS.other, UNUSED];
+
+  function norm(p) { return String(p || '').replace(/\\/g, '/').toLowerCase(); }
+
+  function plan(scan, opts) {
+    opts = opts || {};
+    var items = scan.items || [], rootId = scan.root, byId = {}, kids = {}, moves = [], to = {};
+    items.forEach(function (x) { byId[x.id] = x; (kids[x.parent] = kids[x.parent] || []).push(x); });
+    var unused = items.filter(function (x) { return x.kind !== 'bin' && x.kind !== 'seq' && !x.used; });
+    if (opts.unused) unused.forEach(function (x) {
+      var inUnused = x.parent !== rootId && byId[x.parent] && byId[x.parent].name === UNUSED && byId[x.parent].parent === rootId;
+      if (!inUnused && (opts.deep !== false || x.parent === rootId)) to[x.id] = UNUSED;
+    });
+    if (opts.sort) items.forEach(function (x) {
+      if (x.parent !== rootId || x.kind === 'bin' || to[x.id]) return;
+      if (opts.unused && !x.used && x.kind !== 'seq') return;
+      to[x.id] = BINS[x.kind] || BINS.other;
+    });
+    Object.keys(to).forEach(function (id) { moves.push({ id: id, to: to[id] }); });
+
+    // bins empty after the moves (a bin with only empty bins inside is empty too); ours are never removed
+    var empty = [];
+    if (opts.emptyBins) {
+      var gone = {};
+      moves.forEach(function (m) { gone[m.id] = true; });
+      var isEmpty = function (b, depth) {
+        if (depth > 30) return false;
+        return (kids[b.id] || []).every(function (k) { return gone[k.id] || (k.kind === 'bin' && isEmpty(k, depth + 1)); });
+      };
+      items.forEach(function (x) {
+        if (x.kind !== 'bin' || (x.parent === rootId && KEEP.indexOf(x.name) >= 0)) return;
+        if (isEmpty(x, 0)) empty.push(x);
+      });
+    }
+
+    var paths = {}, dupes = [];
+    items.forEach(function (x) { if (x.path) { var k = norm(x.path); (paths[k] = paths[k] || []).push(x); } });
+    Object.keys(paths).forEach(function (k) { if (paths[k].length > 1) dupes.push(paths[k]); });
+
+    var counts = { items: items.filter(function (x) { return x.kind !== 'bin'; }).length, bins: items.filter(function (x) { return x.kind === 'bin'; }).length,
+      sort: moves.filter(function (m) { return m.to !== UNUSED; }).length, unused: moves.filter(function (m) { return m.to === UNUSED; }).length, empty: empty.length };
+    return { moves: moves, counts: counts, unused: unused, empty: empty, offline: items.filter(function (x) { return x.offline; }), dupes: dupes };
+  }
+
+  /**
+   * Files on disk with the names of the missing ones, under dir (fs passed in: the panel's Node, or the tests').
+   * → {name(lowercase): [paths]}; stops after max entries, never follows links.
+   */
+  function find(fs, path, dir, names, max) {
+    var want = {}, out = {}, seen = 0, stack = [[dir, 0]];
+    names.forEach(function (n) { want[String(n).toLowerCase()] = true; });
+    max = max || 60000;
+    while (stack.length && seen < max) {
+      var top = stack.pop(), list;
+      try { list = fs.readdirSync(top[0], { withFileTypes: true }); } catch (e) { continue; }
+      for (var i = 0; i < list.length && seen < max; i++) {
+        var d = list[i], p = path.join(top[0], d.name); seen++;
+        if (d.isSymbolicLink && d.isSymbolicLink()) continue;
+        if (d.isDirectory()) { if (top[1] < 10 && d.name.charAt(0) !== '.' && d.name !== 'node_modules') stack.push([p, top[1] + 1]); continue; }
+        var k = d.name.toLowerCase();
+        if (want[k]) (out[k] = out[k] || []).push(p);
+      }
+    }
+    return out;
+  }
+  /** The best match for a missing file: same name, and the closest folder name to where it was. */
+  function pick(oldPath, cands) {
+    if (!cands || !cands.length) return null;
+    var parts = norm(oldPath).split('/'), best = cands[0], score = -1;
+    cands.forEach(function (c) {
+      var q = norm(c).split('/'), s = 0;
+      for (var i = 2; i <= Math.min(parts.length, q.length); i++) { if (parts[parts.length - i] === q[q.length - i]) s++; else break; }
+      if (s > score) { score = s; best = c; }
+    });
+    return best;
+  }
+
+  return { plan: plan, find: find, pick: pick, BINS: BINS, UNUSED: UNUSED, KEEP: KEEP };
+});

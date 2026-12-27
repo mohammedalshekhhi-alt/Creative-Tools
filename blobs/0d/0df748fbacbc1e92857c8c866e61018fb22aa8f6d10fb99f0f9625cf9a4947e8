@@ -1,0 +1,198 @@
+/*
+ * CreativeNotes — the client's message, pasted as it is, becomes a list to tick: the notes for the open clip first
+ * (the numbers before ":" say which clips; the sequence's name says which clip it is), then the general ones, the
+ * other clips' and the references. Notes with a time get a marker there. Kept per project on this computer.
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, P = root.CN.parse;
+  var S = {
+    ar: {
+      title: 'CreativeNotes', lead: 'الصق رسالة العميل مثل ما هي. كل سطر يصير ملاحظة، والأرقام اللي قبل «:» تحدد المقاطع (مثل «2 ، 8: …»)، والأوقات مثل 0:13 تصير ماركرز.',
+      ph: 'الصق الملاحظات هنا…', make: 'حوّلها لقائمة', cancel: 'إلغاء', add: 'ملاحظات جديدة', progress: 'خلصت {d} من {n}', progressDone: 'خلصت كل الملاحظات ({n})',
+      gHere: 'لهذا المقطع', gHereNone: 'لهذا التسلسل', gGeneral: 'عامة', gOther: 'لمقاطع ثانية', gLinks: 'مراجع', clip: 'مقطع {n}', clips: 'مقاطع {n}',
+      own: 'أضف ملاحظة لهذا المقطع', ownBtn: 'أضف', clear: 'امسح كل الملاحظات', clearQ: 'تمسح كل ملاحظات هذا المشروع وعلامات الإنجاز؟', clearYes: 'امسح',
+      mark: 'حط ماركرز ({n})', markNone: 'ما فيه أوقات تنحط ماركرز', unmark: 'شيل الماركرز', markHint: 'الملاحظات اللي فيها وقت تنحط ماركر عنده: برتقالي لين تخلصها، وبعدها أخضر.',
+      marked: 'انحطت {n} ماركرز على «{seq}».', unmarked: 'انشالت الماركرز.', made: 'صارت {n} ملاحظة.', none: 'ما لقينا ملاحظات في النص.',
+      open: 'افتح التسلسل {name}', noSeqFor: 'ما فيه تسلسل اسمه {n} في المشروع.', jump: 'روح لـ {t}', del: 'شيلها من القائمة', tick: 'خلصت', seqNone: 'ما فيه تسلسل مفتوح', refresh: 'حدّث',
+      e_NO_HOST: 'افتح Creative Tools داخل بريمير.', e_NO_SEQUENCE: 'افتح التسلسل في التايملاين أول.', e_NO_PROJECT: 'افتح مشروع في بريمير.', e_MARKERS_FAILED: 'بريمير ما حط كل الماركرز.', eAny: 'صار خطأ: {m}'
+    },
+    en: {
+      title: 'CreativeNotes', lead: 'Paste the client\u2019s message as it is. Each line becomes a note; numbers before ":" say which clips ("2, 8: …"), and times like 0:13 become markers.',
+      ph: 'Paste the notes here…', make: 'Make the list', cancel: 'Cancel', add: 'New notes', progress: '{d} of {n} done', progressDone: 'All notes done ({n})',
+      gHere: 'For this clip', gHereNone: 'For this sequence', gGeneral: 'General', gOther: 'For other clips', gLinks: 'References', clip: 'Clip {n}', clips: 'Clips {n}',
+      own: 'Add a note for this clip', ownBtn: 'Add', clear: 'Clear all notes', clearQ: 'Clear every note of this project and what was ticked?', clearYes: 'Clear',
+      mark: 'Add markers ({n})', markNone: 'No times to mark', unmark: 'Remove markers', markHint: 'Notes with a time get a marker there: orange until done, then green.',
+      marked: '{n} markers on "{seq}".', unmarked: 'Markers removed.', made: '{n} notes.', none: 'No notes found in the text.',
+      open: 'Open sequence {name}', noSeqFor: 'No sequence named {n} in the project.', jump: 'Go to {t}', del: 'Remove from the list', tick: 'Done', seqNone: 'No sequence open', refresh: 'Refresh',
+      e_NO_HOST: 'Open Creative Tools inside Premiere Pro.', e_NO_SEQUENCE: 'Open the sequence in the timeline first.', e_NO_PROJECT: 'Open a project in Premiere Pro.', e_MARKERS_FAILED: 'Premiere didn\u2019t add every marker.', eAny: 'Something went wrong: {m}'
+    }
+  };
+  var K = root.CT_KIT(S), t = K.t, $ = K.$, esc = K.esc, B = root.CT_BRIDGE('notes', 'cnt_ping');
+  var st = { ctx: null, key: '', data: null, adding: false, busy: false };
+  CT.busy = function () { return st.busy; };
+
+  function fail(r) { var e = new Error(r.msg || r.code); e.code = r.code; e.msg = r.msg; return e; }
+  function errText(e) { var s = S[K.lang()]['e_' + (e && e.code)]; return s || t('eAny', { m: String((e && (e.msg || e.message)) || e).slice(0, 160) }); }
+  function host(fn, arg) { return B.call(fn, arg).then(function (r) { if (!r.ok) throw fail(r); return r; }); }
+
+  // ---------------------------------------------------------------- kept per project (tests put their own in the bridge)
+  function keyOf(project) { return project ? P.hash(String(project).replace(/\\/g, '/').toLowerCase()) : 'no-project'; }
+  function file(key) { return B.node.path.join(B.dataDir('notes'), key + '.json'); }
+  function load(key) {
+    var d = B.loadNotes ? B.loadNotes(key) : B.node ? B.readJson(file(key), null) : null;
+    if (!d || typeof d !== 'object' || !Array.isArray(d.items)) d = { items: [], done: {}, removed: {} };
+    if (!d.done || typeof d.done !== 'object') d.done = {};
+    if (!d.removed || typeof d.removed !== 'object') d.removed = {};
+    d.items = d.items.filter(function (x) { return x && typeof x.id === 'string' && typeof x.text === 'string'; });
+    return d;
+  }
+  function save() { if (!st.data) return; st.data.updated = Date.now(); if (B.saveNotes) B.saveNotes(st.key, st.data); else if (B.node) B.writeJson(file(st.key), st.data); }
+
+  // ---------------------------------------------------------------- which notes go where
+  function nums() { return st.ctx && st.ctx.seq ? P.seqNumbers(st.ctx.seq.name) : []; }
+  function groups() {
+    var here = nums(), out = { here: [], general: [], other: [], links: [] };
+    st.data.items.forEach(function (n) {
+      if (st.data.removed[n.id]) return;
+      if (n.kind === 'link') out.links.push(n);
+      else if (!n.refs.length) out.general.push(n);
+      else if (n.refs.some(function (r) { return here.indexOf(r) >= 0; })) out.here.push(n);
+      else out.other.push(n);
+    });
+    return out;
+  }
+  function markable() {
+    var g = groups(), out = [];
+    g.here.concat(g.general).forEach(function (n) { n.times.forEach(function (s) { if (!st.ctx || !st.ctx.seq || s <= st.ctx.seq.dur + 0.5) out.push({ s: s, text: n.text, done: !!st.data.done[n.id] }); }); });
+    return out.sort(function (a, b) { return a.s - b.s; });
+  }
+
+  // ---------------------------------------------------------------- showing it
+  function item(n) {
+    var done = !!st.data.done[n.id], here = nums();
+    if (n.kind === 'link') {
+      return '<li class="kt-item link"><span class="tx"><b><a href="#" data-url="' + esc(n.text.match(/https?:\/\/\S+/i)[0]) + '">' + esc(n.text) + '</a></b></span>' +
+        '<button type="button" class="del" data-del="' + n.id + '" aria-label="' + esc(t('del')) + '">' + K.icons.x + '</button></li>';
+    }
+    var chips = '';
+    if (n.refs.length) chips += n.refs.map(function (r) { var h = here.indexOf(r) >= 0; return '<button type="button" class="clip' + (h ? ' here' : '') + '" data-clip="' + r + '"' + (h ? ' disabled' : '') + ' aria-label="' + esc(t('open', { name: r })) + '">' + esc(t('clip', { n: r })) + '</button>'; }).join('');
+    if (n.times.length) chips += n.times.map(function (s) { return '<button type="button" class="kt-time" data-jump="' + s + '" aria-label="' + esc(t('jump', { t: K.clock(s) })) + '">' + esc(K.clock(s)) + '</button>'; }).join('');
+    return '<li class="kt-item' + (done ? ' done' : '') + '"><button type="button" class="kt-tick" role="checkbox" aria-checked="' + done + '" data-tick="' + n.id + '" aria-label="' + esc(t('tick')) + '">' + K.icons.tick + '</button>' +
+      '<span class="tx"><b dir="auto">' + esc(n.text) + '</b>' + (chips ? '<span class="chips">' + chips + '</span>' : '') + '</span>' +
+      '<button type="button" class="del" data-del="' + n.id + '" aria-label="' + esc(t('del')) + '">' + K.icons.x + '</button></li>';
+  }
+  function section(title, list) {
+    if (!list.length) return '';
+    var done = list.filter(function (n) { return n.kind !== 'link' && st.data.done[n.id]; }).length;
+    return '<section class="kt-grp"><h2 class="ct-gh">' + esc(title) + ' <span class="grp-n" dir="ltr">' + (list[0].kind === 'link' ? list.length : done + '/' + list.length) + '</span></h2><ul class="kt-list">' + list.map(item).join('') + '</ul></section>';
+  }
+  function render() {
+    var has = st.data && st.data.items.some(function (n) { return !st.data.removed[n.id]; });
+    $('paste').hidden = !(st.adding || !has); $('board').hidden = !has || st.adding; $('dock').hidden = !has || st.adding;
+    $('lead').textContent = t('lead'); $('msg').placeholder = t('ph'); $('makeBtn').textContent = t('make'); $('cancelBtn').textContent = t('cancel'); $('cancelBtn').hidden = !has;
+    $('newBtn').innerHTML = K.icons.plus + '<span>' + esc(t('add')) + '</span>';
+    $('ownIn').placeholder = t('own'); $('ownBtn').textContent = t('ownBtn'); $('clearBtn').textContent = t('clear');
+    $('refreshBtn').innerHTML = K.icons.refresh; $('refreshBtn').title = t('refresh'); $('refreshBtn').setAttribute('aria-label', t('refresh'));
+    if (has) {
+      var g = groups(), notes = g.here.concat(g.general, g.other), done = notes.filter(function (n) { return st.data.done[n.id]; }).length;
+      $('progTxt').textContent = done === notes.length ? t('progressDone', { n: notes.length }) : t('progress', { d: done, n: notes.length });
+      $('progBar').style.width = (notes.length ? Math.round(done / notes.length * 100) : 0) + '%';
+      var seqName = st.ctx && st.ctx.seq ? st.ctx.seq.name : '';
+      $('groups').innerHTML = section(nums().length ? t('gHere') + ' ' + seqName : t('gHereNone'), g.here) + section(t('gGeneral'), g.general) + section(t('gOther'), g.other) + section(t('gLinks'), g.links);
+      var m = markable();
+      $('markTxt').textContent = m.length ? t('mark', { n: m.length }) : t('markNone');
+      $('markBtn').disabled = st.busy || !m.length || !(st.ctx && st.ctx.seq); $('markBtn').classList.toggle('busy', st.busy);
+      $('unmarkBtn').textContent = t('unmark'); $('unmarkBtn').hidden = !(st.ctx && st.ctx.seq && st.ctx.seq.markers); $('unmarkBtn').disabled = st.busy;
+      $('markHint').textContent = t('markHint');
+    }
+    paintCtx();
+  }
+  function paintCtx() {
+    var c = st.ctx && st.ctx.seq;
+    $('dot').className = 'dot' + (c ? '' : ' off');
+    $('seqName').textContent = c ? c.name : t('seqNone');
+    $('seqMeta').textContent = c ? K.clock(c.dur) : '';
+  }
+
+  // ---------------------------------------------------------------- Premiere
+  function refreshCtx() {
+    return B.call('cnt_context').then(function (r) {
+      if (!r.ok && r.code === 'EVAL') return B.ensureHost().then(function () { return B.call('cnt_context'); });
+      return r;
+    }).then(function (r) {
+      var c = r && r.ok ? r : null, key = keyOf(c && c.project), same = st.ctx && c && st.ctx.seq && c.seq && st.ctx.seq.id === c.seq.id && st.ctx.seq.markers === c.seq.markers && st.ctx.seq.dur === c.seq.dur;
+      st.ctx = c;
+      if (key !== st.key || !st.data) { st.key = key; st.data = load(key); st.adding = false; render(); }
+      else if (!same) render(); else paintCtx();
+    });
+  }
+  /** Markers again when they are there (a tick turns its marker green). */
+  function remark(quiet) {
+    if (!st.ctx || !st.ctx.seq) return Promise.resolve();
+    st.busy = true; render();
+    var items = markable(), seq = st.ctx.seq;
+    return host('cnt_markers', { seqId: seq.id, items: items }).then(function (r) { if (!quiet) K.note(t('marked', { n: r.made, seq: seq.name })); }, function (e) { K.note(errText(e)); })
+      .then(function () { st.busy = false; return refreshCtx(); }).then(render);
+  }
+
+  doc.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-tick],[data-del],[data-jump],[data-clip],[data-url]');
+    if (!el || st.busy) return;
+    if (el.hasAttribute('data-tick')) {
+      var id = el.getAttribute('data-tick');
+      if (st.data.done[id]) delete st.data.done[id]; else st.data.done[id] = Date.now();
+      save(); render();
+      if (st.ctx && st.ctx.seq && st.ctx.seq.markers) remark(true);
+    } else if (el.hasAttribute('data-del')) { st.data.removed[el.getAttribute('data-del')] = Date.now(); save(); render(); }
+    else if (el.hasAttribute('data-jump')) { B.call('cnt_jump', { seqId: st.ctx && st.ctx.seq && st.ctx.seq.id, s: Number(el.getAttribute('data-jump')) }).then(function (r) { if (!r.ok) K.note(errText(r)); }); }
+    else if (el.hasAttribute('data-clip')) {
+      var n = Number(el.getAttribute('data-clip')), hit = (st.ctx && st.ctx.seqs || []).filter(function (s) { return P.seqNumbers(s.name).indexOf(n) >= 0; });
+      hit.sort(function (a, b) { return (a.name === String(n) ? 0 : 1) - (b.name === String(n) ? 0 : 1); });
+      if (!hit.length) { K.note(t('noSeqFor', { n: n })); return; }
+      host('cnt_open', { seqId: hit[0].id }).then(refreshCtx, function (er) { K.note(errText(er)); });
+    } else if (el.hasAttribute('data-url')) {
+      e.preventDefault();
+      try { if (root.cep && root.cep.util) root.cep.util.openURLInDefaultBrowser(el.getAttribute('data-url')); } catch (er2) { /* */ }
+    }
+  });
+  $('makeBtn').addEventListener('click', function () {
+    var list = P.parse($('msg').value);
+    if (!list.length) { K.note(t('none')); $('msg').focus(); return; }
+    var have = {}; st.data.items.forEach(function (n) { have[n.id] = true; });
+    var fresh = list.filter(function (n) { return !have[n.id]; });
+    fresh.forEach(function (n) { n.at = Date.now(); delete st.data.removed[n.id]; });
+    list.forEach(function (n) { delete st.data.removed[n.id]; });
+    st.data.items = st.data.items.concat(fresh); st.adding = false; $('msg').value = '';
+    save(); render(); K.note(t('made', { n: list.length }));
+  });
+  $('cancelBtn').addEventListener('click', function () { st.adding = false; render(); });
+  $('newBtn').addEventListener('click', function () { st.adding = true; render(); $('msg').focus(); });
+  function addOwn() {
+    var v = $('ownIn').value.trim(); if (!v) return;
+    var n = P.parse(v)[0]; if (!n) return;
+    if (!n.refs.length) { n.refs = nums().slice(0, 1); n.id = P.hash(n.refs.join(',') + '|' + n.text); }
+    n.own = true; n.at = Date.now();
+    if (!st.data.items.some(function (x) { return x.id === n.id; })) st.data.items.push(n);
+    delete st.data.removed[n.id];
+    $('ownIn').value = ''; save(); render();
+  }
+  $('ownBtn').addEventListener('click', addOwn);
+  $('ownIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addOwn(); } });
+  $('clearBtn').addEventListener('click', function () {
+    K.ask(t('clearQ'), t('clearYes'), t('cancel'), true).then(function (yes) { if (!yes) return; st.data = { items: [], done: {}, removed: {} }; save(); render(); });
+  });
+  $('markBtn').addEventListener('click', function () { remark(false); });
+  $('unmarkBtn').addEventListener('click', function () {
+    st.busy = true; render();
+    host('cnt_clearMarkers', { seqId: st.ctx.seq.id }).then(function () { K.note(t('unmarked')); }, function (e) { K.note(errText(e)); })
+      .then(function () { st.busy = false; return refreshCtx(); }).then(render);
+  });
+  $('refreshBtn').addEventListener('click', function () { refreshCtx(); });
+
+  K.bar('Creative', 'Notes', 'title', render);
+  st.key = keyOf(''); st.data = load(st.key); render();
+  B.ensureHost().then(refreshCtx);
+  setInterval(function () { if (!doc.hidden && !st.busy) refreshCtx(); }, 2500);
+  root.CN.app = { render: render, refresh: refreshCtx, state: function () { return st; } };
+})(window);

@@ -1,0 +1,377 @@
+/*
+ * Creative Tools — client profile, Premiere side (ExtendScript, ES3).
+ *   cli_context            the active sequence
+ *   cli_placeLogo(args)    the client's logo on its own top track over the whole sequence, where it sat last time
+ *   cli_readLogo(args)     where the logo on the sequence sits now (to remember it)
+ *   cli_removeLogo(args)   takes the logo off
+ *   cli_placeEnd(args)     the end card after the sequence's last clip, on V1 (and its sound on A1)
+ *   cli_removeEnd(args)    takes the end card off
+ * Our clips are known by their names: "LOGO · <client>" and "END · <client>".
+ */
+var CLI_TPS = 254016000000;
+
+function cli__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i); code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) { var h = code.toString(16); while (h.length < 4) h = '0' + h; out += '\\u' + h; }
+        else out += c;
+    }
+    return out;
+}
+function cli__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + cli__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(cli__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) { if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + cli__esc(k) + '":' + cli__str(v[k])); }
+    return '{' + parts.join(',') + '}';
+}
+function cli__ok(o) { o = o || {}; o.ok = true; return cli__str(o); }
+function cli__fail(code, msg) { return cli__str({ ok: false, code: code, msg: String(msg && msg.message ? msg.message : msg || '') }); }
+
+function cli__ticks(t) {
+    if (t === null || t === undefined) return 0;
+    if (typeof t === 'number') return t;
+    if (typeof t === 'string') return parseFloat(t);
+    if (t.ticks !== undefined) return parseFloat(t.ticks);
+    if (t.seconds !== undefined) return parseFloat(t.seconds) * CLI_TPS;
+    return 0;
+}
+function cli__time(ticks) { var t = new Time(); t.ticks = String(Math.round(ticks)); return t; }
+function cli__secTime(sec) { var t = new Time(); t.seconds = sec; return t; }
+function cli__qe() { try { app.enableQE(); } catch (e) { return null; } try { return qe; } catch (e2) { return null; } }
+function cli__norm(p) { return String(p || '').replace(/\\/g, '/').toLowerCase(); }
+
+function cli__seq(seqId) {
+    if (!app.project) return null;
+    var seq = app.project.activeSequence;
+    if (seqId && (!seq || String(seq.sequenceID) !== String(seqId))) {
+        try { app.project.openSequence(String(seqId)); } catch (e) { /* */ }
+        seq = app.project.activeSequence;
+        if (!seq || String(seq.sequenceID) !== String(seqId)) return null;
+    }
+    return seq;
+}
+/** Items are normally zero-based; a sequence with a start timecode may report them absolute. */
+function cli__base(seq) {
+    var zp = cli__ticks(seq.zeroPoint), end = cli__ticks(seq.end), i, n, e, maxEnd = 0;
+    if (!(zp > 0)) return 0;
+    for (i = 0; i < seq.videoTracks.numTracks; i++) { n = seq.videoTracks[i].clips.numItems; if (n > 0) { e = cli__ticks(seq.videoTracks[i].clips[n - 1].end); if (e > maxEnd) maxEnd = e; } }
+    for (i = 0; i < seq.audioTracks.numTracks; i++) { n = seq.audioTracks[i].clips.numItems; if (n > 0) { e = cli__ticks(seq.audioTracks[i].clips[n - 1].end); if (e > maxEnd) maxEnd = e; } }
+    return (maxEnd > end - zp + parseFloat(seq.timebase)) ? zp : 0;
+}
+function cli__dur(seq) { return Math.max(0, cli__ticks(seq.end) - cli__ticks(seq.zeroPoint)); }
+function cli__isLocked(kind, index) {
+    try {
+        var q = cli__qe(); if (!q) return false;
+        var qs = q.project.getActiveSequence(); if (!qs) return false;
+        var qt = kind === 'a' ? qs.getAudioTrackAt(index) : qs.getVideoTrackAt(index);
+        if (qt && typeof qt.isLocked === 'function') return !!qt.isLocked();
+    } catch (e) { /* */ }
+    return false;
+}
+function cli__starts(s, pre) { return String(s || '').substring(0, pre.length) === pre; }
+
+/* ------------------------------------------------------------------ project items */
+function cli__isBin(item) { try { return item.type === 2 || (typeof ProjectItemType !== 'undefined' && item.type === ProjectItemType.BIN); } catch (e) { return false; } }
+function cli__findBin(parent, name) { var kids = parent.children, i; for (i = 0; i < kids.numItems; i++) if (cli__isBin(kids[i]) && String(kids[i].name) === name) return kids[i]; return null; }
+function cli__bin(name) {
+    var root = app.project.rootItem, b = cli__findBin(root, name);
+    if (!b) { try { root.createBin(name); } catch (e) { /* read-only */ } b = cli__findBin(root, name); }
+    return b || root;
+}
+function cli__findByPath(bin, want, depth) {
+    var kids = bin.children, i, it, mp, hit;
+    if (depth > 6) return null;
+    for (i = 0; i < kids.numItems; i++) {
+        it = kids[i];
+        if (cli__isBin(it)) { hit = cli__findByPath(it, want, depth + 1); if (hit) return hit; continue; }
+        mp = ''; try { mp = it.getMediaPath(); } catch (e) { mp = ''; }
+        if (mp && cli__norm(mp) === want) return it;
+    }
+    return null;
+}
+function cli__import(path, bin) {
+    var f = new File(path);
+    if (!f.exists) return null;
+    var want = cli__norm(f.fsName), it = cli__findByPath(app.project.rootItem, want, 0);
+    if (it) return it;
+    try { app.project.importFiles([f.fsName], true, bin, false); } catch (e) { return null; }
+    return cli__findByPath(bin, want, 0) || cli__findByPath(app.project.rootItem, want, 0);
+}
+
+/* ------------------------------------------------------------------ tracks and placing */
+function cli__counts(seq) { var out = [], i; for (i = 0; i < seq.videoTracks.numTracks; i++) out.push(seq.videoTracks[i].clips.numItems); return out; }
+/** One new empty video track on top (QE). → its index, or -1. */
+function cli__addTrack(seqId) {
+    var seq = cli__seq(seqId), q = cli__qe();
+    if (!seq || !q) return -1;
+    var before = cli__counts(seq), qs = null, j, k, okj;
+    try { qs = q.project.getActiveSequence(); } catch (e0) { qs = null; }
+    if (!qs) return -1;
+    try { qs.addTracks(1, before.length, 0); } catch (e1) { return -1; }
+    seq = cli__seq(seqId);
+    var after = cli__counts(seq);
+    if (after.length !== before.length + 1) return -1;
+    for (j = after.length - 1; j >= 0; j--) {
+        if (after[j] !== 0) continue;
+        okj = true;
+        for (k = 0; k < before.length; k++) if (after[k < j ? k : k + 1] !== before[k]) { okj = false; break; }
+        if (okj) return j;
+    }
+    return -1;
+}
+function cli__free(track, t0, t1) { var j, c; for (j = 0; j < track.clips.numItems; j++) { c = track.clips[j]; if (cli__ticks(c.start) < t1 && cli__ticks(c.end) > t0) return false; } return true; }
+function cli__freeTrack(seq, t0, t1) { var i; for (i = seq.videoTracks.numTracks - 1; i >= 0; i--) if (cli__free(seq.videoTracks[i], t0, t1) && !cli__isLocked('v', i)) return i; return -1; }
+
+var CLI__IO = [
+    function (item, inS, outS) { item.setInPoint(inS, 4); item.setOutPoint(outS, 4); },
+    function (item, inS, outS) { item.setInPoint(cli__secTime(inS), 4); item.setOutPoint(cli__secTime(outS), 4); },
+    function (item, inS, outS) { item.setInPoint(String(Math.round(inS * CLI_TPS)), 4); item.setOutPoint(String(Math.round(outS * CLI_TPS)), 4); }
+];
+var CLI__OW = [
+    function (track, item, sec, ticks) { track.overwriteClip(item, sec); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, String(Math.round(ticks))); },
+    function (track, item, sec, ticks) { track.overwriteClip(item, cli__time(ticks)); }
+];
+var CLI__END = [
+    function (clip, ticks) { clip.end = cli__time(ticks); },
+    function (clip, ticks) { clip.end = ticks / CLI_TPS; },
+    function (clip, ticks) { clip.end = String(Math.round(ticks)); }
+];
+function cli__clipAt(track, ticks, tol) { var clips = track.clips, i; for (i = clips.numItems - 1; i >= 0; i--) if (Math.abs(cli__ticks(clips[i].start) - ticks) <= tol) return clips[i]; return null; }
+function cli__put(seq, st, ticks) {
+    var order = st.ow >= 0 ? [st.ow] : [0, 1, 2], v, clip = null;
+    for (v = 0; v < order.length && !clip; v++) {
+        try { CLI__OW[order[v]](seq.videoTracks[st.ti], st.item, ticks / CLI_TPS, ticks); } catch (e) { continue; }
+        clip = cli__clipAt(seq.videoTracks[st.ti], ticks, st.ft * 0.5);
+        if (clip) st.ow = order[v];
+    }
+    return clip;
+}
+function cli__setIO(st, inS, outS) {
+    var item = st.item, order = st.io >= 0 ? [st.io] : [0, 1, 2], v, gi, go, tol = st.ft / CLI_TPS * 0.5;
+    for (v = 0; v < order.length; v++) {
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e0) { /* */ }
+        try { CLI__IO[order[v]](item, inS, outS); } catch (e) { continue; }
+        gi = null; go = null;
+        try { gi = cli__ticks(item.getInPoint(4)) / CLI_TPS; } catch (e1) { try { gi = cli__ticks(item.getInPoint()) / CLI_TPS; } catch (e2) { gi = null; } }
+        try { go = cli__ticks(item.getOutPoint(4)) / CLI_TPS; } catch (e3) { try { go = cli__ticks(item.getOutPoint()) / CLI_TPS; } catch (e4) { go = null; } }
+        if ((gi === null || Math.abs(gi - inS) <= tol) && (go === null || Math.abs(go - outS) <= tol)) { st.io = order[v]; return true; }
+    }
+    return false;
+}
+function cli__setEnd(st, clip, ticks) {
+    var order = st.end >= 0 ? [st.end] : [0, 1, 2], v;
+    for (v = 0; v < order.length; v++) {
+        try { CLI__END[order[v]](clip, ticks); } catch (e) { continue; }
+        if (Math.abs(cli__ticks(clip.end) - ticks) <= st.ft * 0.5) { st.end = order[v]; return true; }
+    }
+    return false;
+}
+
+/** Our clips on the sequence: [{kind, t, clip, s, e}] named with prefix ("LOGO · " / "END · "). */
+function cli__ours(seq, prefix, audio) {
+    var out = [], t, k, clips, n = audio ? seq.audioTracks.numTracks : seq.videoTracks.numTracks, tr;
+    for (t = 0; t < n; t++) {
+        tr = audio ? seq.audioTracks[t] : seq.videoTracks[t];
+        clips = tr.clips;
+        for (k = 0; k < clips.numItems; k++) {
+            var nm = ''; try { nm = String(clips[k].name); } catch (e) { nm = ''; }
+            if (cli__starts(nm, prefix)) out.push({ t: t, clip: clips[k], s: cli__ticks(clips[k].start), e: cli__ticks(clips[k].end) });
+        }
+    }
+    return out;
+}
+function cli__removeAll(list) {
+    var i, n = 0;
+    for (i = list.length - 1; i >= 0; i--) { try { list[i].clip.remove(false, false); n++; } catch (e) { /* locked */ } }
+    return n;
+}
+function cli__name(clip, name) { try { clip.name = String(name); } catch (e) { /* read-only in this version */ } }
+
+/* ------------------------------------------------------------------ Motion / Opacity */
+function cli__prop(clip, comp, prop) {
+    var c, i, j, cs, ps;
+    try { cs = clip.components; } catch (e) { return null; }
+    for (i = 0; i < cs.numItems; i++) {
+        c = cs[i];
+        var dn = String(c.displayName || ''), mn = String(c.matchName || '');
+        if (dn !== comp && String(mn).indexOf(comp === 'Motion' ? 'ADBE Motion' : 'ADBE Opacity') < 0) continue;
+        ps = c.properties;
+        for (j = 0; j < ps.numItems; j++) if (String(ps[j].displayName) === prop) return ps[j];
+    }
+    return null;
+}
+function cli__get(p) { try { return p.getValue(); } catch (e) { return null; } }
+function cli__num(v) { return typeof v === 'number' && isFinite(v) ? v : null; }
+/** Position as two numbers (some versions give an array, some an object). */
+function cli__pair(v) {
+    if (!v) return null;
+    if (v.length === 2 && isFinite(v[0]) && isFinite(v[1])) return [Number(v[0]), Number(v[1])];
+    if (v.x !== undefined && v.y !== undefined) return [Number(v.x), Number(v.y)];
+    return null;
+}
+function cli__where(clip) {
+    var p = cli__prop(clip, 'Motion', 'Position'), s = cli__prop(clip, 'Motion', 'Scale'), o = cli__prop(clip, 'Opacity', 'Opacity');
+    return { pos: p ? cli__pair(cli__get(p)) : null, scale: s ? cli__num(cli__get(s)) : null, opacity: o ? cli__num(cli__get(o)) : null };
+}
+/** Puts a remembered place back. Pixel positions (old versions) follow a change of frame size; 0–1 positions need nothing. */
+function cli__setWhere(clip, place, w, h) {
+    var done = 0, p, s, o, pos;
+    if (!place) return 0;
+    if (place.pos) {
+        pos = [place.pos[0], place.pos[1]];
+        if ((Math.abs(pos[0]) > 4 || Math.abs(pos[1]) > 4) && place.w > 0 && place.h > 0 && w > 0 && h > 0) { pos[0] = pos[0] / place.w * w; pos[1] = pos[1] / place.h * h; }
+        p = cli__prop(clip, 'Motion', 'Position');
+        if (p) { try { p.setValue(pos, true); done++; } catch (e) { /* */ } }
+    }
+    if (place.scale !== null && place.scale !== undefined) { s = cli__prop(clip, 'Motion', 'Scale'); if (s) { try { s.setValue(place.scale, true); done++; } catch (e2) { /* */ } } }
+    if (place.opacity !== null && place.opacity !== undefined && place.opacity < 100) { o = cli__prop(clip, 'Opacity', 'Opacity'); if (o) { try { o.setValue(place.opacity, true); done++; } catch (e3) { /* */ } } }
+    return done;
+}
+
+/* ------------------------------------------------------------------ the calls */
+function cli_ping() { try { return cli__ok({ app: String(app.version), hasProject: !!app.project }); } catch (e) { return cli__fail('PING', e); } }
+
+function cli__info(seq) {
+    return { id: String(seq.sequenceID), name: String(seq.name), width: Number(seq.frameSizeHorizontal) || 0, height: Number(seq.frameSizeVertical) || 0,
+        fps: CLI_TPS / parseFloat(seq.timebase), dur: cli__dur(seq) / CLI_TPS };
+}
+function cli_context() {
+    try {
+        if (!app.project) return cli__fail('NO_PROJECT', 'No project open');
+        var seq = app.project.activeSequence;
+        if (!seq) return cli__fail('NO_SEQUENCE', 'No active sequence');
+        var logo = cli__ours(seq, 'LOGO · ', false), end = cli__ours(seq, 'END · ', false);
+        return cli__ok({ seq: cli__info(seq), logo: logo.length, end: end.length });
+    } catch (e) { return cli__fail('CONTEXT', e); }
+}
+
+/** args: {seqId, path, client, place, bin} → {track, clips, placed} */
+function cli_placeLogo(args) {
+    try {
+        var seq = cli__seq(args.seqId);
+        if (!seq) return cli__fail('NO_SEQUENCE', 'Sequence not active');
+        var ft = parseFloat(seq.timebase), base = cli__base(seq), name = 'LOGO · ' + args.client;
+        var old = cli__ours(seq, 'LOGO · ', false), keep = old.length ? old[0].t : -1;
+        cli__removeAll(old);
+        seq = cli__seq(args.seqId);
+        if (cli__ours(seq, 'LOGO · ', false).length) return cli__fail('LOCKED', 'The old logo is on a locked track');
+        var dur = cli__dur(seq), t0 = base, t1 = base + dur;
+        if (dur < ft) return cli__fail('EMPTY', 'The sequence is empty');
+        var ti = -1;
+        if (keep >= 0 && keep < seq.videoTracks.numTracks && cli__free(seq.videoTracks[keep], t0, t1) && !cli__isLocked('v', keep)) ti = keep;
+        if (ti < 0) { ti = cli__addTrack(args.seqId); seq = cli__seq(args.seqId); }
+        if (ti < 0) ti = cli__freeTrack(seq, t0, t1);
+        if (ti < 0) return cli__fail('NO_TRACK', 'No free video track');
+        var item = cli__import(args.path, cli__bin(args.bin || 'Client files'));
+        if (!item) return cli__fail('IMPORT_FAILED', 'Premiere could not import the logo');
+        var st = { item: item, ti: ti, ft: ft, io: -1, ow: -1, end: -1 }, clips = [];
+        cli__setIO(st, 0, dur / CLI_TPS);
+        var clip = cli__put(seq, st, t0);
+        if (!clip) { try { item.clearInPoint(); item.clearOutPoint(); } catch (e3) { /* */ } return cli__fail('PLACE_FAILED', 'Premiere did not place the logo'); }
+        clips.push(clip);
+        if (Math.abs(cli__ticks(clip.end) - t1) > ft * 0.5 && !cli__setEnd(st, clip, t1)) {
+            if (cli__ticks(clip.end) > t1 + ft * 0.5) { try { clip.remove(false, false); } catch (e6) { /* */ } try { item.clearInPoint(); item.clearOutPoint(); } catch (e7) { /* */ } return cli__fail('TOO_LONG', 'The logo would make the sequence longer'); }
+            var guard = 0;
+            while (cli__ticks(clips[clips.length - 1].end) < t1 - ft * 0.5 && guard++ < 400) {
+                var at = cli__ticks(clips[clips.length - 1].end), len = cli__ticks(clips[0].end) - cli__ticks(clips[0].start);
+                if (len <= 0) break;
+                if (at + len > t1 + ft * 0.5) cli__setIO(st, 0, (t1 - at) / CLI_TPS);
+                var c2 = cli__put(seq, st, at);
+                if (!c2) break;
+                if (cli__ticks(c2.end) > t1 + ft * 0.5 && !cli__setEnd(st, c2, t1)) { try { c2.remove(false, false); } catch (e4) { /* */ } break; }
+                clips.push(c2);
+            }
+        }
+        try { item.clearInPoint(); item.clearOutPoint(); } catch (e5) { /* */ }
+        var w = Number(seq.frameSizeHorizontal) || 0, h = Number(seq.frameSizeVertical) || 0, placed = 0, i;
+        var covered = 0;
+        for (i = 0; i < clips.length; i++) {
+            cli__name(clips[i], name); placed = Math.max(placed, cli__setWhere(clips[i], args.place, w, h));
+            covered += Math.min(cli__ticks(clips[i].end), t1) - Math.max(cli__ticks(clips[i].start), t0);
+        }
+        return cli__ok({ track: ti, clips: clips.length, placed: placed, covered: covered >= dur - ft, longer: cli__dur(seq) > dur + ft * 0.5 });
+    } catch (e) { return cli__fail('PLACE', e); }
+}
+
+/** Where our logo sits now. → {found, pos, scale, opacity, w, h} */
+function cli_readLogo(args) {
+    try {
+        var seq = cli__seq(args && args.seqId);
+        if (!seq) return cli__fail('NO_SEQUENCE', 'Sequence not active');
+        var g = cli__ours(seq, 'LOGO · ', false);
+        if (!g.length) return cli__ok({ found: false });
+        var wh = cli__where(g[0].clip);
+        return cli__ok({ found: true, pos: wh.pos, scale: wh.scale, opacity: wh.opacity, w: Number(seq.frameSizeHorizontal) || 0, h: Number(seq.frameSizeVertical) || 0 });
+    } catch (e) { return cli__fail('READ', e); }
+}
+
+function cli_removeLogo(args) {
+    try {
+        var seq = cli__seq(args && args.seqId);
+        if (!seq) return cli__fail('NO_SEQUENCE', 'Sequence not active');
+        var n = cli__removeAll(cli__ours(seq, 'LOGO · ', false));
+        seq = cli__seq(args && args.seqId);
+        return cli__ours(seq, 'LOGO · ', false).length ? cli__fail('LOCKED', 'The logo is on a locked track') : cli__ok({ removed: n });
+    } catch (e) { return cli__fail('REMOVE', e); }
+}
+
+/** args: {seqId, path, client, still (seconds for a picture), bin} → {s, e, audio} (seconds) */
+function cli_placeEnd(args) {
+    try {
+        var seq = cli__seq(args.seqId);
+        if (!seq) return cli__fail('NO_SEQUENCE', 'Sequence not active');
+        var name = 'END · ' + args.client, ft = parseFloat(seq.timebase);
+        cli__removeAll(cli__ours(seq, 'END · ', false));
+        cli__removeAll(cli__ours(seq, 'END · ', true));
+        seq = cli__seq(args.seqId);
+        if (cli__ours(seq, 'END · ', false).length) return cli__fail('LOCKED', 'The old end card is on a locked track');
+        if (cli__isLocked('v', 0)) return cli__fail('LOCKED', 'V1 is locked');
+        var base = cli__base(seq), at = base + cli__dur(seq);
+        var item = cli__import(args.path, cli__bin(args.bin || 'Client files'));
+        if (!item) return cli__fail('IMPORT_FAILED', 'Premiere could not import the end card');
+        var st = { item: item, ti: 0, ft: ft, io: -1, ow: -1, end: -1 };
+        var still = /\.(png|jpe?g|psd|tiff?)$/i.test(String(args.path));
+        if (still) cli__setIO(st, 0, args.still > 0 ? args.still : 3);
+        else { try { item.clearInPoint(); item.clearOutPoint(); } catch (e0) { /* */ } }
+        var clip = cli__put(seq, st, at);
+        if (still) { try { item.clearInPoint(); item.clearOutPoint(); } catch (e1) { /* */ } }
+        if (!clip) return cli__fail('PLACE_FAILED', 'Premiere did not place the end card');
+        cli__name(clip, name);
+        var s = cli__ticks(clip.start), e = cli__ticks(clip.end), audio = 0, j, k, a;
+        seq = cli__seq(args.seqId);
+        for (j = 0; j < seq.audioTracks.numTracks; j++) {
+            for (k = 0; k < seq.audioTracks[j].clips.numItems; k++) {
+                a = seq.audioTracks[j].clips[k];
+                if (Math.abs(cli__ticks(a.start) - s) <= ft * 0.5 && a.projectItem && item.nodeId !== undefined && String(a.projectItem.nodeId) === String(item.nodeId)) { cli__name(a, name); audio++; }
+            }
+        }
+        return cli__ok({ s: (s - base) / CLI_TPS, e: (e - base) / CLI_TPS, audio: audio, still: still });
+    } catch (e) { return cli__fail('PLACE', e); }
+}
+
+function cli_removeEnd(args) {
+    try {
+        var seq = cli__seq(args && args.seqId);
+        if (!seq) return cli__fail('NO_SEQUENCE', 'Sequence not active');
+        var n = cli__removeAll(cli__ours(seq, 'END · ', false)) + cli__removeAll(cli__ours(seq, 'END · ', true));
+        seq = cli__seq(args && args.seqId);
+        return cli__ours(seq, 'END · ', false).length ? cli__fail('LOCKED', 'The end card is on a locked track') : cli__ok({ removed: n });
+    } catch (e) { return cli__fail('REMOVE', e); }
+}

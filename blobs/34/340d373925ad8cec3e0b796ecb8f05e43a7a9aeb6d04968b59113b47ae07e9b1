@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="client">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>Clients</title>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="../../shared/kit.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" id="mark"></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <span class="dot off" id="dot"></span><span class="nm" id="seqName" dir="auto"></span><span class="meta" id="seqMeta"></span>
+      <button class="ct-ibtn sm" id="refreshBtn" type="button"></button>
+    </div>
+
+    <main class="scroll" id="scroll">
+      <section id="scrList">
+        <p class="kt-lead" id="listLead"></p>
+        <ul class="clients" id="clients"></ul>
+        <div class="newrow" id="newRow" hidden>
+          <input class="kt-in" id="newName" type="text" maxlength="80" autocomplete="off">
+          <button class="kt-act sm" id="newOk" type="button"></button>
+          <button class="kt-act sm" id="newNo" type="button"></button>
+        </div>
+        <div class="kt-acts">
+          <button class="kt-act" id="addBtn" type="button"></button>
+          <button class="kt-act" id="importBtn" type="button"></button>
+        </div>
+      </section>
+
+      <section id="scrEdit" hidden>
+        <div class="edhead">
+          <button class="kt-act sm back" id="backBtn" type="button"></button>
+          <span class="ct-sp"></span>
+          <button class="kt-act sm" id="useBtn" type="button"></button>
+        </div>
+        <label class="kt-field"><span id="lName"></span><input class="kt-in" id="name" type="text" maxlength="80" autocomplete="off" dir="auto"></label>
+        <div id="edBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="../../shared/kit.js"></script>
+  <script src="../../shared/clients.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
