@@ -1,15 +1,15 @@
 {
- "version": "1.7.0",
+ "version": "1.7.1",
  "date": "2026-12-27",
  "notes": {
-  "ar": "جديد: ملفات العملاء — اختر العميل مرة من الشاشة الرئيسية وكل الأدوات تاخذ إعداداته (ستايل الكابشن، اللت، المنصة، اللوقو وكرت النهاية، والكلمات بإملائها الصحيح). وقسم «قبل التسليم» فيه ثلاث أدوات: CreativeNotes (الصق ملاحظات العميل زي ما هي وتصير قائمة تشيك مع ماركرز على التايم لاين)، CreativeCheck (فحص بضغطة قبل التصدير: دليل الأمان الظاهر، الملفات الناقصة، الفراغات السوداء، مستوى الصوت، والإملاء)، وCreativeClean (يرتّب المشروع قبل التسليم في مجلدات، ويرجع كل شي بضغطة تراجع).",
-  "en": "New: client profiles — pick the client once on the home screen and every tool uses its settings (caption style, LUT, platform, logo and end card, words spelled exactly). And a \"Before delivery\" group with three tools: CreativeNotes (paste the client's notes as they are: a checklist with markers on the timeline), CreativeCheck (one press before export: a visible safe-zone guide, missing media, black gaps, loudness, spelling) and CreativeClean (tidies the project into bins before handover, and puts everything back with one undo)."
+  "ar": "CreativeClean: خيار جديد جنب «رتّب حسب النوع» — «المشروع كله»: كل عنصر في المشروع يروح لفولدر نوعه (Sequences، Footage، Audio، Images، Graphics) وفولدراتك تنحط جواه بنفس أسمائها، مثل Footage › Day 1. يوريك شكل المشروع قبل ما يرتّب، وزر التراجع يرجّع كل شي. الترتيب العادي (اللي برّا الفولدرات بس) يبقى هو الأساسي.",
+  "en": "CreativeClean: a new choice beside \"Sort by kind\" — \"The whole project\": every item goes to the bin for its kind (Sequences, Footage, Audio, Images, Graphics) with your bins kept inside it by name, like Footage › Day 1. It shows how the project will look before it moves anything, and Undo puts it all back. The usual way (only what is outside bins) stays the default."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "2019b47ab36204be048f3041b17667e01534c2c2132a10c31188bd092c42a4a4",
+   "h": "2ec24c9d968c285af5270b9dc15ad58fb979bf112c419916267717e98f146c83",
    "s": 2662
   },
   {
@@ -139,7 +139,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "631dc89fdc5708d1c16843573fd6860357c7500568acfbaf8a498e9f80428611",
+   "h": "c9dff9ebb772d8007bd4204a252abb7cab82b8f1df575b8af93130aa483b8a0a",
    "s": 44
   },
   {
@@ -244,28 +244,28 @@
   },
   {
    "p": "tools/clean/index.html",
-   "h": "7f3f246ceea59e5158aaa5e9d56c265f4ff3a3d4c95c69beb5bdcad73f882164",
-   "s": 3438
+   "h": "030585be5c6b654c92b76666fb99e5c9716b8abaa2fd9270ce0c388c29dfbc1f",
+   "s": 3793
   },
   {
    "p": "tools/clean/css/app.css",
-   "h": "5dbc5c5478b1253ea67eafaa423f6680e357126854919c106217fb5622d88d3c",
-   "s": 1217
+   "h": "a48e8a4534962c41afa3167eb7d85a1fc5a6f539e4035c1f9b322823cd789502",
+   "s": 2125
   },
   {
    "p": "tools/clean/js/app.js",
-   "h": "67c3c0fb7e152d2caa1ea0fe91751ee017ea5dec441c16fe9bcfe4a672b52a3d",
-   "s": 13772
+   "h": "97ab84a83ec5606f1bce0075ba1fe0e77af3438be58df158cefcd1ab1adc9204",
+   "s": 16437
   },
   {
    "p": "tools/clean/js/plan.js",
-   "h": "0f1399ff900459bc83f43f648158a60be2fe5f29a999cdad568f79e45b3faab9",
-   "s": 5080
+   "h": "eae9488900098069e7f663442f6bc7693960261aa039017b703d2dffd1ba6b5c",
+   "s": 8314
   },
   {
    "p": "tools/clean/jsx/host.jsx",
-   "h": "a8d616f8ed3b8b992aaa1c6e0c50c17081c8d3d0421baf1957af8edd2d06f12a",
-   "s": 11738
+   "h": "66b09bdc4bf94f6563fe2299b6816ca3c38bfa4195819a4310a6da4baa136e46",
+   "s": 12411
   },
   {
    "p": "tools/client/index.html",

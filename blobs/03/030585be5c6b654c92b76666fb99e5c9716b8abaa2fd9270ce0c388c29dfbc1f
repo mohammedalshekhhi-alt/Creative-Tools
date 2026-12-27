@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="clean">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>CreativeClean</title>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="../../shared/kit.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" id="mark"></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <span class="dot off" id="dot"></span><span class="nm" id="projName" dir="auto"></span><span class="meta" id="projMeta"></span>
+      <button class="ct-ibtn sm" id="refreshBtn" type="button"></button>
+    </div>
+
+    <main class="scroll" id="scroll">
+      <p class="kt-lead" id="lead"></p>
+      <section id="sum" hidden>
+        <ul class="stats" id="stats"></ul>
+        <section class="kt-grp">
+          <h2 class="ct-gh" id="hDo"></h2>
+          <div class="kt-row"><span class="two"><span id="lSort"></span><span class="kt-sub" id="sSortSub"></span></span><button class="kt-sw" id="swSort" type="button" role="switch"></button></div>
+          <div class="kt-seg scope" id="scope" role="radiogroup"><button type="button" role="radio" id="scLoose"></button><button type="button" role="radio" id="scWhole"></button></div>
+          <div class="kt-row"><span class="two"><span id="lUnused"></span><span class="kt-sub" id="sUnusedSub"></span></span><button class="kt-sw" id="swUnused" type="button" role="switch"></button></div>
+          <div class="kt-row"><span class="two"><span id="lEmpty"></span><span class="kt-sub" id="sEmptySub"></span></span><button class="kt-sw" id="swEmpty" type="button" role="switch"></button></div>
+          <p class="kt-hint" id="safe"></p>
+        </section>
+        <section class="kt-grp" id="layGrp" hidden>
+          <h2 class="ct-gh" id="hLay"></h2>
+          <ul class="kt-list tree" id="layList"></ul>
+        </section>
+        <section class="kt-grp" id="offGrp" hidden>
+          <h2 class="ct-gh" id="hOff"></h2>
+          <ul class="kt-list" id="offList"></ul>
+          <div class="btns"><button class="kt-act sm" id="findBtn" type="button"></button></div>
+        </section>
+        <section class="kt-grp" id="unGrp" hidden>
+          <h2 class="ct-gh" id="hUn"></h2>
+          <ul class="kt-list names" id="unList"></ul>
+        </section>
+        <section class="kt-grp" id="dupGrp" hidden>
+          <h2 class="ct-gh" id="hDup"></h2>
+          <p class="kt-hint" id="dupHint"></p>
+          <ul class="kt-list names" id="dupList"></ul>
+        </section>
+      </section>
+    </main>
+
+    <footer class="kt-dock">
+      <p class="kt-hint" id="plan"></p>
+      <div class="kt-acts">
+        <button class="kt-go" id="goBtn" type="button"><span class="spin" aria-hidden="true"></span><span id="goTxt"></span></button>
+        <button class="kt-act" id="undoBtn" type="button" hidden></button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="../../shared/kit.js"></script>
+  <script src="js/plan.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

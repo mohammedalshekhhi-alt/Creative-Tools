@@ -1,0 +1,226 @@
+/*
+ * CreativeClean — Premiere side (ExtendScript, ES3). Tidies the project for handover; never deletes a file on disk,
+ * and every change can be undone.
+ *   ccl_scan                every project item: kind, where it is, used in a sequence or not, offline or not
+ *   ccl_apply(args)         moves items into bins (by kind, nested ones too; unused into one), removes empty bins → what to undo
+ *   ccl_undo(args)          puts every moved item back and brings back the removed bins
+ *   ccl_relink(args)        points missing media at the files found
+ */
+var CCL_VIDEO = ',mp4,mov,mxf,avi,mkv,m4v,mts,m2ts,r3d,braw,crm,mpg,mpeg,wmv,3gp,webm,dv,';
+var CCL_AUDIO = ',wav,mp3,aac,m4a,aif,aiff,flac,ogg,wma,';
+var CCL_IMAGE = ',png,jpg,jpeg,tif,tiff,psd,gif,bmp,heic,webp,exr,dpx,tga,ai,svg,eps,';
+
+function ccl__esc(s) {
+    var out = '', i, c, code;
+    s = String(s);
+    for (i = 0; i < s.length; i++) {
+        c = s.charAt(i); code = s.charCodeAt(i);
+        if (c === '"') out += '\\"';
+        else if (c === '\\') out += '\\\\';
+        else if (c === '\n') out += '\\n';
+        else if (c === '\r') out += '\\r';
+        else if (c === '\t') out += '\\t';
+        else if (code < 32 || code === 0x2028 || code === 0x2029) { var h = code.toString(16); while (h.length < 4) h = '0' + h; out += '\\u' + h; }
+        else out += c;
+    }
+    return out;
+}
+function ccl__str(v) {
+    var t = typeof v, i, parts, k;
+    if (v === null || v === undefined) return 'null';
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t === 'string') return '"' + ccl__esc(v) + '"';
+    if (Object.prototype.toString.call(v) === '[object Array]') {
+        parts = [];
+        for (i = 0; i < v.length; i++) parts.push(ccl__str(v[i]));
+        return '[' + parts.join(',') + ']';
+    }
+    parts = [];
+    for (k in v) { if (v.hasOwnProperty(k) && typeof v[k] !== 'function') parts.push('"' + ccl__esc(k) + '":' + ccl__str(v[k])); }
+    return '{' + parts.join(',') + '}';
+}
+function ccl__ok(o) { o = o || {}; o.ok = true; return ccl__str(o); }
+function ccl__fail(code, msg) { return ccl__str({ ok: false, code: code, msg: String(msg && msg.message ? msg.message : msg || '') }); }
+
+function ccl__isBin(it) { try { return it.type === 2 || (typeof ProjectItemType !== 'undefined' && it.type === ProjectItemType.BIN); } catch (e) { return false; } }
+function ccl__path(it) { try { return String(it.getMediaPath() || ''); } catch (e) { return ''; } }
+function ccl__ext(p) { var m = String(p).match(/\.([A-Za-z0-9]+)$/); return m ? m[1].toLowerCase() : ''; }
+function ccl__seqIds() {
+    var ids = {}, i;
+    try { for (i = 0; i < app.project.sequences.numSequences; i++) { var pi = app.project.sequences[i].projectItem; if (pi) ids[String(pi.nodeId)] = true; } } catch (e) { /* */ }
+    return ids;
+}
+/** nodeIds of every project item a sequence uses (clips, and sequences used inside others). */
+function ccl__used() {
+    var used = {}, i, t, k, seq, tr, it;
+    try {
+        for (i = 0; i < app.project.sequences.numSequences; i++) {
+            seq = app.project.sequences[i];
+            for (t = 0; t < seq.videoTracks.numTracks; t++) { tr = seq.videoTracks[t]; for (k = 0; k < tr.clips.numItems; k++) { it = tr.clips[k].projectItem; if (it) used[String(it.nodeId)] = true; } }
+            for (t = 0; t < seq.audioTracks.numTracks; t++) { tr = seq.audioTracks[t]; for (k = 0; k < tr.clips.numItems; k++) { it = tr.clips[k].projectItem; if (it) used[String(it.nodeId)] = true; } }
+        }
+    } catch (e) { /* */ }
+    return used;
+}
+function ccl__kind(it, seqs) {
+    if (ccl__isBin(it)) return 'bin';
+    var isSeq = false;
+    try { if (typeof it.isSequence === 'function') isSeq = !!it.isSequence(); } catch (e) { isSeq = false; }
+    if (isSeq || seqs[String(it.nodeId)]) return 'seq';
+    var p = ccl__path(it), x = ',' + ccl__ext(p) + ',';
+    if (!p) return 'graphic';
+    if (String(CCL_VIDEO).indexOf(x) >= 0) return 'video';
+    if (String(CCL_AUDIO).indexOf(x) >= 0) return 'audio';
+    if (String(CCL_IMAGE).indexOf(x) >= 0) return 'image';
+    return 'other';
+}
+function ccl__offline(it, p) {
+    var off = false;
+    try { if (typeof it.isOffline === 'function') off = !!it.isOffline(); } catch (e) { off = false; }
+    if (!off && p) { try { off = !(new File(p)).exists; } catch (e2) { off = false; } }
+    return off;
+}
+/** Every item under bin: [{it, parent, depth}] (bins too). */
+function ccl__walk(bin, depth, out) {
+    var kids, i;
+    if (depth > 30) return out;
+    try { kids = bin.children; } catch (e) { return out; }
+    if (!kids) return out;
+    for (i = 0; i < kids.numItems; i++) {
+        out.push({ it: kids[i], parent: bin, depth: depth });
+        if (ccl__isBin(kids[i])) ccl__walk(kids[i], depth + 1, out);
+    }
+    return out;
+}
+/** id → {it, parent} for the whole project, walked once (looking items up one by one is slow in big projects). */
+function ccl__map() {
+    var all = ccl__walk(app.project.rootItem, 0, []), m = {}, i;
+    m[String(app.project.rootItem.nodeId)] = { it: app.project.rootItem, parent: null };
+    for (i = 0; i < all.length; i++) m[String(all[i].it.nodeId)] = all[i];
+    return m;
+}
+function ccl__findBin(parent, name) { var kids = parent.children, i; for (i = 0; i < kids.numItems; i++) if (ccl__isBin(kids[i]) && String(kids[i].name) === name) return kids[i]; return null; }
+function ccl__bin(parent, name, made) {
+    var b = ccl__findBin(parent, name);
+    if (!b) { try { parent.createBin(name); } catch (e) { /* read-only */ } b = ccl__findBin(parent, name); if (b) made.push(String(b.nodeId)); }
+    return b;
+}
+/** The bin at parts under root (made where missing), each step looked up once per call through cache. */
+function ccl__binAt(root, parts, made, cache) {
+    var key = '', b = root, i;
+    for (i = 0; i < parts.length; i++) {
+        key += '\u0001' + String(parts[i]);
+        if (!cache[key]) cache[key] = ccl__bin(b, String(parts[i]), made);
+        b = cache[key];
+        if (!b) return null;
+    }
+    return b;
+}
+function ccl__count(bin) { try { return bin.children.numItems; } catch (e) { return 0; } }
+
+function ccl_ping() { try { return ccl__ok({ app: String(app.version), hasProject: !!app.project }); } catch (e) { return ccl__fail('PING', e); } }
+
+function ccl_scan() {
+    try {
+        if (!app.project) return ccl__fail('NO_PROJECT', 'No project open');
+        var seqs = ccl__seqIds(), used = ccl__used(), all = ccl__walk(app.project.rootItem, 0, []), out = [], i, x, p, k;
+        for (i = 0; i < all.length; i++) {
+            x = all[i]; k = ccl__kind(x.it, seqs); p = k === 'bin' || k === 'seq' ? '' : ccl__path(x.it);
+            out.push({ id: String(x.it.nodeId), name: String(x.it.name), kind: k, parent: String(x.parent.nodeId), depth: x.depth, path: p,
+                used: k === 'bin' ? false : !!used[String(x.it.nodeId)], offline: p ? ccl__offline(x.it, p) : false, n: k === 'bin' ? ccl__count(x.it) : 0 });
+        }
+        var pp = ''; try { pp = String(app.project.path || ''); } catch (e1) { pp = ''; }
+        return ccl__ok({ project: pp, root: String(app.project.rootItem.nodeId), items: out, sequences: app.project.sequences.numSequences });
+    } catch (e) { return ccl__fail('SCAN', e); }
+}
+
+/**
+ * args: {moves: [{id, to: binName, sub: [bin names inside it]}] (bins made where missing), emptyBins: true|false,
+ *        keep: [names of top-level bins never removed]}
+ * → {moved, made: [ids of bins made], removed: [{name, parent}], undo: {moves: [{id, from}], made, removed}}
+ */
+function ccl_apply(args) {
+    try {
+        if (!app.project) return ccl__fail('NO_PROJECT', 'No project open');
+        var root = app.project.rootItem, made = [], tried = [], back = [], moved = 0, failed = 0, i, x, b, targets = {}, map = ccl__map();
+        var moves = (args && args.moves) || [];
+        for (i = 0; i < moves.length; i++) {
+            x = map[String(moves[i].id)];
+            if (!x || !x.parent) { failed++; continue; }
+            b = ccl__binAt(root, [moves[i].to].concat(moves[i].sub || []), made, targets);
+            if (!b) { failed++; continue; }
+            if (String(x.parent.nodeId) === String(b.nodeId)) continue;
+            try { x.it.moveBin(b); } catch (e1) { failed++; continue; }
+            tried.push({ id: String(moves[i].id), from: String(x.parent.nodeId), to: String(b.nodeId) });
+        }
+        map = ccl__map();                                          // checked once, after all the moves
+        for (i = 0; i < tried.length; i++) {
+            x = map[tried[i].id];
+            if (x && x.parent && String(x.parent.nodeId) === tried[i].to) { back.push({ id: tried[i].id, from: tried[i].from }); moved++; } else failed++;
+        }
+        var removed = [], keep = {};
+        for (i = 0; args && args.keep && i < args.keep.length; i++) keep[args.keep[i]] = true;
+        if (args && args.emptyBins) {
+            var again = true, guard = 0;
+            while (again && guard++ < 20) {                       // a bin left empty by removing its empty bins goes too
+                again = false;
+                var all = ccl__walk(root, 0, []);
+                for (i = all.length - 1; i >= 0; i--) {
+                    x = all[i];
+                    if (!ccl__isBin(x.it) || ccl__count(x.it) > 0) continue;
+                    if (keep[String(x.it.name)] && String(x.parent.nodeId) === String(root.nodeId)) continue;   // ours, at the top
+                    var nm = String(x.it.name), par = String(x.parent.nodeId);
+                    try { x.it.deleteBin(); removed.push({ name: nm, parent: par, id: String(x.it.nodeId) }); again = true; } catch (e2) { /* */ }
+                }
+            }
+        }
+        return ccl__ok({ moved: moved, failed: failed, made: made, removed: removed, undo: { moves: back, made: made, removed: removed } });
+    } catch (e) { return ccl__fail('APPLY', e); }
+}
+
+/** args: the undo from ccl_apply. Bins come back first (their items return into them), then items, then our new bins go. */
+function ccl_undo(args) {
+    try {
+        if (!app.project) return ccl__fail('NO_PROJECT', 'No project open');
+        var root = app.project.rootItem, i, x, map = {}, back = 0, lost = 0, r, all = ccl__map();
+        var rem = (args && args.removed) || [];
+        for (i = rem.length - 1; i >= 0; i--) {                    // parents before children: they were removed children first
+            r = rem[i];
+            var parent = map[r.parent] || (all[String(r.parent)] || {}).it || root, nb = ccl__findBin(parent, r.name);
+            if (!nb) { try { parent.createBin(r.name); } catch (e0) { /* */ } nb = ccl__findBin(parent, r.name); }
+            if (nb) map[r.id] = nb;
+        }
+        var mv = (args && args.moves) || [];
+        for (i = mv.length - 1; i >= 0; i--) {
+            x = all[String(mv[i].id)];
+            if (!x) { lost++; continue; }
+            var to = map[mv[i].from] || (all[String(mv[i].from)] || {}).it || root;
+            if (x.parent && String(x.parent.nodeId) === String(to.nodeId)) { back++; continue; }
+            try { x.it.moveBin(to); back++; } catch (e1) { lost++; }
+        }
+        var made = (args && args.made) || [], gone = 0;
+        all = ccl__map();
+        for (i = made.length - 1; i >= 0; i--) {                     // inner bins before the bins they are in
+            x = all[String(made[i])];
+            if (x && ccl__isBin(x.it) && ccl__count(x.it) === 0) { try { x.it.deleteBin(); gone++; } catch (e2) { /* */ } }
+        }
+        return ccl__ok({ back: back, lost: lost, binsRemoved: gone });
+    } catch (e) { return ccl__fail('UNDO', e); }
+}
+
+/** args: {pairs: [{id, path}]} → {done, failed: [ids]} */
+function ccl_relink(args) {
+    try {
+        var pairs = (args && args.pairs) || [], done = 0, failed = [], i, x, okk, map = ccl__map();
+        for (i = 0; i < pairs.length; i++) {
+            x = map[String(pairs[i].id)]; okk = false;
+            if (x && (new File(pairs[i].path)).exists) {
+                try { okk = !!x.it.changeMediaPath(pairs[i].path, true); } catch (e1) { okk = false; }
+                if (okk) okk = !ccl__offline(x.it, ccl__path(x.it));
+            }
+            if (okk) done++; else failed.push(pairs[i].id);
+        }
+        return ccl__ok({ done: done, failed: failed });
+    } catch (e) { return ccl__fail('RELINK', e); }
+}
