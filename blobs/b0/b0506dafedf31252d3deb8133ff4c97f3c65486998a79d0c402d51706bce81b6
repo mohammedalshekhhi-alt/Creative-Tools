@@ -1,0 +1,309 @@
+/*
+ * Clients — one profile per client (fonts, colours, caption style, LUT, logo and where it sits, end card, platform,
+ * exact words). Pick the client once: CreativeSubs, CreativeLook, Safe zones and CreativeCheck use it.
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, CT = root.CT, C = root.CT_CLIENTS, F = C.files;
+  var S = {
+    ar: {
+      title: 'ملفات العملاء', lead: 'اختر العميل اللي تشتغل عليه، وكل الأدوات تاخذ إعداداته: ستايل الكابشن في CreativeSubs، واللت في CreativeLook، والمنصة في مناطق الأمان، والكلمات في CreativeCheck.',
+      none: 'بدون عميل', noneSub: 'الأدوات تشتغل بإعداداتها العادية', add: 'عميل جديد', import: 'استورد ملف عميل', newPh: 'اسم العميل', ok: 'تم', cancel: 'إلغاء',
+      back: 'كل العملاء', use: 'اختر هذا العميل', using: 'العميل المختار', name: 'الاسم',
+      platform: 'المنصة', platHint: 'مناطق الأمان تفتح عليها، وCreativeCheck يتأكد إن التسلسل طولي.', pNone: 'بدون',
+      reels: 'ريلز', tiktok: 'تيك توك', shorts: 'شورتس', snap: 'سناب',
+      fonts: 'الخطوط', fontsHint: 'أسماء خطوط هوية العميل، عشان أي مونتير يعرف وش يستخدم.', fontPh: 'اسم الخط', addBtn: 'أضف',
+      colors: 'الألوان', colorsHint: 'تطلع أول الألوان في CreativeSubs.',
+      subs: 'ستايل الكابشن', subsNone: 'ما انحفظ ستايل لهذا العميل.', subsHow: 'صمّم الستايل في CreativeSubs واضغط «احفظه للعميل». بعدها أي كابشن جديد يطلع فيه.', subsSaved: 'محفوظ من CreativeSubs {when}', subsFont: 'الخط: {f}',
+      openSubs: 'افتح CreativeSubs', clear: 'امسح',
+      lut: 'اللت (LUT)', lutHint: 'يطلع في CreativeLook جاهز تطبقه على الكلبات المحددة.', lutNone: 'ما فيه لت',
+      logo: 'اللوقو', logoNone: 'ما فيه لوقو', logoPlace: 'حطه على التسلسل', logoSave: 'احفظ مكانه الحالي', logoOff: 'شيله من التسلسل',
+      logoWhere: 'ينحط في نفس المكان اللي حفظته', logoCenter: 'ينحط في نص الشاشة. حرّكه لمكانه واضغط «احفظ مكانه الحالي».', logoHint: 'ينحط فوق كل التسلسل في تراك لحاله.',
+      end: 'كرت النهاية (End card)', endNone: 'ما فيه كرت نهاية', endPlace: 'حطه في آخر التسلسل', endOff: 'شيله من التسلسل', endHint: 'ينحط بعد آخر كلب على V1، والصورة تاخذ 3 ثواني.',
+      choose: 'اختر ملف', change: 'غيّر', remove: 'شيل', missing: 'الملف ما عاد موجود. اختره من جديد.',
+      words: 'كلمات تنكتب كذا بالضبط', wordsHint: 'كل كلمة في سطر: اسم العميل، العيادة، مصطلحات. CreativeCheck ينبهك لو انكتبت بشكل قريب منها.',
+      share: 'مشاركة', export: 'صدّر ملف العميل', exportHint: 'ملف واحد فيه كل شي، ترسله لأي مونتير يستورده عنده.', del: 'احذف العميل',
+      delQ: 'تحذف «{name}» وملفاته من هذا الجهاز؟ التسلسلات ما تتأثر.', delYes: 'احذف', replaceQ: 'فيه عميل بنفس الملف «{name}». تستبدله باللي في الملف؟', replaceYes: 'استبدل',
+      sum_subs: 'ستايل كابشن', sum_lut: 'LUT', sum_logo: 'لوقو', sum_end: 'كرت نهاية', sum_words: '{n} كلمة', sumEmpty: 'لسه فاضي',
+      saved: 'انحفظ.', chosen: 'صار «{name}» العميل المختار.', cleared: 'الأدوات رجعت لإعداداتها العادية.', placedLogo: 'اللوقو على التسلسل.', placedLogoWhere: 'اللوقو على التسلسل في مكانه المحفوظ.',
+      savedPlace: 'انحفظ مكان اللوقو. المرة الجاية ينحط هنا.', noLogoOnSeq: 'ما فيه لوقو هذا العميل على التسلسل. حطه أول وحرّكه.', placedEnd: 'كرت النهاية في آخر التسلسل ({at}).',
+      removed: 'انشال.', exported: 'انحفظ الملف.', exportedLeft: 'انحفظ الملف بدون: {what} (كبير).', imported: 'انضاف «{name}».', importedRep: 'تحدّث «{name}».',
+      seqNone: 'ما فيه تسلسل مفتوح', refresh: 'حدّث',
+      e_NO_HOST: 'افتح Creative Tools داخل بريمير.', e_NO_SEQUENCE: 'افتح التسلسل في التايملاين أول.', e_EMPTY: 'التسلسل فاضي.', e_LOCKED: 'التراك مقفول. افتح القفل وجرّب.',
+      e_NO_TRACK: 'ما فيه تراك فاضي.', e_IMPORT_FAILED: 'بريمير ما قدر يستورد الملف.', e_PLACE_FAILED: 'بريمير ما حط الملف.', e_TOO_LONG: 'الملف بيطوّل التسلسل، فما انحط.',
+      e_KIND: 'نوع الملف هذا ما ينفع هنا.', e_NO_FILES: 'افتح Creative Tools داخل بريمير.', e_BAD_FILE: 'هذا مو ملف عميل من Creative Tools.', e_GONE: 'العميل انحذف.', eAny: 'صار خطأ: {m}'
+    },
+    en: {
+      title: 'Client profiles', lead: 'Pick the client you are working on and every tool uses their settings: the caption style in CreativeSubs, the LUT in CreativeLook, the platform in Safe zones, the words in CreativeCheck.',
+      none: 'No client', noneSub: 'The tools use their usual settings', add: 'New client', import: 'Import a client file', newPh: 'Client name', ok: 'Done', cancel: 'Cancel',
+      back: 'All clients', use: 'Use this client', using: 'Chosen client', name: 'Name',
+      platform: 'Platform', platHint: 'Safe zones opens on it, and CreativeCheck checks the sequence is vertical.', pNone: 'None',
+      reels: 'Reels', tiktok: 'TikTok', shorts: 'Shorts', snap: 'Snapchat',
+      fonts: 'Fonts', fontsHint: 'The names of the brand fonts, so every editor knows what to use.', fontPh: 'Font name', addBtn: 'Add',
+      colors: 'Colours', colorsHint: 'They come first in CreativeSubs.',
+      subs: 'Caption style', subsNone: 'No caption style saved for this client.', subsHow: 'Design the style in CreativeSubs and press "Save for client". Every new caption job then starts with it.', subsSaved: 'Saved from CreativeSubs {when}', subsFont: 'Font: {f}',
+      openSubs: 'Open CreativeSubs', clear: 'Clear',
+      lut: 'LUT', lutHint: 'Ready in CreativeLook to apply to the selected clips.', lutNone: 'No LUT',
+      logo: 'Logo', logoNone: 'No logo', logoPlace: 'Put it on the sequence', logoSave: 'Remember where it is now', logoOff: 'Take it off',
+      logoWhere: 'It goes where you saved it', logoCenter: 'It goes in the middle. Move it into place and press "Remember where it is now".', logoHint: 'It goes over the whole sequence on its own track.',
+      end: 'End card', endNone: 'No end card', endPlace: 'Put it at the end', endOff: 'Take it off', endHint: 'It goes after the last clip on V1; a picture lasts 3 seconds.',
+      choose: 'Choose a file', change: 'Change', remove: 'Remove', missing: 'The file is gone. Choose it again.',
+      words: 'Words spelled exactly so', wordsHint: 'One per line: the client\'s name, the clinic, terms. CreativeCheck tells you when something close to them is written differently.',
+      share: 'Share', export: 'Export the client file', exportHint: 'One file with everything; any editor can import it.', del: 'Delete the client',
+      delQ: 'Delete "{name}" and its files from this computer? Sequences are not touched.', delYes: 'Delete', replaceQ: 'There is a client from the same file, "{name}". Replace it with the one in the file?', replaceYes: 'Replace',
+      sum_subs: 'caption style', sum_lut: 'LUT', sum_logo: 'logo', sum_end: 'end card', sum_words: '{n} words', sumEmpty: 'Nothing yet',
+      saved: 'Saved.', chosen: '"{name}" is now the chosen client.', cleared: 'The tools are back to their usual settings.', placedLogo: 'The logo is on the sequence.', placedLogoWhere: 'The logo is on the sequence where you saved it.',
+      savedPlace: 'Saved where the logo sits. Next time it goes there.', noLogoOnSeq: 'This client\'s logo isn\'t on the sequence. Put it on and move it first.', placedEnd: 'The end card is at the end of the sequence ({at}).',
+      removed: 'Removed.', exported: 'The file is saved.', exportedLeft: 'The file is saved without: {what} (too large).', imported: 'Added "{name}".', importedRep: 'Updated "{name}".',
+      seqNone: 'No sequence open', refresh: 'Refresh',
+      e_NO_HOST: 'Open Creative Tools inside Premiere Pro.', e_NO_SEQUENCE: 'Open the sequence in the timeline first.', e_EMPTY: 'The sequence is empty.', e_LOCKED: 'The track is locked. Unlock it and try again.',
+      e_NO_TRACK: 'No free track.', e_IMPORT_FAILED: 'Premiere couldn\'t import the file.', e_PLACE_FAILED: 'Premiere didn\'t place the file.', e_TOO_LONG: 'The file would make the sequence longer, so it wasn\'t placed.',
+      e_KIND: 'This kind of file doesn\'t work here.', e_NO_FILES: 'Open Creative Tools inside Premiere Pro.', e_BAD_FILE: 'This isn\'t a Creative Tools client file.', e_GONE: 'The client was deleted.', eAny: 'Something went wrong: {m}'
+    }
+  };
+  var K = root.CT_KIT(S), t = K.t, $ = K.$, esc = K.esc, B = root.CT_BRIDGE('client', 'cli_ping');
+  var CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  var BACK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>';
+  var st = { screen: 'list', id: '', ctx: null, busy: false, missing: {}, adding: false };
+  CT.busy = function () { return st.busy; };
+
+  function errText(e) { var c = e && (e.code || e.message); var s = S[K.lang()]['e_' + c]; return s || t('eAny', { m: String((e && (e.msg || e.message)) || e).slice(0, 160) }); }
+  function fail(r) { var e = new Error(r.msg || r.code); e.code = r.code; e.msg = r.msg; return e; }
+  function when(ts) {
+    try { return new Intl.DateTimeFormat(K.lang() === 'ar' ? 'ar-SA-u-nu-latn-ca-gregory' : 'en-GB', { day: 'numeric', month: 'long' }).format(new Date(ts)); }
+    catch (e) { return new Date(ts).toISOString().slice(0, 10); }
+  }
+  /** Runs one job with the page marked busy; says what happened. */
+  function run(fn) {
+    if (st.busy) return Promise.resolve();
+    st.busy = true; paintBusy();
+    return Promise.resolve().then(fn).then(function (msg) { if (msg) K.note(msg); }, function (e) { K.note(errText(e)); B.note('job: ' + (e && (e.code || e.message))); })
+      .then(function () { st.busy = false; paintBusy(); render(); refreshCtx(); });
+  }
+  function paintBusy() { doc.querySelectorAll('#scroll button, #scroll input, #scroll textarea').forEach(function (b) { if (st.busy) { b.setAttribute('data-was', b.disabled ? '1' : ''); b.disabled = true; } else if (b.hasAttribute('data-was')) { b.disabled = b.getAttribute('data-was') === '1'; b.removeAttribute('data-was'); } }); }
+  function host(fn, arg) { return B.ensureHost().then(function () { return B.call(fn, arg); }).then(function (r) { if (!r.ok) throw fail(r); return r; }); }
+
+  // ---------------------------------------------------------------- the sequence line
+  function refreshCtx() {
+    return B.call('cli_context').then(function (r) {
+      if (!r.ok && r.code === 'EVAL') return B.ensureHost().then(function () { return B.call('cli_context'); });
+      return r;
+    }).then(function (r) { st.ctx = r && r.ok ? r : null; paintCtx(); if (st.screen === 'edit') paintSeqButtons(); });
+  }
+  function paintCtx() {
+    var c = st.ctx && st.ctx.seq;
+    $('dot').className = 'dot' + (c ? '' : ' off');
+    $('seqName').textContent = c ? c.name : t('seqNone');
+    $('seqMeta').textContent = c ? c.width + '×' + c.height + '  ·  ' + K.clock(c.dur) : '';
+  }
+
+  // ---------------------------------------------------------------- the list
+  function summary(p) {
+    var bits = [];
+    if (p.platform) bits.push(t(p.platform));
+    if (p.subs) bits.push(t('sum_subs'));
+    if (p.lut) bits.push(t('sum_lut'));
+    if (p.logo) bits.push(t('sum_logo'));
+    if (p.end) bits.push(t('sum_end'));
+    if (p.words.length) bits.push(t('sum_words', { n: p.words.length }));
+    return bits.length ? bits.join('  ·  ') : t('sumEmpty');
+  }
+  function renderList() {
+    var act = C.activeId(), list = C.list(), html = '';
+    html += '<li class="cl none' + (act ? '' : ' on') + '"><button type="button" class="pick" data-a="pick" data-id="" role="radio" aria-checked="' + (!act) + '" aria-label="' + esc(t('none')) + '"></button>' +
+      '<button type="button" class="open" data-a="pick" data-id=""><b>' + esc(t('none')) + '</b><small>' + esc(t('noneSub')) + '</small></button></li>';
+    list.forEach(function (p) {
+      var on = p.id === act;
+      html += '<li class="cl' + (on ? ' on' : '') + '" data-id="' + esc(p.id) + '"><button type="button" class="pick" data-a="pick" data-id="' + esc(p.id) + '" role="radio" aria-checked="' + on + '" aria-label="' + esc(t('use') + ': ' + p.name) + '"></button>' +
+        '<button type="button" class="open" data-a="open" data-id="' + esc(p.id) + '"><b dir="auto">' + esc(p.name) + '</b><small>' + esc(summary(p)) + '</small></button><span class="chev">' + CHEV + '</span></li>';
+    });
+    $('clients').innerHTML = html;
+    $('newRow').hidden = !st.adding;
+    $('addBtn').hidden = st.adding;
+  }
+
+  // ---------------------------------------------------------------- one profile
+  function seg(p) {
+    return '<div class="kt-seg" role="radiogroup" aria-label="' + esc(t('platform')) + '">' + ['', 'reels', 'tiktok', 'shorts', 'snap'].map(function (k) {
+      return '<button type="button" role="radio" data-a="plat" data-v="' + k + '" aria-checked="' + (p.platform === k) + '">' + esc(k ? t(k) : t('pNone')) + '</button>';
+    }).join('') + '</div>';
+  }
+  function chips(list, kind) {
+    return '<div class="kt-chips">' + list.map(function (v, i) {
+      return '<span class="kt-chip">' + (kind === 'color' ? '<i class="kt-sw-c" style="background:' + esc(v) + '"></i>' : '') + '<span dir="auto">' + esc(v) + '</span>' +
+        '<button type="button" class="x" data-a="' + kind + '-del" data-i="' + i + '" aria-label="' + esc(t('remove') + ' ' + v) + '">' + K.icons.x + '</button></span>';
+    }).join('') + '</div>';
+  }
+  function asset(p, kind, none, thumb) {
+    var a = p[kind], miss = st.missing[kind], url = '';
+    if (a && thumb && !miss && F && F.url) url = F.url(C.assetPath(p, kind));
+    return '<div class="asset">' + (thumb ? '<span class="thumb"' + (url ? ' style="background-image:url(&quot;' + esc(url) + '&quot;)"' : '') + '></span>' : '') +
+      '<span class="what"><b>' + esc(a ? a.name : none) + '</b>' + (a && miss ? '<small class="bad">' + esc(t('missing')) + '</small>' : '') + '</span>' +
+      '<button type="button" class="kt-act sm" data-a="' + kind + '-pick">' + esc(a ? t('change') : t('choose')) + '</button>' +
+      (a ? '<button type="button" class="kt-act sm" data-a="' + kind + '-del">' + esc(t('remove')) + '</button>' : '') + '</div>';
+  }
+  function renderEdit() {
+    var p = C.get(st.id);
+    if (!p) { st.screen = 'list'; return render(); }
+    var on = C.activeId() === p.id;
+    $('backBtn').innerHTML = BACK + '<span>' + esc(t('back')) + '</span>';
+    $('useBtn').textContent = on ? '✓ ' + t('using') : t('use'); $('useBtn').classList.toggle('on', on);
+    $('lName').textContent = t('name');
+    if (doc.activeElement !== $('name')) $('name').value = p.name;
+    var sub = p.subs ? '<p class="kt-hint">' + esc(t('subsSaved', { when: when(p.subs.savedAt) })) + (p.subs.design && (p.subs.design.fontName || p.subs.design.family) ? '<br>' + esc(t('subsFont', { f: p.subs.design.fontName || String(p.subs.design.family).replace(/^CM /, '') })) : '') + '</p>'
+      : '<p class="kt-hint">' + esc(t('subsNone')) + ' ' + esc(t('subsHow')) + '</p>';
+    var words = $('words') && doc.activeElement === $('words') ? $('words').value : p.words.join('\n');
+    $('edBody').innerHTML =
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('platform')) + '</h2>' + seg(p) + '<p class="kt-hint">' + esc(t('platHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('subs')) + '</h2>' + sub + '<div class="btns"><button type="button" class="kt-act sm" data-a="subs-open">' + esc(t('openSubs')) + '</button>' +
+        (p.subs ? '<button type="button" class="kt-act sm" data-a="subs-clear">' + esc(t('clear')) + '</button>' : '') + '</div></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('fonts')) + '</h2>' + chips(p.fonts, 'font') +
+        '<div class="addrow"><input class="kt-in" id="fontIn" type="text" maxlength="80" dir="auto" placeholder="' + esc(t('fontPh')) + '"><button type="button" class="kt-act sm" data-a="font-add">' + esc(t('addBtn')) + '</button></div><p class="kt-hint">' + esc(t('fontsHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('colors')) + '</h2>' + chips(p.colors, 'color') +
+        '<div class="addrow"><input type="color" id="colorIn" value="#12988a" aria-label="' + esc(t('colors')) + '"><input class="kt-in" id="hexIn" type="text" maxlength="7" dir="ltr" placeholder="#000000"><button type="button" class="kt-act sm" data-a="color-add">' + esc(t('addBtn')) + '</button></div><p class="kt-hint">' + esc(t('colorsHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('lut')) + '</h2>' + asset(p, 'lut', t('lutNone'), false) + '<p class="kt-hint">' + esc(t('lutHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('logo')) + '</h2>' + asset(p, 'logo', t('logoNone'), true) +
+        (p.logo ? '<div class="btns"><button type="button" class="kt-act sm seqb" data-a="logo-place">' + esc(t('logoPlace')) + '</button><button type="button" class="kt-act sm seqb" data-a="logo-save">' + esc(t('logoSave')) + '</button><button type="button" class="kt-act sm seqb" data-a="logo-off">' + esc(t('logoOff')) + '</button></div>' +
+          '<p class="kt-hint">' + esc(t('logoHint')) + ' ' + esc(p.logo.place && p.logo.place.pos ? t('logoWhere') : t('logoCenter')) + '</p>' : '') + '</section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('end')) + '</h2>' + asset(p, 'end', t('endNone'), false) +
+        (p.end ? '<div class="btns"><button type="button" class="kt-act sm seqb" data-a="end-place">' + esc(t('endPlace')) + '</button><button type="button" class="kt-act sm seqb" data-a="end-off">' + esc(t('endOff')) + '</button></div>' : '') +
+        '<p class="kt-hint">' + esc(t('endHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('words')) + '</h2><textarea class="kt-area words" id="words" dir="auto" aria-label="' + esc(t('words')) + '"></textarea><p class="kt-hint">' + esc(t('wordsHint')) + '</p></section>' +
+      '<section class="kt-grp"><h2 class="ct-gh">' + esc(t('share')) + '</h2><div class="btns"><button type="button" class="kt-act sm" data-a="export">' + esc(t('export')) + '</button>' +
+        '<button type="button" class="kt-act sm bad" data-a="delete">' + esc(t('del')) + '</button></div><p class="kt-hint">' + esc(t('exportHint')) + '</p></section>';
+    $('words').value = words;
+    paintSeqButtons();
+  }
+  function paintSeqButtons() { doc.querySelectorAll('.seqb').forEach(function (b) { if (!st.busy) b.disabled = !(st.ctx && st.ctx.seq); }); }
+
+  function render() {
+    $('listLead').textContent = t('lead');
+    $('addBtn').innerHTML = K.icons.plus + '<span>' + esc(t('add')) + '</span>'; $('importBtn').textContent = t('import');
+    $('newName').placeholder = t('newPh'); $('newOk').textContent = t('ok'); $('newNo').textContent = t('cancel');
+    $('refreshBtn').innerHTML = K.icons.refresh; $('refreshBtn').title = t('refresh'); $('refreshBtn').setAttribute('aria-label', t('refresh'));
+    $('scrList').hidden = st.screen !== 'list'; $('scrEdit').hidden = st.screen !== 'edit';
+    if (st.screen === 'list') renderList(); else renderEdit();
+    paintCtx();
+  }
+  function open(id) {
+    st.screen = 'edit'; st.id = id; st.missing = {};
+    render(); $('scroll').scrollTop = 0;
+    var p = C.get(id);
+    C.missing(p).then(function (m) { if (st.id === id) { st.missing = m; if (Object.keys(m).length) render(); } });
+  }
+
+  // ---------------------------------------------------------------- what each button does
+  var EXT = { lut: ['cube'], logo: ['png', 'jpg', 'jpeg', 'psd', 'tif', 'tiff', 'ai', 'svg'], end: ['mp4', 'mov', 'mxf', 'm4v', 'png', 'jpg', 'jpeg', 'psd'] };
+  function pickAsset(kind) {
+    var id = st.id;
+    return B.pick({ types: EXT[kind], title: t(kind) }).then(function (files) {
+      if (!files.length) return '';
+      return run(function () { return C.setAsset(id, kind, files[0]).then(function () { st.missing[kind] = false; return t('saved'); }); });
+    });
+  }
+  function place(kind) {
+    var p = C.get(st.id), seq = st.ctx && st.ctx.seq;
+    return run(function () {
+      if (!seq) throw fail({ code: 'NO_SEQUENCE' });
+      var f = C.assetPath(p, kind), bin = 'Client · ' + p.name;
+      return F.exists(f).then(function (ok) {
+        if (!ok) { st.missing[kind] = true; throw fail({ code: 'IMPORT_FAILED' }); }
+        if (kind === 'logo') return host('cli_placeLogo', { seqId: seq.id, path: f, client: p.name, bin: bin, place: p.logo.place }).then(function (r) { return r.placed ? t('placedLogoWhere') : t('placedLogo'); });
+        return host('cli_placeEnd', { seqId: seq.id, path: f, client: p.name, bin: bin, still: 3 }).then(function (r) { return t('placedEnd', { at: K.clock(r.s) }); });
+      });
+    });
+  }
+  function act(a, el) {
+    var p = C.get(st.id);
+    switch (a) {
+      case 'pick': var id = el.getAttribute('data-id'), np = C.setActive(id); K.note(np ? t('chosen', { name: np.name }) : t('cleared')); render(); return;
+      case 'open': open(el.getAttribute('data-id')); return;
+      case 'plat': C.update(p.id, { platform: el.getAttribute('data-v') }); render(); return;
+      case 'font-add': var fv = $('fontIn').value.trim(); if (fv) { C.update(p.id, { fonts: p.fonts.concat([fv]) }); render(); $('fontIn').focus(); } return;
+      case 'font-del': var fl = p.fonts.slice(); fl.splice(+el.getAttribute('data-i'), 1); C.update(p.id, { fonts: fl }); render(); return;
+      case 'color-add':
+        var hex = ($('hexIn').value.trim() || $('colorIn').value).toLowerCase(); if (!/^#/.test(hex)) hex = '#' + hex;
+        if (/^#[0-9a-f]{3}$/.test(hex)) hex = '#' + hex.slice(1).split('').map(function (c) { return c + c; }).join('');
+        if (/^#[0-9a-f]{6}$/.test(hex)) { C.update(p.id, { colors: p.colors.concat([hex]) }); render(); } else $('hexIn').focus();
+        return;
+      case 'color-del': var cl = p.colors.slice(); cl.splice(+el.getAttribute('data-i'), 1); C.update(p.id, { colors: cl }); render(); return;
+      case 'subs-open': if (C.activeId() !== p.id) C.setActive(p.id); CT.open('subs'); return;
+      case 'subs-clear': C.update(p.id, { subs: null }); render(); return;
+      case 'lut-pick': case 'logo-pick': case 'end-pick': pickAsset(a.split('-')[0]); return;
+      case 'lut-del': case 'logo-del': case 'end-del': run(function () { return C.clearAsset(p.id, a.split('-')[0]).then(function () { return t('removed'); }); }); return;
+      case 'logo-place': place('logo'); return;
+      case 'end-place': place('end'); return;
+      case 'logo-save':
+        run(function () {
+          return host('cli_readLogo', { seqId: st.ctx && st.ctx.seq && st.ctx.seq.id }).then(function (r) {
+            if (!r.found) return t('noLogoOnSeq');
+            var lg = C.get(p.id).logo; lg.place = { pos: r.pos, scale: r.scale, opacity: r.opacity, w: r.w, h: r.h };
+            C.update(p.id, { logo: lg }); return t('savedPlace');
+          });
+        }); return;
+      case 'logo-off': run(function () { return host('cli_removeLogo', { seqId: st.ctx.seq.id }).then(function () { return t('removed'); }); }); return;
+      case 'end-off': run(function () { return host('cli_removeEnd', { seqId: st.ctx.seq.id }).then(function () { return t('removed'); }); }); return;
+      case 'export':
+        B.save({ name: p.name.replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.ctclient', types: ['ctclient'], title: t('export') }).then(function (dest) {
+          if (!dest) return;
+          if (!/\.ctclient$/i.test(dest)) dest += '.ctclient';
+          run(function () { return C.exportTo(p.id, dest).then(function (r) { return r.left.length ? t('exportedLeft', { what: r.left.map(function (k) { return t(k); }).join('، ') }) : t('exported'); }); });
+        }); return;
+      case 'delete':
+        K.ask(t('delQ', { name: p.name }), t('delYes'), t('cancel'), true).then(function (yes) {
+          if (!yes) return;
+          run(function () { return C.remove(p.id).then(function () { st.screen = 'list'; st.id = ''; return t('removed'); }); });
+        }); return;
+    }
+  }
+  doc.addEventListener('click', function (e) {
+    var el = e.target.closest('[data-a]');
+    if (!el || st.busy || el.disabled) return;
+    act(el.getAttribute('data-a'), el);
+  });
+  doc.addEventListener('keydown', function (e) {
+    if (e.key !== 'Enter') return;
+    if (e.target.id === 'fontIn') { e.preventDefault(); act('font-add'); }
+    else if (e.target.id === 'hexIn') { e.preventDefault(); act('color-add'); }
+    else if (e.target.id === 'newName') { e.preventDefault(); $('newOk').click(); }
+  });
+  var nameT = 0, wordsT = 0;
+  $('name').addEventListener('input', function () {
+    clearTimeout(nameT);
+    var v = $('name').value, id = st.id;
+    nameT = setTimeout(function () { if (v.trim()) C.update(id, { name: v.trim() }); }, 350);
+  });
+  $('name').addEventListener('change', function () { var v = $('name').value.trim(); if (v) C.update(st.id, { name: v }); else $('name').value = C.get(st.id).name; });
+  doc.addEventListener('input', function (e) {
+    if (e.target.id !== 'words') return;
+    clearTimeout(wordsT);
+    var v = e.target.value, id = st.id;
+    wordsT = setTimeout(function () { C.update(id, { words: v.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean) }); }, 400);
+  });
+  $('backBtn').addEventListener('click', function () { clearTimeout(nameT); clearTimeout(wordsT); var w = $('words'); if (w) C.update(st.id, { words: w.value.split(/\r?\n/).map(function (x) { return x.trim(); }).filter(Boolean) }); st.screen = 'list'; render(); });
+  $('useBtn').addEventListener('click', function () { var on = C.activeId() === st.id, np = C.setActive(on ? '' : st.id); K.note(np ? t('chosen', { name: np.name }) : t('cleared')); render(); });
+  $('addBtn').addEventListener('click', function () { st.adding = true; render(); $('newName').value = ''; $('newName').focus(); });
+  $('newNo').addEventListener('click', function () { st.adding = false; render(); });
+  $('newOk').addEventListener('click', function () {
+    var v = $('newName').value.trim();
+    if (!v) { $('newName').focus(); return; }
+    var p = C.create(v); st.adding = false;
+    if (!C.activeId()) C.setActive(p.id);
+    open(p.id);
+  });
+  $('importBtn').addEventListener('click', function () {
+    B.pick({ types: ['ctclient'], title: t('import') }).then(function (files) {
+      if (!files.length) return;
+      run(function () {
+        return C.importFrom(files[0]).then(function (r) { open(r.profile.id); return t(r.replaced ? 'importedRep' : 'imported', { name: r.profile.name }); });
+      });
+    });
+  });
+  $('refreshBtn').addEventListener('click', function () { refreshCtx(); });
+
+  K.bar(function () { return K.lang() === 'ar' ? '' : 'Client'; }, function () { return K.lang() === 'ar' ? 'العملاء' : 'profiles'; }, 'title', render);
+  render();
+  B.ensureHost().then(refreshCtx);
+  setInterval(function () { if (!doc.hidden && !st.busy) refreshCtx(); }, 2500);
+  root.CLI = { app: { render: render, refresh: refreshCtx, state: function () { return st; } } };
+})(window);

@@ -1,21 +1,21 @@
 {
- "version": "1.7.1",
- "date": "2026-12-27",
+ "version": "1.8.0",
+ "date": "2026-12-29",
  "notes": {
-  "ar": "CreativeClean: خيار جديد جنب «رتّب حسب النوع» — «المشروع كله»: كل عنصر في المشروع يروح لفولدر نوعه (Sequences، Footage، Audio، Images، Graphics) وفولدراتك تنحط جواه بنفس أسمائها، مثل Footage › Day 1. يوريك شكل المشروع قبل ما يرتّب، وزر التراجع يرجّع كل شي. الترتيب العادي (اللي برّا الفولدرات بس) يبقى هو الأساسي.",
-  "en": "CreativeClean: a new choice beside \"Sort by kind\" — \"The whole project\": every item goes to the bin for its kind (Sequences, Footage, Audio, Images, Graphics) with your bins kept inside it by name, like Footage › Day 1. It shows how the project will look before it moves anything, and Undo puts it all back. The usual way (only what is outside bins) stays the default."
+  "ar": "شكل جديد لـ Creative Tools: كروت زجاجية وألوان جديدة مأخوذة من ألوان الكليبات في بريمير، ووضع فاتح وداكن. زر الشمس والقمر جنب الأعلام يبدّل بينهم، وأول مرة يمشي على إضاءة بريمير نفسه. نفس الشاشات ونفس الترتيب، وكل أداة صار لها لونها على أيقونتها.",
+  "en": "A new look for Creative Tools: glass cards and a new palette drawn from Premiere's clip-label colours, with a light and a dark look. The sun and moon button beside the flags switches between them; at first it follows Premiere's own brightness. Same screens in the same order, and each tool now has its own colour on its icon."
  },
  "restart": false,
  "files": [
   {
    "p": "NOTICES.txt",
-   "h": "6087106c273d3e4b16125b58cbaa23b7080f53aec9e6b0efab270f215a026ab9",
+   "h": "14706d75b0f47166b875e77d03849c75036b62053b56346b663c3006ed0d42c1",
    "s": 2704
   },
   {
    "p": "index.html",
-   "h": "cac5bbc5d759e6a30ebde17f4d8155f503e4d319088046c84ed499d7a65a7c5c",
-   "s": 3828
+   "h": "dfbaacbdce2dbfc7359f67a703f8b544423aee2a2d4fe5c9f8e2dac447e6a7ce",
+   "s": 3870
   },
   {
    "p": "CSXS/manifest.xml",
@@ -39,12 +39,12 @@
   },
   {
    "p": "css/home.css",
-   "h": "e0651c2bb3436dc296b4970b3ea0273925106c31c72b73c572972022f61882aa",
-   "s": 9959
+   "h": "1d6ccbdb61e2b830c642b69f48290de100f6cf1dee0b9054bd47d08bfcf55830",
+   "s": 11964
   },
   {
    "p": "js/glyphs.js",
-   "h": "820fba94ef6615c2bba6726c1d9e946b52e20359aaf64cf168b882c9a48bf915",
+   "h": "68a01fe8cf08e71ce904236920fe336c414ec82a9cd0c8dcf51c8f77a09334f7",
    "s": 6556
   },
   {
@@ -99,18 +99,18 @@
   },
   {
    "p": "shared/ct.css",
-   "h": "ef9e06a55b4cd5714eb3711510b20f15dcd56220f50e2c4fcf160308d3c6bc59",
-   "s": 11806
+   "h": "9bd468b1f1ba7646e9d33f33a746467afa734aa943085c5551bc68f12190462d",
+   "s": 16208
   },
   {
    "p": "shared/ct.js",
-   "h": "764e445cd5d48de70244fba8065b160f071f23b96f1e5d1409745bbea9166f17",
-   "s": 5875
+   "h": "71b6c5f4b20ffe05fc5fbd2b596f451f883fdc037680877028e8d44ad21adc32",
+   "s": 8932
   },
   {
    "p": "shared/kit.css",
-   "h": "bb5b4d20a4fa2a030671ad518ff2bb84aa2f56895dc1351acfbda06879739bfd",
-   "s": 9467
+   "h": "614282d68078d1c1182cfb5230419a95a1f731e00bb8984eeb4a9870b6d65474",
+   "s": 9812
   },
   {
    "p": "shared/kit.js",
@@ -121,6 +121,11 @@
    "p": "shared/license.js",
    "h": "8898de93bd6c606895bc9af72ee8568478901ce04b56ff15a6a9167de1fb8e92",
    "s": 8453
+  },
+  {
+   "p": "shared/theme.js",
+   "h": "22570d78be29f71d0f9507c8b50f8c63745684a71a4a92a85e1606915df98b04",
+   "s": 1103
   },
   {
    "p": "shared/tools.js",
@@ -139,7 +144,7 @@
   },
   {
    "p": "shared/version.json",
-   "h": "2869d2c66d2e223fd19087b5da8f0cf13f10a85faff94edec2bb82155a0dc637",
+   "h": "3f80955ea893986aabd5c34cb6ae6a292307fbae1e52bd9aac099b2680fd2648",
    "s": 44
   },
   {
@@ -204,8 +209,8 @@
   },
   {
    "p": "tools/check/index.html",
-   "h": "ffc74bf1b10b1e9b9d8ba8b82ab69f26feb1009ea0a5b692ba68173def009668",
-   "s": 2828
+   "h": "273ab9fe8d629fcf1a809302c4c0c77d0fffcdc0856b3c88e791466f38c5e477",
+   "s": 2876
   },
   {
    "p": "tools/check/css/app.css",
@@ -244,8 +249,8 @@
   },
   {
    "p": "tools/clean/index.html",
-   "h": "030585be5c6b654c92b76666fb99e5c9716b8abaa2fd9270ce0c388c29dfbc1f",
-   "s": 3793
+   "h": "dd0dc89c82026ca6a04a63893894a8c4654a4bd01afae27ff50cb8acfcdd7c26",
+   "s": 3841
   },
   {
    "p": "tools/clean/css/app.css",
@@ -269,8 +274,8 @@
   },
   {
    "p": "tools/client/index.html",
-   "h": "340d373925ad8cec3e0b796ecb8f05e43a7a9aeb6d04968b59113b47ae07e9b1",
-   "s": 2680
+   "h": "38cf4b5c23b7bc1396f862098982bda38ada38d13fcb110ded5a6eaa4ec19b13",
+   "s": 2728
   },
   {
    "p": "tools/client/css/app.css",
@@ -279,7 +284,7 @@
   },
   {
    "p": "tools/client/js/app.js",
-   "h": "8d9a0e9e56b6bb3f00d1ee0dc8bbe3764f6bdaaece31c7f290a8a09268103cc7",
+   "h": "b0506dafedf31252d3deb8133ff4c97f3c65486998a79d0c402d51706bce81b6",
    "s": 28452
   },
   {
@@ -289,18 +294,18 @@
   },
   {
    "p": "tools/cut/index.html",
-   "h": "df2609da8ccff040efea09d11653c78ba720aebc6cc2508f0f1db9ea5ee8a820",
-   "s": 16500
+   "h": "d4af954eb760af13c2cedac56c62033b357f63bc2f00e4bdaa4efd5dbadca546",
+   "s": 16554
   },
   {
    "p": "tools/cut/css/style.css",
-   "h": "e68d563edf82e69c31e5da8ac73d810f2ed323c92d3f7dbe92c0d936e4e1d5f5",
-   "s": 28578
+   "h": "3e58f55d3a4ef99574cdbf79a524461351faba043b030b546846b4fe32a8d14d",
+   "s": 29250
   },
   {
    "p": "tools/cut/js/app.js",
-   "h": "ac7d2926a00c5c71352768dec93581a7ee0b915d8fe0cd8cca4e6561b1f50c2f",
-   "s": 48167
+   "h": "b82a170c3bcc1d97ea2b761190458a36bd2d934c623509dfeaca85176e546962",
+   "s": 48331
   },
   {
    "p": "tools/cut/js/bridge.js",
@@ -314,8 +319,8 @@
   },
   {
    "p": "tools/cut/js/wave.js",
-   "h": "52cc8304d3d3408db605691a2ac2ce18e1d2f1a6bbd45fefe093e76b24b0f060",
-   "s": 24798
+   "h": "b5b2a4062b342cae1fdd173d37173cd48ee88c03c7cb0461ab0d5dc6a2442d6b",
+   "s": 25323
   },
   {
    "p": "tools/cut/js/engine/detect.js",
@@ -344,13 +349,13 @@
   },
   {
    "p": "tools/down/index.html",
-   "h": "cd7d96c31c4921596833bc109f83392ece928293ddadcba41fc5094c5a6f2675",
-   "s": 4171
+   "h": "301d4fc6e4b339ffcd994ccc28d544119b654a0ea54768235449274f9c19a6dc",
+   "s": 4219
   },
   {
    "p": "tools/down/css/app.css",
-   "h": "81a06847ea7a67d0977b41e9547bf45a26e87ab4f440884c92c09d3d25696d20",
-   "s": 8866
+   "h": "a077dc5758bc36b0f7f60b358febc89338e89ab169522b422136b3ce4230670a",
+   "s": 9076
   },
   {
    "p": "tools/down/js/app.js",
@@ -379,13 +384,13 @@
   },
   {
    "p": "tools/drop/index.html",
-   "h": "da3d6043ce9ed412cdf69c2369f3fff34586c6b61d0c167ddb2238ca91530922",
-   "s": 5079
+   "h": "d9ae005891baf40212d565bd2808499d9b11b8b3cbd2ca0ea0c6c51b7c3438ff",
+   "s": 5127
   },
   {
    "p": "tools/drop/css/app.css",
-   "h": "b2bf6f957a6bcca3ec1f4d5b3f56cf9e1a7b9e6a1c96fbbcd5d6b91a86e4eaf4",
-   "s": 10829
+   "h": "eba56d86af160585c54a7be169471ff07ee4c2528cd048510b6957badefe6288",
+   "s": 11046
   },
   {
    "p": "tools/drop/js/app.js",
@@ -409,18 +414,18 @@
   },
   {
    "p": "tools/ease/index.html",
-   "h": "74b119694728cf25d62e14dae4891fee7365f343c4c979bc722fa8db9e48e700",
-   "s": 4275
+   "h": "2c44d8318cd94c70b880a23397a45bb40822b60ed4a6b81959e276b5d493e016",
+   "s": 4323
   },
   {
    "p": "tools/ease/css/app.css",
-   "h": "8ef0d9108656e112985b2e6f6627a070e5787b573fea278b8b01ba308c8f883e",
-   "s": 10899
+   "h": "9bc568ec35b0b3d71149e852bb1f39560fe22965f623f148a8b0d691fcaf3a0e",
+   "s": 12086
   },
   {
    "p": "tools/ease/js/app.js",
-   "h": "164dec464467c6966995a14a8cbe23b39053fb46aa0dccc2b008bc76142b4974",
-   "s": 40484
+   "h": "8886f2002a527f498ea65473fc578aa84085bdb444d3a134f391e76d21bd4324",
+   "s": 40856
   },
   {
    "p": "tools/ease/js/bridge.js",
@@ -444,13 +449,13 @@
   },
   {
    "p": "tools/guides/index.html",
-   "h": "35234598fa265d277ceb74329516e5e1454e9342b0fcf31a2e1a356049668ff7",
-   "s": 5304
+   "h": "054e363007273af2f3c794d22fe5ded297c9cc3138e6765243f2784b8a583232",
+   "s": 5352
   },
   {
    "p": "tools/guides/css/app.css",
-   "h": "33a539e665d8b6839fa11763ce7479a261033f30a8ae65caa94b3397750aee68",
-   "s": 8688
+   "h": "7eb6732b96c62915075888819a66954ca7e8102f75fccdfe33d0d083b4a98233",
+   "s": 8892
   },
   {
    "p": "tools/guides/js/app.js",
@@ -474,13 +479,13 @@
   },
   {
    "p": "tools/look/index.html",
-   "h": "f9a4c1f88a089809cb39248cff9daa9ba36d4f8bdee4499907c05b872d6b6e56",
-   "s": 10792
+   "h": "05c00153f6bfcccb2fe78428b4625ef092bfe070f797ae3f1d8424c2ac529c9b",
+   "s": 10840
   },
   {
    "p": "tools/look/css/style.css",
-   "h": "bf6bc4a340589ac1203f268d92d7cee7bd210c20faae4484dabb66e1343baa01",
-   "s": 21277
+   "h": "c42b32b1e51eded5b0f126b22555cc03d4b2c0ab50811b58e50dabbecb6c16c4",
+   "s": 21738
   },
   {
    "p": "tools/look/js/app.js",
@@ -539,8 +544,8 @@
   },
   {
    "p": "tools/notes/index.html",
-   "h": "3ac6a7d44388ab358657183526d85980db588d37c61c64612b5d840a821e5222",
-   "s": 2855
+   "h": "b1684278febfc6e3f8a38ae67201381627583c4f82c05f8d0f7b3e3ce20f5062",
+   "s": 2903
   },
   {
    "p": "tools/notes/css/app.css",
@@ -564,8 +569,8 @@
   },
   {
    "p": "tools/subs/index.html",
-   "h": "361d364f578fa4635cf9669fa2090fd348869f2eecf6133758cc14757891087e",
-   "s": 14798
+   "h": "a86b17b9b4179af33c482b959263d7104bb2f919e7287c5f6754526e66c7c8e3",
+   "s": 14854
   },
   {
    "p": "tools/subs/assets/fonts/catalog.js",
@@ -1804,8 +1809,8 @@
   },
   {
    "p": "tools/subs/css/style.css",
-   "h": "d712bcf935fed5cc175cfb43f37cda497b3f888365eb6838fd8877a3bd75b37b",
-   "s": 29733
+   "h": "da6e25d49de503221bf1a158c9cda3d9b0acd1deb2904ba85f8897dde215aaf6",
+   "s": 30198
   },
   {
    "p": "tools/subs/engine/worker.js",
@@ -1839,8 +1844,8 @@
   },
   {
    "p": "tools/subs/js/design.js",
-   "h": "a093af7f3cc9d303e890dae267c5f170ba28c5e6a210815d57a07b952dde62d2",
-   "s": 31424
+   "h": "21499364f60a12be4fd366a65940117aad8d63d7cb9133b8a8179d6b1e3248af",
+   "s": 31423
   },
   {
    "p": "tools/subs/js/edit.js",
@@ -1934,13 +1939,13 @@
   },
   {
    "p": "tools/sync/index.html",
-   "h": "3425f5bef4c97a6dffb16b45c9cba16776218126411c554e8c3c514c014d87bd",
-   "s": 3388
+   "h": "1481ce35b47fdc754b14c4d83db1f89a1543cc078770e8dc1fa47aeb2c88ee3a",
+   "s": 3436
   },
   {
    "p": "tools/sync/css/app.css",
-   "h": "77b74a258ba38c37c6464998fe2c5857a965a0de91652668cce8440a81aff91f",
-   "s": 24530
+   "h": "9a653c93dcde8aa3baf62a94de9ba547c1fbe632f04d6515044a493e1ae6ecb8",
+   "s": 24810
   },
   {
    "p": "tools/sync/js/app.js",

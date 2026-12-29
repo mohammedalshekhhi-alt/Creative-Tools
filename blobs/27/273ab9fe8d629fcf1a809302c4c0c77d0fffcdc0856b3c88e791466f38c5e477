@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" data-ct-tool="check">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="data:,">
+  <title>CreativeCheck</title>
+  <script src="../../shared/theme.js"></script>
+  <link rel="stylesheet" href="../../shared/ct.css">
+  <link rel="stylesheet" href="../../shared/kit.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div class="app">
+    <header class="ct-bar">
+      <button class="ct-home" id="ctHome" type="button"></button>
+      <span class="ct-mark" id="mark"></span>
+      <span class="ct-sp"></span>
+      <button class="ct-lang" id="langSwitch" type="button" role="switch" aria-checked="true">
+        <span class="f sa" title="العربية"><img src="../../assets/flags/sa.svg" alt="العربية"></span>
+        <span class="f gb" title="English"><img src="../../assets/flags/gb.svg" alt="English"></span>
+      </button>
+    </header>
+    <div class="ct-context">
+      <span class="dot off" id="dot"></span><span class="nm" id="seqName" dir="auto"></span><span class="meta" id="seqMeta"></span>
+      <button class="ct-ibtn sm" id="refreshBtn" type="button"></button>
+    </div>
+
+    <main class="scroll" id="scroll">
+      <section id="intro">
+        <p class="kt-lead" id="lead"></p>
+        <p class="kt-info" id="clientLine" hidden></p>
+      </section>
+      <section id="result" hidden>
+        <div class="verdict" id="verdict" role="status"><span class="vi" id="vIcon"></span><span class="vt"><b id="vTitle"></b><small id="vSub"></small></span></div>
+        <p class="kt-warn" id="stale" hidden></p>
+        <ul class="kt-list" id="found"></ul>
+        <h2 class="ct-gh" id="hPassed"></h2>
+        <ul class="kt-list passed" id="passed"></ul>
+      </section>
+    </main>
+
+    <footer class="kt-dock">
+      <div class="kt-row"><span class="two"><span id="lSound"></span><span class="kt-sub" id="lSoundSub"></span></span><button class="kt-sw" id="sSound" type="button" role="switch"></button></div>
+      <div class="kt-acts">
+        <button class="kt-go" id="goBtn" type="button"><span class="spin" aria-hidden="true"></span><span id="goTxt"></span></button>
+      </div>
+      <div class="kt-bar" id="bar" hidden><i id="barFill"></i></div>
+      <p class="kt-hint" id="step" hidden></p>
+    </footer>
+  </div>
+
+  <script src="../../js/lib/CSInterface.js"></script>
+  <script src="../../shared/vendor/nacl.js"></script>
+  <script src="../../shared/license.js"></script>
+  <script src="../../shared/ct.js"></script>
+  <script src="../../shared/kit.js"></script>
+  <script src="../../shared/clients.js"></script>
+  <script src="js/loud.js"></script>
+  <script src="js/spell.js"></script>
+  <script src="js/local.js"></script>
+  <script src="js/rules.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

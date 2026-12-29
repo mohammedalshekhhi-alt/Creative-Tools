@@ -1,0 +1,230 @@
+/*
+ * Creative Tools — the look every tool shares, light and dark (<html data-theme>, set by shared/theme.js before the page
+ * draws). The colours come from three of Premiere's clip labels: Caribbean is the one accent (--ct-acc), Lavender and
+ * Mango only tint the page's light. Cards are glass (--ct-glass, .ct-card); the ruler and the viewfinder corners stay.
+ * Each tool's own stylesheet uses these tokens; a new tool only needs to link this file and use them.
+ */
+@font-face { font-family: 'CT Sans'; font-weight: 300; font-display: block; src: url(fonts/latin-300.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'CT Sans'; font-weight: 400; font-display: block; src: url(fonts/latin-400.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'CT Sans'; font-weight: 500; font-display: block; src: url(fonts/latin-500.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'CT Sans'; font-weight: 600; font-display: block; src: url(fonts/latin-600.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'CT Sans'; font-weight: 700; font-display: block; src: url(fonts/latin-700.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'CT Sans'; font-weight: 300; font-display: block; src: url(fonts/arabic-300.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'CT Sans'; font-weight: 400; font-display: block; src: url(fonts/arabic-400.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'CT Sans'; font-weight: 500; font-display: block; src: url(fonts/arabic-500.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'CT Sans'; font-weight: 600; font-display: block; src: url(fonts/arabic-600.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+@font-face { font-family: 'CT Sans'; font-weight: 700; font-display: block; src: url(fonts/arabic-700.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+0870-088E, U+0890-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC; }
+
+:root, html[data-theme="dark"], .ct-dark {
+  /* Dark (and .ct-dark, the monitor blocks around pictures and waveforms in either look): deep ink with soft glows of three of Premiere's own clip-label colours (Caribbean, Lavender, Mango) */
+  --ct-bg: #0f1117;
+  --ct-page: radial-gradient(120% 70% at 8% -6%, rgba(112, 92, 226, .26), transparent 62%),
+             radial-gradient(90% 60% at 104% 12%, rgba(24, 160, 144, .22), transparent 60%),
+             radial-gradient(110% 60% at 55% 108%, rgba(232, 146, 64, .12), transparent 62%), #0f1117;
+  --ct-bar: rgba(15, 17, 23, .38);
+  --ct-solid: #161923;
+  --ct-surface: rgba(255, 255, 255, .045);
+  --ct-surface-2: rgba(255, 255, 255, .08);
+  --ct-raise: #1d2130;
+  --ct-well: rgba(4, 5, 10, .34);
+  --ct-line: rgba(255, 255, 255, .075);
+  --ct-line-2: rgba(255, 255, 255, .13);
+  --ct-line-3: rgba(255, 255, 255, .2);
+  --ct-glass: rgba(255, 255, 255, .045);
+  --ct-glass-line: rgba(255, 255, 255, .085);
+  --ct-glass-top: rgba(255, 255, 255, .07);
+  --ct-card-shadow: 0 1px 0 var(--ct-glass-top) inset, 0 10px 26px -16px rgba(0, 0, 0, .8);
+
+  --ct-text: #eeecf6;
+  --ct-text-2: #cfcde0;
+  --ct-muted: #a5a3ba;
+  --ct-dim: #77758e;
+
+  /* the one accent: Caribbean */
+  --ct-acc: #3fd0bd;
+  --ct-acc-2: #6adccc;
+  --ct-acc-deep: #1f8e80;
+  --ct-on-acc: #062320;
+  --ct-acc-soft: rgba(63, 208, 189, .1);
+  --ct-acc-line: rgba(63, 208, 189, .38);
+  --ct-acc-fill: linear-gradient(180deg, #52d8c6, #2fbfab);
+  --ct-chip: rgba(63, 208, 189, .08);
+  --ct-chip-line: rgba(63, 208, 189, .3);
+  --ct-chip-text: #95e8dc;
+
+  --ct-green: #7fd6a3;
+  --ct-green-soft: rgba(127, 214, 163, .09);
+  --ct-green-line: rgba(127, 214, 163, .32);
+  --ct-red: #f2808f;
+  --ct-red-soft: rgba(242, 128, 143, .09);
+  --ct-red-line: rgba(242, 128, 143, .36);
+  --ct-red-text: #f7b6bf;
+  --ct-amber: #f0b062;
+  --ct-amber-soft: rgba(240, 176, 98, .09);
+  --ct-amber-line: rgba(240, 176, 98, .36);
+
+  --ct-shadow: 0 18px 44px -14px rgba(0, 0, 0, .78);
+  --ct-vf: rgba(63, 208, 189, .5);
+  --ct-video: #0b0d12;                 /* behind pictures and waveforms: always dark, whatever the theme */
+  --ct-tile: linear-gradient(150deg, rgba(255, 255, 255, .08), rgba(255, 255, 255, .015));
+  color-scheme: dark;
+}
+html[data-theme="light"] {
+  /* Light: lavender mist with Caribbean and Mango light, white glass on top */
+  --ct-bg: #f3f1f8;
+  --ct-page: radial-gradient(120% 70% at 8% -6%, rgba(176, 160, 246, .55), transparent 62%),
+             radial-gradient(90% 60% at 104% 12%, rgba(110, 214, 194, .42), transparent 60%),
+             radial-gradient(110% 60% at 55% 108%, rgba(255, 192, 132, .42), transparent 62%), #f3f1f8;
+  --ct-bar: rgba(255, 255, 255, .34);
+  --ct-solid: #f7f5fb;
+  --ct-surface: rgba(255, 255, 255, .56);
+  --ct-surface-2: rgba(255, 255, 255, .8);
+  --ct-raise: #ffffff;
+  --ct-well: rgba(255, 255, 255, .5);
+  --ct-line: rgba(52, 42, 110, .09);
+  --ct-line-2: rgba(52, 42, 110, .16);
+  --ct-line-3: rgba(52, 42, 110, .26);
+  --ct-glass: rgba(255, 255, 255, .58);
+  --ct-glass-line: rgba(255, 255, 255, .9);
+  --ct-glass-top: rgba(255, 255, 255, 1);
+  --ct-card-shadow: 0 1px 0 var(--ct-glass-top) inset, 0 8px 22px -14px rgba(48, 36, 112, .38);
+
+  --ct-text: #1e1c30;
+  --ct-text-2: #3b3854;
+  --ct-muted: #5f5c79;
+  --ct-dim: #75728f;
+
+  --ct-acc: #0b8276;
+  --ct-acc-2: #0a7067;
+  --ct-acc-deep: #075a52;
+  --ct-on-acc: #ffffff;
+  --ct-acc-soft: rgba(11, 130, 118, .1);
+  --ct-acc-line: rgba(11, 130, 118, .4);
+  --ct-acc-fill: linear-gradient(180deg, #12988a, #0a7c71);
+  --ct-chip: rgba(255, 255, 255, .72);
+  --ct-chip-line: rgba(11, 130, 118, .32);
+  --ct-chip-text: #0a685f;
+
+  --ct-green: #1c9a5e;
+  --ct-green-soft: rgba(28, 154, 94, .1);
+  --ct-green-line: rgba(28, 154, 94, .34);
+  --ct-red: #d23f57;
+  --ct-red-soft: rgba(210, 63, 87, .09);
+  --ct-red-line: rgba(210, 63, 87, .36);
+  --ct-red-text: #b0243b;
+  --ct-amber: #b86e0e;
+  --ct-amber-soft: rgba(184, 110, 14, .1);
+  --ct-amber-line: rgba(184, 110, 14, .38);
+
+  --ct-shadow: 0 18px 40px -16px rgba(48, 36, 112, .42);
+  --ct-vf: rgba(11, 130, 118, .55);
+  --ct-video: #14161d;
+  --ct-tile: linear-gradient(150deg, #ffffff, #efebfb);
+  color-scheme: light;
+}
+:root, .ct-dark {
+  /* older names: every tool written for the navy-and-gold look keeps working, now in the new accent
+     (declared again on .ct-dark so they take the dark values there) */
+  --ct-gold: var(--ct-acc);
+  --ct-gold-2: var(--ct-acc-2);
+  --ct-gold-deep: var(--ct-acc-deep);
+  --ct-on-gold: var(--ct-on-acc);
+  --ct-gold-soft: var(--ct-acc-soft);
+  --ct-gold-line: var(--ct-acc-line);
+
+  --ct-r: 10px;
+  --ct-r-s: 7px;
+  --ct-r-l: 14px;
+  --ct-font: 'CT Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+}
+/* the page: the theme's soft light behind everything; bars and docks are glass over it */
+html[data-theme] { background: var(--ct-bg); }
+html[data-theme] body { background: var(--ct-page); }
+html[data-theme="dark"] *, html[data-theme="light"] * { scrollbar-color: var(--ct-line-3) transparent; }
+.ct-card { background: var(--ct-glass); border: 1px solid var(--ct-glass-line); border-radius: var(--ct-r-l); box-shadow: var(--ct-card-shadow); }
+
+/* ============================================================== shared frame
+   Every tool page: .ct-bar (all tools · name · history · language), then .ct-context (the open sequence over a ruler). */
+.ct-bar { direction: ltr; flex: none; display: flex; align-items: center; gap: 2px; height: 46px; padding: 0 8px 0 6px; background: var(--ct-bar); position: relative; z-index: 2; }
+.ct-mark { font-size: 15px; line-height: 1; letter-spacing: -.01em; white-space: nowrap; margin: 0 4px; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ct-mark .a { font-weight: 300; color: var(--ct-muted); }
+.ct-mark .b { font-weight: 600; color: var(--ct-text); }
+.ct-sp { flex: 1 1 auto; min-width: 4px; }
+.ct-ibtn { position: relative; width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; border-radius: var(--ct-r); color: var(--ct-muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.ct-ibtn:hover { color: var(--ct-text); background: var(--ct-surface-2); }
+.ct-ibtn.on, .ct-ibtn[aria-expanded="true"] { color: var(--ct-gold); background: var(--ct-gold-soft); }
+.ct-ibtn:focus-visible { outline: 2px solid var(--ct-gold); outline-offset: 1px; }
+.ct-ibtn:disabled { opacity: .3; cursor: default; background: none; }
+.ct-ibtn svg { width: 17px; height: 17px; display: block; flex: none; }
+.ct-ibtn.sm { width: 24px; height: 24px; }
+.ct-ibtn.sm svg { width: 14px; height: 14px; }
+.ct-ibtn.spin svg { animation: ct-spin .7s linear infinite; }
+@keyframes ct-spin { to { transform: rotate(360deg); } }
+
+/* language: the two flags at their real shape; an accent line under the one in use */
+/* Each flag's box is exactly its picture's width and the gold line spans that same box, so the picture and the line
+   always round to the same pixels, at any panel width or Windows scaling (dev/ct/preview/flags.js measures it). */
+.ct-lang { direction: ltr; flex: none; display: inline-flex; align-items: center; gap: 9px; height: 30px; padding: 0 5px; margin-inline-start: 2px; border-radius: var(--ct-r); background: none; border: 0; cursor: pointer; }
+.ct-lang .knob { display: none; }
+.ct-lang .f { position: relative; width: 21px; height: 30px; flex: none; display: flex; align-items: center; opacity: .42; transition: opacity .18s; }
+.ct-lang .f img { width: 21px; height: 14px; flex: none; border-radius: 2px; object-fit: cover; display: block; box-shadow: 0 0 0 1px var(--ct-line-2); }
+.ct-lang .f::after { content: ''; position: absolute; left: 0; right: 0; bottom: 3px; height: 2px; border-radius: 1px; background: transparent; transition: background .18s; }
+.ct-lang:hover .f { opacity: .75; }
+html[lang="ar"] .ct-lang .f.sa, html[lang="en"] .ct-lang .f.gb { opacity: 1; }
+html[lang="ar"] .ct-lang .f.sa::after, html[lang="en"] .ct-lang .f.gb::after { background: var(--ct-gold); }
+.ct-lang:focus-visible { outline: 2px solid var(--ct-gold); outline-offset: 1px; }
+
+/* what the tool is working on, sitting on a timecode ruler */
+.ct-context { flex: none; position: relative; display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px 7px 14px; font-size: 11.5px; color: var(--ct-muted); }
+.ct-context::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 7px; pointer-events: none;
+  background-image: linear-gradient(to right, var(--ct-line-3) 1px, transparent 1px), linear-gradient(to right, var(--ct-line-2) 1px, transparent 1px);
+  background-size: 48px 7px, 8px 3px; background-repeat: repeat-x; background-position: 14px 100%, 14px 100%; border-bottom: 1px solid var(--ct-line); }
+.ct-seq { display: inline-flex; align-items: center; gap: 8px; min-width: 0; flex: 0 1 auto; height: 24px; padding: 0; background: none; border: 0; color: var(--ct-text-2); font: inherit; font-size: 12px; cursor: pointer; text-align: start; }
+.ct-seq .nm, .ct-context .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; unicode-bidi: plaintext; min-width: 0; }
+.ct-context .dot, .ct-seq .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--ct-green); box-shadow: 0 0 0 3px var(--ct-green-soft); }
+.ct-seq.off { color: var(--ct-red); }
+.ct-seq.off .dot, .ct-context .dot.off { background: var(--ct-red); box-shadow: 0 0 0 3px var(--ct-red-soft); }
+.ct-context .meta { color: var(--ct-dim); white-space: nowrap; direction: ltr; unicode-bidi: isolate; }
+.ct-context .ct-ibtn { margin-inline-start: auto; }
+
+/* section heading: a short accent mark, then the words */
+.ct-gh { display: flex; align-items: center; gap: 8px; margin: 18px 0 2px; font-size: 12px; font-weight: 600; color: var(--ct-text-2); letter-spacing: .01em; }
+.ct-gh::before { content: ''; width: 10px; height: 2px; border-radius: 1px; background: var(--ct-gold); flex: none; }
+.ct-gh:first-child { margin-top: 4px; }
+
+/* viewfinder: corner marks around anything that shows picture or sound */
+.ct-vf { position: relative; }
+.ct-vf::before { content: ''; position: absolute; inset: 5px; pointer-events: none; z-index: 3;
+  background:
+    linear-gradient(var(--ct-vf), var(--ct-vf)) top left / 10px 1.5px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) top left / 1.5px 10px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) top right / 10px 1.5px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) top right / 1.5px 10px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) bottom left / 10px 1.5px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) bottom left / 1.5px 10px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) bottom right / 10px 1.5px no-repeat,
+    linear-gradient(var(--ct-vf), var(--ct-vf)) bottom right / 1.5px 10px no-repeat; }
+
+@media (max-width: 360px) {
+  .ct-mark .a { display: none; }
+  .ct-bar { padding: 0 4px; }
+  .ct-context { padding-left: 10px; padding-right: 8px; }
+}
+
+/* the button every tool shows at the start of its top bar: back to all tools */
+.ct-home { width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; border-radius: var(--ct-r); color: var(--ct-muted); background: none; border: 0; padding: 0; cursor: pointer; }
+.ct-home:hover { color: var(--ct-text); background: var(--ct-surface-2); }
+.ct-home:focus-visible { outline: 2px solid var(--ct-gold); outline-offset: 2px; }
+.ct-home svg { width: 17px; height: 17px; display: block; }
+.ct-home.wait { opacity: .45; cursor: default; }
+.ct-note { position: fixed; z-index: 90; left: 12px; right: 12px; top: 84px; pointer-events: none; margin: 0 auto; max-width: 380px; padding: 10px 14px; border-radius: var(--ct-r-l); background: var(--ct-raise); border: 1px solid var(--ct-glass-line); color: var(--ct-text); font: 400 12.5px/1.4 var(--ct-font); box-shadow: var(--ct-shadow); }
+.ct-note[hidden] { display: none; }
+
+/* light / dark: the button beside the flags (shared/ct.js puts it in every top bar) */
+.ct-theme { width: 30px; height: 30px; flex: none; display: inline-grid; place-items: center; border-radius: 50%; color: var(--ct-muted); background: none; border: 0; padding: 0; cursor: pointer; margin-inline-start: 2px; transition: color .15s, background .15s; }
+.ct-theme:hover { color: var(--ct-text); background: var(--ct-surface-2); }
+.ct-theme:focus-visible { outline: 2px solid var(--ct-acc); outline-offset: 1px; }
+.ct-theme svg { width: 17px; height: 17px; display: block; }
+.ct-theme .moon { display: none; }
+html[data-theme="light"] .ct-theme .sun { display: none; }
+html[data-theme="light"] .ct-theme .moon { display: block; }

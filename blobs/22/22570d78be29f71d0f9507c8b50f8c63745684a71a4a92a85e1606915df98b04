@@ -1,0 +1,20 @@
+/*
+ * Creative Tools — light or dark, set on <html data-theme> before the page draws (linked in every page's <head>,
+ * before any style is used). The editor's choice is kept in localStorage ("ct.theme") for this first moment and in
+ * the settings file by shared/ct.js. With no choice yet the panel follows Premiere's own brightness: dark in a
+ * dark Premiere, light in a light one; dark when there is no Premiere (a plain browser).
+ */
+(function (root) {
+  'use strict';
+  var doc = root.document, t = null;
+  try { t = root.localStorage.getItem('ct.theme'); } catch (e) { t = null; }
+  if (t !== 'light' && t !== 'dark') {
+    t = 'dark';
+    try {
+      var env = root.__adobe_cep__ ? JSON.parse(root.__adobe_cep__.getHostEnvironment()) : null;
+      var c = env && env.appSkinInfo && env.appSkinInfo.panelBackgroundColor && env.appSkinInfo.panelBackgroundColor.color;
+      if (c && (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) > 140) t = 'light';
+    } catch (e2) { t = 'dark'; }
+  }
+  doc.documentElement.setAttribute('data-theme', t);
+})(typeof window !== 'undefined' ? window : this);

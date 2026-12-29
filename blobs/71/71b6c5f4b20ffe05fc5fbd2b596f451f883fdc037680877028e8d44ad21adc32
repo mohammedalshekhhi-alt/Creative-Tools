@@ -1,0 +1,176 @@
+/*
+ * Creative Tools — what every tool page shares with the home screen:
+ *   one language for the whole app, light or dark (with shared/theme.js), the button back to all tools, a guard so a
+ *   tool is never left mid-job,
+ *   and the activation check (shared/license.js), which sends a tool page back home when there is no good code.
+ * A tool page links this file before its own scripts and marks itself with <html data-ct-tool="<id>">.
+ */
+(function (root) {
+  'use strict';
+  if (root.CT) return;
+  var doc = root.document;
+  var script = doc.currentScript;
+  var base = script ? script.src.replace(/shared\/ct\.js(\?.*)?$/, '') : '';
+
+  var req = (typeof root.require === 'function') ? root.require : (root.cep_node && root.cep_node.require) ? root.cep_node.require : null;
+  var fs = null, path = null, os = null;
+  try { if (req) { fs = req('fs'); path = req('path'); os = req('os'); } } catch (e) { fs = null; }
+
+  function dataFile() {
+    var dir;
+    try {
+      var cs = root.__adobe_cep__ && root.CSInterface ? new root.CSInterface() : null;
+      dir = path.join(cs ? cs.getSystemPath(root.SystemPath.USER_DATA) : os.homedir(), 'CreativeTools');
+      fs.mkdirSync(dir, { recursive: true });
+    } catch (e) { /* exists or no access */ }
+    return dir ? path.join(dir, 'settings.json') : null;
+  }
+
+  var cache = null;
+  function read() {
+    if (cache) return cache;
+    var v = null;
+    try {
+      if (fs) { var f = dataFile(); if (f && fs.existsSync(f)) v = JSON.parse(fs.readFileSync(f, 'utf8')); }
+      else v = JSON.parse(root.localStorage.getItem('ct.settings') || 'null');
+    } catch (e) { v = null; }
+    cache = v && typeof v === 'object' ? v : {};
+    if (!cache.opened || typeof cache.opened !== 'object') cache.opened = {};
+    return cache;
+  }
+  function write() {
+    var s = JSON.stringify(cache || {});
+    try {
+      if (fs) { var f = dataFile(), tmp = f + '.tmp'; fs.writeFileSync(tmp, s, 'utf8'); fs.renameSync(tmp, f); }
+      else root.localStorage.setItem('ct.settings', s);
+    } catch (e) { /* settings are a convenience */ }
+  }
+
+  function lang() { var l = read().lang; return l === 'ar' || l === 'en' ? l : null; }
+  function setLang(l) { if (l !== 'ar' && l !== 'en') return; read().lang = l; write(); }
+
+  // ---- light / dark: shared/theme.js has already set <html data-theme> from localStorage (or Premiere's brightness);
+  // the settings file is the lasting copy, so a choice survives a cleared localStorage.
+  function theme() { return doc.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'; }
+  function setTheme(t, keep) {
+    if (t !== 'light' && t !== 'dark') return;
+    doc.documentElement.setAttribute('data-theme', t);
+    try { root.localStorage.setItem('ct.theme', t); } catch (e) { /* the settings file still has it */ }
+    if (keep !== false) { read().theme = t; write(); }
+    themeLabel();
+    try { root.dispatchEvent(new root.CustomEvent('ct-theme', { detail: t })); } catch (e2) { /* old engines: tools redraw on their own */ }
+  }
+  (function () {
+    var s = read().theme, l = null;
+    try { l = root.localStorage.getItem('ct.theme'); } catch (e) { l = null; }
+    if ((s === 'light' || s === 'dark') && s !== l) setTheme(s, false);
+  })();
+  /** A colour of the current theme, for what is drawn on a canvas: CT.color('acc') → '#0b8276'. */
+  function color(name, fallback) {
+    var v = '';
+    try { v = root.getComputedStyle(doc.documentElement).getPropertyValue('--ct-' + name).trim(); } catch (e) { v = ''; }
+    return v || fallback || '';
+  }
+
+  var tool = doc.documentElement.getAttribute('data-ct-tool');
+  if (tool) { read().opened[tool] = Date.now(); write(); }
+
+  var api = {
+    tool: tool,
+    lang: lang,
+    setLang: setLang,
+    theme: theme,
+    setTheme: setTheme,
+    color: color,
+    settings: read,
+    save: write,
+    /** A tool sets this to a function that says whether it is in the middle of a job. */
+    busy: function () { return false; },
+    url: function (rel) { return base + rel; },
+    open: function (id) { root.location.href = base + 'tools/' + id + '/index.html'; },
+    home: function () {
+      var b = false;
+      try { b = !!api.busy(); } catch (e) { b = false; }
+      if (b) { note(lang() === 'en' ? 'Wait until this finishes, then go back to all tools.' : 'استنى لين يخلص الشغل، بعدين ارجع لكل الأدوات.'); return false; }
+      root.location.href = base + 'index.html';
+      return true;
+    }
+  };
+
+  // ---- activation: a tool works only with a good code; without one its page goes back to the home screen
+  function license() {
+    var s = read(), L = root.CT_LICENSE;
+    return L ? L.check(s.license, s.revoked) : { ok: false, reason: 'nolib' };
+  }
+  /** Checks a pasted code and keeps it if it is good. Returns what license() would. */
+  function activate(code) {
+    var L = root.CT_LICENSE, r = L ? L.check(code, read().revoked) : { ok: false, reason: 'nolib' };
+    if (r.ok) { read().license = r.code; write(); }
+    return r;
+  }
+  api.license = license;
+  api.activate = activate;
+  if (tool && !license().ok) {
+    doc.documentElement.style.visibility = 'hidden';
+    try { root.stop(); } catch (e) { /* the tool's own scripts may still load; the page is leaving anyway */ }   // first: stop() would also cancel the trip home
+    root.location.replace(base + 'index.html');
+  }
+
+  var noteTimer = null;
+  function note(msg) {
+    var el = doc.getElementById('ctNote');
+    if (!el) { el = doc.createElement('div'); el.id = 'ctNote'; el.className = 'ct-note'; el.setAttribute('role', 'status'); doc.body.appendChild(el); }
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(noteTimer); noteTimer = setTimeout(function () { el.hidden = true; }, 3200);
+  }
+  api.note = note;
+
+  var HOME_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/>' +
+    '<rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></svg>';
+
+  var SUN = '<svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/>' +
+    '<path d="M12 2.8v2.1M12 19.1v2.1M2.8 12h2.1M19.1 12h2.1M5.5 5.5l1.5 1.5M17 17l1.5 1.5M5.5 18.5 7 17M17 7l1.5-1.5"/></svg>';
+  var MOON = '<svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 14.6A8 8 0 0 1 9.4 4.5a8 8 0 1 0 10.1 10.1z"/></svg>';
+  /** The light / dark button: one in every top bar, just before the flags. */
+  function themeBtn() {
+    var bars = doc.querySelectorAll('.ct-bar');
+    for (var i = 0; i < bars.length; i++) {
+      if (bars[i].querySelector('.ct-theme')) continue;
+      var b = doc.createElement('button'), flags = bars[i].querySelector('.ct-lang');
+      b.type = 'button'; b.className = 'ct-theme'; b.id = i ? 'ctTheme' + i : 'ctTheme'; b.innerHTML = SUN + MOON;
+      b.addEventListener('click', function () { setTheme(theme() === 'light' ? 'dark' : 'light'); });
+      if (flags) bars[i].insertBefore(b, flags); else bars[i].appendChild(b);
+    }
+    themeLabel();
+  }
+  function themeLabel() {
+    var en = doc.documentElement.lang === 'en', light = theme() === 'light';
+    var t = light ? (en ? 'Dark look' : 'الوضع الداكن') : (en ? 'Light look' : 'الوضع الفاتح'), btns = doc.querySelectorAll('.ct-theme');
+    for (var i = 0; i < btns.length; i++) { btns[i].title = t; btns[i].setAttribute('aria-label', t); btns[i].setAttribute('aria-pressed', light ? 'true' : 'false'); }
+  }
+  /** Fills and wires every .ct-home button; keeps its label in the app language and dims it while the tool works. */
+  function wire() {
+    themeBtn();
+    var btns = doc.querySelectorAll('.ct-home');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (!b.firstChild) b.innerHTML = HOME_ICON;
+      if (b.getAttribute('data-ct-wired')) continue;
+      b.setAttribute('data-ct-wired', '1');
+      b.addEventListener('click', function (e) { e.preventDefault(); api.home(); });
+    }
+    label();
+  }
+  function label() {
+    var t = doc.documentElement.lang === 'en' ? 'All tools' : 'كل الأدوات', btns = doc.querySelectorAll('.ct-home'), b = false;
+    try { b = !!api.busy(); } catch (e) { b = false; }
+    for (var i = 0; i < btns.length; i++) { btns[i].title = t; btns[i].setAttribute('aria-label', t); btns[i].classList.toggle('wait', b); }
+    themeLabel();
+  }
+  api.wire = wire;
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', wire); else wire();
+  setInterval(label, 700);
+
+  root.CT = api;
+})(typeof window !== 'undefined' ? window : this);
